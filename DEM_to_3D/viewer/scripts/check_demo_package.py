@@ -50,7 +50,7 @@ def check_english_startup(base, chrome, captures=None):
         page.get_by_role('radio', name='Response coordinator', exact=False).check()
         page.get_by_role('button', name='Enter app', exact=True).click()
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
-        expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
+        expect(page.locator('.map-2d-surface')).to_be_visible(timeout=30000)
         page.locator('.incident-landslides .incident-landslide-row').first.click()
         expect(page.locator('#response-details .field-photo-strip-grid img')).to_have_count(4, timeout=30000)
         if captures:
@@ -151,12 +151,15 @@ def run(archive, chrome=None, captures=None, video=None):
     from check_role_presentation import run as roles
     from check_route_profile_film import run as profile
     from check_gis_draft_publish import run as gis
+    from check_gis_workspace_review import run as gis_workspace
+    from check_gis_imagery_navigation import run as gis_imagery
     from check_citizen_mobile import run as resident
     from check_citizen_navigation import run as resident_navigation
     from check_citizen_photos import run as resident_photos
     from check_main_local_roads import run as main_local_roads
     from check_map_inspector_layout import run as inspector_layout
     from check_panel_fit import run as panel_fit
+    from check_overview_navigation import run as overview_navigation
     from check_map_performance import run as map_performance
     from check_map_layer_order import run as map_layer_order
     from check_route_person import run as route_person
@@ -244,6 +247,8 @@ def run(archive, chrome=None, captures=None, video=None):
                              ('STRIX VV and grouped imagery', lambda: strix(base, chrome, captures=captures)),
                              ('profile and film camera', lambda: profile(base, chrome, captures)),
                              ('GIS edit/publish', lambda: gis(base, chrome, captures)),
+                             ('GIS display, filters and complete review', lambda: gis_workspace(base, chrome, captures)),
+                             ('GIS imagery search navigation', lambda: gis_imagery(base, chrome, captures)),
                              ('resident photo/audio/report', lambda: resident(base, chrome, captures)),
                              ('resident route advice and warnings', lambda: resident_navigation(base, chrome, captures)),
                              ('resident capture metadata and approved photos', lambda: resident_photos(base, chrome, captures)),
@@ -258,6 +263,7 @@ def run(archive, chrome=None, captures=None, video=None):
                              ('unreached and unverified coverage cases', lambda: coverage_cases(base, chrome, captures)),
                              ('urgent household and road emphasis', lambda: warning_emphasis(base, chrome, captures)),
                              ('compact inspectors and stable map references', lambda: panel_fit(base, chrome, captures)),
+                             ('overview geography and 2D startup', lambda: overview_navigation(base, chrome, captures)),
                              ('Planet/field photos and failure recovery', lambda: evidence(base, chrome, captures)),
                              ('MP4 encoding and decoded frames', lambda: film(base, chrome, video, lang='en'))]
                     for name, check in steps:
