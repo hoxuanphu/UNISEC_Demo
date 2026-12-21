@@ -91,7 +91,7 @@ export function LayersDialog({ coverage, locale, layers, appearance, mapMode, on
     <div className="layers-content">
       {coverage && <details className="layer-section layer-rescue" data-layer-stack="rescue" open><summary>{t('Vùng cứu hộ', 'Rescue coverage')}</summary>
         <div className="layer-row"><label><input type="checkbox" checked={layers.rescueCoverage===true} onChange={()=>onToggleLayer('rescueCoverage')}/><span>{t('Phủ vùng tiếp cận lên bản đồ chính','Coverage on main map')}</span></label></div>
-        <p className="analysis-note rescue-layer-caption">{t('Bản đồ tổng quan', 'Overview map')}</p>
+        <p className="analysis-note rescue-layer-caption">{t('Vùng sáng quanh vị trí đội đã ghi nhận không xác nhận đường đã thông.', 'Highlighted areas around recorded team positions do not confirm road access.')}</p>
         <div className="rescue-layer-grid">{([['fog',t('Đội chưa tới','Not reached')],['need',t('Cần cứu','Needs rescue')],['unverified',t('Chưa rõ','Unverified')],['team',t('Đội cứu hộ','Rescue teams')],['rescued',t('Đã cứu','Rescued')]] as Array<[keyof CoverageLayers,string]>).map(([key,label])=>
           <div className="layer-row" key={key}><label><input type="checkbox" checked={coverage.layers[key]} onChange={()=>coverage.toggle(key)}/><i className={`coverage-key is-${key}`} aria-hidden="true"/><span>{label}</span></label></div>)}</div>
       </details>}

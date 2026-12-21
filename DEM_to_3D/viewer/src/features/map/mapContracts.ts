@@ -65,6 +65,8 @@ export type ViewControls = {
   setOrbit?: (enabled: boolean) => void;
   /** Centre a point in the part of the map not covered by floating panels (`inset` in px). */
   focusProjected: (point: { x: number; y: number }, inset?: { right?: number }) => void;
+  /** Pan without changing zoom or terrain viewing angle. Used by the overview map. */
+  panProjected?: (point: {x:number;y:number}, inset?: {right?:number}) => void;
   /** Route flyover playback and video export (3D only). */
   flyover?: import('../../terrain/flyover/flyoverController').FlyoverControls;
 };

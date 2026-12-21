@@ -14,7 +14,7 @@ export type WorkspaceInteraction = {
   fallbackVersion: number;
 };
 export const initialWorkspaceInteraction: WorkspaceInteraction = {
-  tool: 'browse', dialog: null, mapMode: '3d', homeMapMode: '3d', focusDistance: null, fallbackVersion: 0
+  tool: 'browse', dialog: null, mapMode: '2d', homeMapMode: '2d', focusDistance: null, fallbackVersion: 0
 };
 export type InteractionAction =
   | { type: 'toggle-tool'; tool: Exclude<MapTool, 'browse'> }

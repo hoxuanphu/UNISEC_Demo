@@ -75,14 +75,14 @@ export function addCoverageFog(map: L.Map, toLatLng: (point:Point)=>L.LatLng|nul
     if(typeof map.getZoom()!=='number')return null;
     const at=toLatLng(point);return at?map.latLngToContainerPoint(at):null;
   },spots,layers,rescued,signals,signals?.6:.32);
-  if(!signals){
-    // Shade imagery, leaving road conditions and all point symbols above it.
-    const pane=map.getPane('dear-rescue-coverage')??map.createPane('dear-rescue-coverage');
-    pane.style.zIndex='250';pane.append(painter.element);
-  }
+  // Keep the mask and the viewport in the SAME map-pane stacking context.
+  // A canvas appended above the whole map container would dim even a higher-ranked viewport.
+  const name = signals ? 'dear-coverage-signals' : 'dear-rescue-coverage';
+  const pane=map.getPane(name)??map.createPane(name);
+  pane.style.zIndex=signals?'450':'250';pane.style.pointerEvents='none';pane.append(painter.element);
   const draw=()=>{
     if(typeof map.getZoom()!=='number')return;
-    if(!signals){const offset=map.containerPointToLayerPoint([0,0]);painter.element.style.transform=`translate(${offset.x}px,${offset.y}px)`;}
+    const offset=map.containerPointToLayerPoint([0,0]);painter.element.style.transform=`translate(${offset.x}px,${offset.y}px)`;
     painter.draw();
   };
   map.on('load move zoom resize viewreset',draw);draw();

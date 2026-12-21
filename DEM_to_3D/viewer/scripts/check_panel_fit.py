@@ -81,7 +81,7 @@ def run(url,chrome=None,captures=None,map_mode='2d'):
             heading=overview.locator('.overview-title');at=heading.bounding_box()
             page.mouse.move(at['x']+12,at['y']+12);page.mouse.down();page.mouse.move(at['x']-108,at['y']-68,steps=8);page.mouse.up()
             fixed=overview.locator('.overview-head').bounding_box()
-            overview.get_by_role('button',name='Larger',exact=True).click()
+            overview.get_by_role('button',name='Larger overview panel',exact=True).click()
             page.wait_for_timeout(250)
             grown=overview.locator('.overview-head').bounding_box()
             assert abs(grown['x']-fixed['x'])<1 and abs(grown['y']-fixed['y'])<1,('Growing overview moved its heading',fixed,grown)

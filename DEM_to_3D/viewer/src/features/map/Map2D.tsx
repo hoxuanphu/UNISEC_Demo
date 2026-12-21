@@ -82,6 +82,16 @@ export function Map2D(props: Props): JSX.Element {
   const geometry = useMemo(() => measurementGeometry(props.scenarioProps, props.locale ?? 'vi'), [props.scenarioProps, props.locale]);
   const [mapReady, setMapReady] = useState(false);
   const [overviewRaster, setOverviewRaster] = useState<Raster2D | null>(null);
+  const overviewContext = useMemo(() => {
+    const metadata = props.terrain?.metadata;
+    if (!metadata || !props.scenarioProps) return [];
+    return [...responseOverviewPoints(props.scenarioProps, props.gisRecords ?? [], metadata),
+      ...(props.rescueCoverage?.focus ?? [])].flatMap(point => {
+      const at = projectedToWgs84(metadata,point);
+      return at.latitude === undefined || at.longitude === undefined ? [] : [[at.latitude,at.longitude] as [number,number]];
+    });
+  }, [props.terrain, props.scenarioProps?.communities, props.scenarioProps?.hazards,props.scenarioProps?.responseSites,
+    props.scenarioProps?.roads,props.scenarioProps?.aoi,props.scenarioProps?.layers,props.gisRecords,props.rescueCoverage?.focus]);
   const overviewArea = useMemo(() => (props.scenarioProps?.aoi?.points ?? []).flatMap(point => {
     if (!props.terrain) return [];
     const position = projectedToWgs84(props.terrain.metadata, point);
@@ -165,8 +175,11 @@ export function Map2D(props: Props): JSX.Element {
     const fit = () => {
       const scenario = propsRef.current.scenarioProps;
       const metadata = propsRef.current.terrain?.metadata;
-      const points = (scenario && metadata ? responseOverviewPoints(scenario, propsRef.current.gisRecords ?? [], metadata) : []).map(ll).filter((p): p is L.LatLng => p !== null);
-      if (points.length) map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [45, 70], paddingBottomRight: [65, 120], animate: false });
+      const points = [...(scenario && metadata ? responseOverviewPoints(scenario, propsRef.current.gisRecords ?? [], metadata) : []),
+        ...(propsRef.current.rescueCoverage?.focus ?? [])].map(ll).filter((p): p is L.LatLng => p !== null);
+      const overview = host.querySelector<HTMLElement>('.map-overview[data-expanded=true]:not([data-auto-compact=true])');
+      const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
+      if (points.length) {map.stop();map.fitBounds(L.latLngBounds(points), { ...padding, maxZoom:15, animate: false });}
     };
     const setTiles = (imagery: boolean, enabled: boolean) => {
       const key = `${imagery}:${enabled}`;
@@ -284,8 +297,15 @@ export function Map2D(props: Props): JSX.Element {
     };
     runtime.current = { refresh }; refresh();
     map.on('zoomend',refresh);
+    const zoom = (delta: number) => {
+      const overview = host.querySelector<HTMLElement>('.map-overview[data-expanded=true]:not([data-auto-compact=true])');
+      const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
+      const point = L.point((host.clientWidth+padding.paddingTopLeft[0]-padding.paddingBottomRight[0])/2,
+        (host.clientHeight+padding.paddingTopLeft[1]-padding.paddingBottomRight[1])/2);
+      map.stop(); map.setZoomAround(point,Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),map.getZoom()+delta)),{animate:false});
+    };
     const viewApi: ViewControls = {
-      zoomIn: () => map.zoomIn(0.5), zoomOut: () => map.zoomOut(0.5), resetView: fit,
+      zoomIn: () => zoom(.5), zoomOut: () => zoom(-.5), resetView: fit,
       focusProjected: (point, inset) => {
         map.invalidateSize({pan:false});
         const p = ll(point); if (!p) return;
@@ -513,7 +533,7 @@ export function Map2D(props: Props): JSX.Element {
     {mapReady && !!props.households?.length && <IsolatedHouseholds2D mapRef={mapRef} metadata={props.terrain?.metadata} households={props.households} selectedId={props.selectedHouseholdId} locale={props.locale ?? 'vi'} onSelect={props.onSelectHousehold}/>}
     {mapReady && (props.routeGuidance || !!props.journeyEndpoints?.length && props.journeyEndpoints.every(point=>point.source?.startsWith('local:'))) && <ResidentRouteGuidance mapRef={mapRef} route={props.scenarioProps?.selectedRoute ?? null} metadata={props.terrain?.metadata} endpoints={Boolean(props.journeyEndpoints?.length)}/>}
     {mapReady && props.gisRecords && props.onGisSelect && <ResponseGisLayer compact={props.routeGuidance} pointMode={props.routeGuidance ? 'individual' : undefined} mapRef={mapRef} records={props.gisRecords} roads={props.scenarioProps?.roads} networkVersion={props.scenarioProps?.datasetVersion} selectedId={props.gisSelectedId ?? null} request={props.gisRequest ?? {version:0,id:null}} enabled={props.gisEnabled !== false} interactive={!props.pointPickActive && !props.measurementOpen && !props.locationOpen && !props.drawOpen} locale={props.locale ?? 'vi'} groupIds={props.gisGroupIds} onSelect={props.onGisSelect} onGroup={props.onGisGroup}/>}
-    {props.showOverview !== false && <MapOverview onActivate={props.onOpenOverview} mapRef={mapRef} raster={overviewRaster} area={overviewArea} locale={props.locale ?? 'vi'} coverage={props.rescueCoverage}
+    {props.showOverview !== false && <MapOverview onActivate={props.onOpenOverview} mapRef={mapRef} raster={overviewRaster} area={overviewArea} contextPoints={overviewContext} basemapEnabled={props.scenarioProps?.layers.context !== false} locale={props.locale ?? 'vi'} coverage={props.rescueCoverage}
       enabled={mapReady && !props.measurementOpen && !props.drawOpen && !props.locationOpen && !props.profileOpen}/>}
     {mapReady && <MapMeasurement mapRef={mapRef} enabled={props.measurementOpen} locale={props.locale ?? 'vi'} onClose={props.onCloseMeasurement}
       session={props.measureSession} dispatch={props.dispatchMeasureSession} sources={geometry.sources} selected={geometry.selected}/>}

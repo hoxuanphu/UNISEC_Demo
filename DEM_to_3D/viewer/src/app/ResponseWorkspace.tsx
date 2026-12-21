@@ -1503,10 +1503,11 @@ export function ResponseWorkspace({
           </div>
 
           {mapMode === '3d' && defaultTerrainData && rescueCoverage && <MapOverview onActivate={activateOverview}
+            basemapEnabled={layers.context !== false}
             terrain={defaultTerrainData} imageUrl={scenarioManifest?.terrain.image?.url}
             coverage={rescueCoverage} locale={locale} viewControlRef={viewControlRef} viewVersion={viewReadyVersion}
             enabled={activeDialog!=='layers' && !otherMapTool && !showProfile && !['playing','loading','paused','exporting'].includes(flyoverState.status)}
-            onNavigate={point => { const host = workspaceRef.current?.querySelector<HTMLElement>('.map-area'); viewControlRef.current?.focusProjected(point, host ? detailInset(host) : undefined); }}/>}
+            onNavigate={point => { const host = workspaceRef.current?.querySelector<HTMLElement>('.map-area'); viewControlRef.current?.panProjected?.(point, host ? detailInset(host) : undefined); }}/>}
 
           {mapCaseAvailable&&household&&presence&&!localArea&&!localRoad&&<HouseholdCard key={household.cluster.id} item={household} areaName={householdAreaName} locale={locale} onClose={()=>setHouseholdId(null)}
             workStatus={(()=>{const task=workTasks.find(item=>item.id===`household:${household.cluster.id}`);return task?workState(task,work.entries).status:undefined;})()}

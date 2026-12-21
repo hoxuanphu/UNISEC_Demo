@@ -2,6 +2,9 @@ import { useMapSurfaceClearance } from './useMapSurfaceClearance';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import { openMapSurface, useMapSurface } from './mapSurfaces';
 import { localMapSource } from './localMapSource';
+import { imagerySource } from './imagerySource';
+import { panelFitPadding } from './panelFitPadding';
+import { overviewBounds } from './overviewBounds';
 import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
@@ -26,7 +29,9 @@ type Props = {
   onActivate?:()=>void;
   locale: Locale;
   area?: Array<[number, number]>;
-  /** Rescue coverage: the overview then frames the commune and shows the fog of war. */
+  contextPoints?: Array<[number, number]>;
+  basemapEnabled?: boolean;
+  /** Recorded rescue positions and tracks within the operational context. */
   coverage?: RescueCoverage;
 };
 
@@ -36,13 +41,8 @@ const latLng = (point: { x: number; y: number }) => { const g = roadGeographic(p
 
 /** Local overview: reuses the raster and tracks the actual 2D map bounds. With rescue coverage it
  * also shows where teams have been and who still waits, each as a layer that can be switched. */
-export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl, onNavigate, viewControlRef, viewVersion, enabled, onActivate, locale, area = emptyArea, coverage }: Props): JSX.Element | null {
-  const [expanded, setExpanded] = useState(() => Boolean(coverage) && window.matchMedia('(min-width: 1100px) and (min-height: 650px)').matches);
-  const expansionChosen=useRef(false),hadCoverage=useRef(!!coverage);
-  useEffect(()=>{
-    if(coverage&&!hadCoverage.current&&!expansionChosen.current&&window.matchMedia('(min-width: 1100px) and (min-height: 650px)').matches)setExpanded(true);
-    hadCoverage.current=!!coverage;
-  },[coverage]);
+export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl, onNavigate, viewControlRef, viewVersion, enabled, onActivate, locale, area = emptyArea, contextPoints = emptyArea, basemapEnabled = true, coverage }: Props): JSX.Element | null {
+  const [expanded, setExpanded] = useState(false);
 
   const [generatedRaster, setGeneratedRaster] = useState<Raster2D | null>(null);
   const [rasterError, setRasterError] = useState(false);
@@ -62,6 +62,7 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
     return () => controller.abort();
   }, [providedRaster, terrain, imageUrl, enabled, expanded, attempt]);
   const [large, setLarge] = useState(false);
+  const [outsideData, setOutsideData] = useState(false);
   // The legend or a detail panel opening folds the overview to its button.
   useMapSurface('overview', () => { setExpanded(false); setLarge(false); });
   const [layers, setLayers] = useState<CoverageLayers>(defaultCoverageLayers);
@@ -112,9 +113,14 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
     });
     L.DomEvent.disableClickPropagation(container);
     L.DomEvent.disableScrollPropagation(container);
+    overview.createPane('overview-raster').style.zIndex = '150';
+    L.imageOverlay(raster.url, raster.bounds, { interactive: false, pane: 'overview-raster' }).addTo(overview);
     const local=localMapSource();
-    if(local)L.tileLayer(local.imagery.url,{maxNativeZoom:local.imagery.maxZoom,maxZoom:18,noWrap:true,bounds:L.latLngBounds([local.bounds[1],local.bounds[0]],[local.bounds[3],local.bounds[2]]),errorTileUrl:'/offline-map/blank.webp'}).addTo(overview);
-    L.imageOverlay(raster.url, raster.bounds, { interactive: false }).addTo(overview);
+    const localBounds = local && L.latLngBounds([local.bounds[1], local.bounds[0]], [local.bounds[3], local.bounds[2]]);
+    const navigable = (basemapEnabled && localBounds) || L.latLngBounds(raster.bounds);
+    // Detailed tiles sit ABOVE the prepared fallback, just as on the main map.
+    if (basemapEnabled) L.tileLayer(imagerySource.url,{maxNativeZoom:imagerySource.maxNativeZoom,maxZoom:19,noWrap:true,
+      ...(localBounds ? {bounds:localBounds,errorTileUrl:'/offline-map/blank.webp'} : {})}).addTo(overview);
     if (area.length) L.polygon(area, { fill: false, color: '#e7f0f8', weight: 1, dashArray: '3 3', interactive: false }).addTo(overview);
     const extent = main ? L.rectangle(main.getBounds(), {
       className: 'overview-extent', color: '#ffffff', weight: 1.5,
@@ -123,16 +129,30 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
     const viewApi = viewControlRef?.current;
     const footprint = !main && viewApi?.getVisibleArea ? L.polygon([], { className: 'overview-extent', color: '#fff', weight: 2, fillColor: '#70b5e4', fillOpacity: .10, interactive: false }).addTo(overview) : null;
     const selection = L.circleMarker([0,0], { className: 'overview-selected', radius: 9, color: '#fff', weight: 3, fillColor: '#2181cc', fillOpacity: .25, interactive: false });
-    const context = coverage?.focus.length ? L.latLngBounds(coverage.focus.map(latLng)).pad(.12) : L.latLngBounds(raster.bounds).extend(area);
+    const points: Array<[number,number]> = [...contextPoints, ...area, ...(coverage?.focus.map(point => {
+      const at = latLng(point); return [at.lat, at.lng] as [number,number];
+    }) ?? [])];
+    const context = L.latLngBounds((overviewBounds(points) ?? raster.bounds).map(point => L.latLng(point[0],point[1])));
+    const contextCorners: Array<[number,number]> = [[context.getSouth(),context.getWest()],[context.getNorth(),context.getEast()]];
+    L.control.scale({imperial:false,maxWidth:80}).addTo(overview);
     const fog = coverage ? addCoverageFog(overview, latLng, coverage.spots, () => layersRef.current, coverage.rescued) : null;
     fogRef.current = fog;
     let fogFrame = 0;
     const unsubscribe = coverage?.subscribe(() => { if (!fogFrame) fogFrame = requestAnimationFrame(() => { fogFrame = 0; fog?.draw(); update(); }); }) ?? (() => undefined);
+    let fitted = '';
     const fit = () => {
       if (disposed) return;
       if (!surface.clientWidth || !surface.clientHeight) return;
       overview.invalidateSize({ pan: false });
-      overview.fitBounds(context, { padding: [8, 8], animate: false });
+      const visible = main ? [main.getBounds().getSouthWest(),main.getBounds().getNorthEast()]
+        : (viewApi?.getVisibleArea?.() ?? []).map(latLng);
+      const bounds = overviewBounds(contextCorners,
+        visible.map(at => [at.lat, at.lng]));
+      const signature = JSON.stringify([surface.clientWidth,surface.clientHeight,bounds]);
+      if (bounds && signature !== fitted) {
+        fitted = signature;
+        overview.fitBounds(L.latLngBounds(bounds.map(point => L.latLng(point[0],point[1]))), { padding: [14, 14], animate: false });
+      }
       lastFootprint=undefined; schedule();
     };
     let lastFootprint:ReadonlyArray<{x:number;y:number}>|undefined;
@@ -155,7 +175,18 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
     };
     const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(update); };
     let center = context.getCenter();
-    const pan = (at: L.LatLng) => { center = at; if (main) main.panTo(at, { animate: false }); else navigateRef.current?.(roadProjected(at.lat, at.lng)); };
+    const pan = (at: L.LatLng) => {
+      if ((!main || localBounds || !basemapEnabled) && !navigable.contains(at)) {setOutsideData(true);return;}
+      setOutsideData(false);
+      center = at;
+      if (main) {
+        const bounds = main.getContainer().getBoundingClientRect();
+        const padding = panelFitPadding(bounds, container.getBoundingClientRect());
+        const offset = L.point((padding.paddingBottomRight[0]-padding.paddingTopLeft[0])/2,
+          (padding.paddingBottomRight[1]-padding.paddingTopLeft[1])/2);
+        main.stop(); main.panTo(main.unproject(main.project(at).add(offset)), { animate: false });
+      } else navigateRef.current?.(roadProjected(at.lat, at.lng));
+    };
     const navigate = (event: L.LeafletMouseEvent) => pan(event.latlng);
     const keyboard = (event: KeyboardEvent) => {
       const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
@@ -170,7 +201,8 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
     };
     surface.addEventListener('keydown', keyboard);
     main?.on('move zoom resize', schedule);
-    const stopView = viewApi?.subscribeView?.(schedule);
+    main?.on('moveend zoomend', fit);
+    const stopView = viewApi?.subscribeView?.(fit);
     overview.on('click', navigate);
     const resize = new ResizeObserver(fit); resize.observe(surface);
     fit(); update();
@@ -178,11 +210,11 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
       disposed = true;
       cancelAnimationFrame(frame); cancelAnimationFrame(fogFrame); unsubscribe(); stopView?.(); fog?.dispose(); fogRef.current = null; resize.disconnect();
       surface.removeEventListener('keydown', keyboard);
-      main?.off('move zoom resize', schedule); overview.off('click', navigate);
+      main?.off('move zoom resize', schedule); main?.off('moveend zoomend', fit); overview.off('click', navigate);
       L.DomEvent.off(container);
       overview.remove();
     };
-  }, [enabled, expanded, mapRef, raster, area, coverage, viewControlRef, viewVersion]);
+  }, [enabled, expanded, mapRef, raster, area, contextPoints, basemapEnabled, coverage, viewControlRef, viewVersion]);
   if (!enabled || (!raster && !terrain)) return null;
   const open = expanded && !autoCompact;
   const chips: Array<[keyof CoverageLayers, string]> = [
@@ -194,14 +226,13 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
       <button className={open ? 'overview-toggle' : 'overview-toggle overview-open'} aria-expanded={open} aria-controls="overview-map-surface"
         aria-label={open ? t('Thu gọn bản đồ tổng quan', 'Hide overview map') : t('Mở bản đồ tổng quan', 'Show overview map')}
         onClick={() => {
-          expansionChosen.current=true;
           // Opening the overview replaces whatever card or detail held the map, as in a map app.
-          if(!open){openMapSurface('overview');onActivate?.();setExpanded(true);}else setExpanded(false);
+          if(!open){setOutsideData(false);openMapSurface('overview');onActivate?.();setExpanded(true);}else setExpanded(false);
         }}>
         {!open && <><UiIcon name="area" size={15}/><span>{t('Tổng quan','Overview')}</span></>}
         <UiIcon name={open ? 'collapse' : 'expand'} size={14}/>
       </button>
-      {expanded && coverage && <button className="icon-button overview-size" aria-pressed={large} aria-label={large ? t('Thu nhỏ', 'Smaller') : t('Phóng to', 'Larger')} title={large ? t('Thu nhỏ', 'Smaller') : t('Phóng to', 'Larger')}
+      {expanded && coverage && <button className="icon-button overview-size" aria-pressed={large} aria-label={large ? t('Thu gọn bảng tổng quan', 'Smaller overview panel') : t('Mở rộng bảng tổng quan', 'Larger overview panel')} title={large ? t('Thu gọn bảng tổng quan', 'Smaller overview panel') : t('Mở rộng bảng tổng quan', 'Larger overview panel')}
         onClick={() => setLarge(value => !value)}><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={large ? "M3 8h5V3M17 12h-5v5M8 8 2 2m10 10 6 6" : "M12 3h5v5M8 17H3v-5M17 3l-6 6M3 17l6-6"}/></svg></button>}
 
     </div>
@@ -209,10 +240,12 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
       aria-label={t('Định hướng bản đồ chính', 'Navigate the main map')}
       aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Enter"
       title={t('Chọn vị trí trên bản đồ', 'Choose a map location')}>
-      {!raster && <p className="overview-loading" role="status">{rasterError ? <button className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Thử lại', 'Retry')}</button> : t('Đang tải bản đồ…', 'Loading map…')}</p>}
+      {!raster && <p className="overview-loading" role="status">{rasterError ? <button className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Thử lại', 'Retry')}</button> : t('Đang tải bản đồ', 'Loading map')}</p>}
     </div>}
     {expanded && coverage && <div className="overview-coverage">
-      <p className="overview-meaning"><i aria-hidden="true"/>{t('Đội đã tiếp cận', 'Team coverage')}</p>
+      {outsideData && <p role="status">{t('Chọn trong vùng có dữ liệu bản đồ.', 'Choose within the available map data.')}</p>}
+      <p className="overview-meaning"><i aria-hidden="true"/>{t('Vị trí và lộ trình đã ghi nhận của đội', 'Recorded team locations and tracks')}</p>
+      <p className="overview-frame-key"><i aria-hidden="true"/>{t('Khung đang xem trên bản đồ chính', 'Main map view')}</p>
       <p className={waiting ? 'is-alert' : undefined}>{accessSummary||t('Không còn điểm chờ xác minh tiếp cận','No pending access checks')}</p>
       {coverage.onOpenLayers ? <div className="overview-key" aria-label={t('Chú giải cứu hộ', 'Rescue legend')}>
         {chips.filter(([key]) => shownLayers[key]).map(([key,label]) => <span data-layer={key} key={key}><i aria-hidden="true"/>{label}</span>)}

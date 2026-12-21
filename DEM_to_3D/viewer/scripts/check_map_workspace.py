@@ -10,7 +10,7 @@ from workspace_layout_checks import check_workspace_layout
 
 
 def check_default_map_mode(browser, url):
-    """Coordinators open in 3D when WebGL exists; the sign-in screen never fetches the mesh."""
+    """The operational map opens in 2D and fetches the terrain mesh on explicit 3D entry."""
     context = use_vietnamese(browser.new_context(viewport={'width': 1366, 'height': 768}))
     context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url + '/') else route.abort())
     install_network_fixture(context,url)
@@ -24,8 +24,11 @@ def check_default_map_mode(browser, url):
     page.goto(url + '/?demoRole=manager')
     webgl = page.evaluate("!!document.createElement('canvas').getContext('webgl2')")
     toggle = page.get_by_role('button', name='Chuyển sang 3D', exact=True)
-    expect(toggle).to_have_attribute('aria-pressed', 'true' if webgl else 'false', timeout=25000)
+    expect(toggle).to_have_attribute('aria-pressed', 'false', timeout=25000)
+    expect(page.locator('.map-2d-surface')).to_be_visible()
+    assert not meshes, 'The operational map must not download a 3D mesh until requested'
     if webgl:
+        toggle.click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=25000)
         assert meshes, 'The 3D workspace must load the terrain mesh'
     context.close()
@@ -162,8 +165,11 @@ def run(url, chrome, captures):
 
         def assert_inside(panel):
             area, box = page.locator('.map-area').bounding_box(), panel.bounding_box()
+            tools = page.locator('.map-tools, .map-advanced-tools:not([hidden])')
+            tool_bottom = max(rect['y'] + rect['height'] for rect in (tool.bounding_box() for tool in tools.all()) if rect)
+            right_gap = 63 if box['y'] < tool_bottom + 16 + 96 else 11
             assert box['x'] >= area['x'] + 7 and box['y'] >= area['y'] + 63, (area, box)
-            assert box['x'] + box['width'] <= area['x'] + area['width'] - 63, (area, box)
+            assert box['x'] + box['width'] <= area['x'] + area['width'] - right_gap, (area, box)
             assert box['y'] + box['height'] <= area['y'] + area['height'] - 31, (area, box)
 
         # Observe mode changes and replacement layers before the next animation frame.

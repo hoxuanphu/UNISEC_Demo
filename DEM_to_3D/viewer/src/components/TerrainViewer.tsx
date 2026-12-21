@@ -664,6 +664,12 @@ export function TerrainViewer({
           setInitialCamera(mapModeRef.current, true);
         },
         retryBasemap: () => {basemap?.retry();viewImagery?.retry();},
+        panProjected: (point, inset) => {
+          const target = projectedWorld(point); if (!target) return;
+          const position = camera.position.clone().add(target.clone().sub(controls.target));
+          const pose = cameraPoseBesideDock(camera,position,target,inset?.right ?? 0,host.clientWidth);
+          moveCamera(pose.position,pose.target);
+        },
         focusProjected: (point, inset) => {
           const target = projectedWorld(point);if (!target) return;
           const nearby = withMinimumExtent([point])

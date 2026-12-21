@@ -72,9 +72,10 @@ Chọn đường tách khỏi độ dày nét vẽ: vùng bấm 2D rộng 16 px 
 | Bóng địa hình | Nhẹ trên ảnh vệ tinh để giữ màu và chi tiết ảnh. Lớp địa hình vẫn có bóng riêng |
 | Texture 3D | Anisotropic filtering tối đa 8× trong khả năng GPU, giảm mờ ở góc nhìn nghiêng |
 | Giới hạn độ nét | Cải thiện render không bổ sung chi tiết mới. Muốn đọc vật thể nhỏ cần ảnh nguồn độ phân giải cao hơn, có nguồn và quyền sử dụng phù hợp |
-| Tổng quan 2D | Khung 176 × 142 px ở dưới phải, thu gọn mặc định. Dùng lại raster cục bộ, không tải thêm tile. Ranh AOI nét đứt, khung nhìn chính nét liền |
-| Điều hướng | Khung nhìn đổi theo pan/zoom. Click tổng quan chuyển tâm bản đồ chính, giữ mức zoom. Phím mũi tên dịch tâm, Enter về tâm vùng tổng quan |
-| Không gian | Nhãn/marker tránh khung tổng quan. Ẩn trên mobile, cửa sổ thấp hoặc khi mở công cụ. Chưa hiển thị footprint camera 3D |
+| Chế độ mở | Mặc định 2D trên web và offline, không dò WebGL hoặc tải mesh khi chưa chọn 3D. Liên kết `map=3d` và nút 3D vẫn mở địa hình |
+| Tổng quan | Thu gọn mặc định. Khi mở, có thước tỷ lệ và khung nhìn chính nét liền, AOI nét đứt. Bảng nhỏ/lớn dùng cùng phạm vi tham chiếu và toàn bộ khung đang xem, không chỉ mạng đường trong xã. Raster dự phòng nằm dưới tile cùng nguồn với bản đồ chính |
+| Điều hướng | Pan/zoom bản đồ chính cập nhật khung nhìn thật. Click tổng quan chuyển tâm vào phần bản đồ không bị bảng che, giữ mức zoom/góc nhìn cả 2D và 3D. Phím mũi tên dịch tâm, Enter về tâm vùng. Bảng tổng quan đổi kích thước không đổi zoom bản đồ chính. Ngoài phạm vi bản đồ sẵn có, 3D/offline giữ vùng nhìn và báo không có dữ liệu |
+| Không gian | Nhãn/marker tránh khung tổng quan. Bản người dân không hiện tổng quan. Các bảng chi tiết/công cụ thu gọn tổng quan khi cần chỗ; 3D hiện footprint camera. Vùng sáng quanh vị trí đội là hiển thị vị trí/lộ trình, không xác nhận toàn vùng đã khảo sát hoặc đường đã thông |
 
 [ArcGIS: Overview map](https://developers.arcgis.com/javascript/latest/sample-code/overview-map/) dùng bản đồ phụ và vùng nhìn thật để giữ bối cảnh. DEAR triển khai trước trên 2D. [EOxCloudless](https://cloudless.eox.at/products/viewing) cung cấp nền Web Mercator tới zoom 14; tăng mức zoom không tạo thêm chi tiết ảnh.
 
