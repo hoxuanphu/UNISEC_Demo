@@ -105,6 +105,23 @@
   width: 100%;
   height: auto;
 }
+.user-guide-shot a {
+  display: block;
+  color: var(--select-ink);
+  text-decoration: none;
+}
+.user-guide-shot a:focus-visible {
+  outline: 2px solid var(--select);
+  outline-offset: -2px;
+}
+.user-guide-shot-label {
+  display: block;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ws-line);
+  background: var(--ws-surface);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .user-guide-steps {
   display: grid;
   gap: 14px;
@@ -160,6 +177,10 @@
   gap: 6px;
 }
 @media (max-width: 640px) {
+  .user-guide-shot img {
+    max-height: min(220px, 28dvh);
+    object-fit: contain;
+  }
   .user-guide-body {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);

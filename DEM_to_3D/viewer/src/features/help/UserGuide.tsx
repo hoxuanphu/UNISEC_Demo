@@ -78,6 +78,7 @@ export function UserGuide({
                     setMissing((value) => ({ ...value, [topic.image]: true }))
                   }
                 />
+                <span className="user-guide-shot-label">{content.fullImage}</span>
               </a>
             </figure>
           )}
