@@ -95,7 +95,7 @@ export function SceneCatalog({
   return (
     <fieldset className="scene-catalog" disabled={disabled}>
       <section className="geodata-section">
-        <h2>{t('Tìm ảnh vệ tinh', 'Find imagery')}</h2>
+        <h2>{t('Bộ lọc ảnh', 'Image filters')}</h2>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -171,7 +171,7 @@ export function SceneCatalog({
               />
             </label>
           )}
-          <button className="button primary catalog-search" type="submit">
+          <button className="button primary catalog-search" type="submit" disabled={!aoi}>
             <UiIcon name="search" />
             {t('Tìm ảnh', 'Search imagery')}
           </button>
@@ -182,7 +182,7 @@ export function SceneCatalog({
           )}
         </form>
       </section>
-      <section className="geodata-section">
+      {queryAoi !== null && <section className="geodata-section">
         <h2>
           {t('Kết quả', 'Results')}
           <span>{results.length}</span>
@@ -195,22 +195,13 @@ export function SceneCatalog({
             )}
           </p>
         )}
-        {queryAoi === null ? (
-          <p className="geodata-empty">
-            {t(
-              'Tìm ảnh trong vùng quan tâm đang chọn.',
-              'Search inside the current area of interest.'
-            )}
-          </p>
-        ) : (
-          !results.length && (
+        {!results.length && (
             <p className="geodata-empty">
               {t(
                 'Không có ảnh phù hợp bộ lọc trong danh mục này.',
                 'No matching scene in the local catalog.'
               )}
             </p>
-          )
         )}
         <ul className="catalog-results">
           {results.slice(0, page * 6).map(({ scene, coverage }) => {
@@ -260,8 +251,8 @@ export function SceneCatalog({
             {t('Thêm kết quả', 'More results')}
           </button>
         )}
-      </section>
-      <section className="geodata-section catalog-selection">
+      </section>}
+      {scenes.length > 0 && <section className="geodata-section catalog-selection">
         <h2>
           {t('Ảnh đã chọn', 'Selected scenes')}
           <span>{scenes.length}</span>
@@ -308,10 +299,10 @@ export function SceneCatalog({
             <UiIcon name="download" />
           </button>
         </div>
-        <a className="catalog-credit" href={catalog.source.license} target="_blank" rel="noreferrer">
-          © {catalog.source.provider}
-        </a>
-      </section>
+      </section>}
+      <div className="catalog-source"><a className="catalog-credit" href={catalog.source.license} target="_blank" rel="noreferrer">
+        © {catalog.source.provider}
+      </a></div>
     </fieldset>
   );
 }

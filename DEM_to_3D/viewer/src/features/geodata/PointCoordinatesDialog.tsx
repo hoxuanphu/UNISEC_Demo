@@ -63,7 +63,7 @@ export function PointCoordinatesDialog({
         }}
       >
         <p className="geometry-input-feature">{record.name}</p>
-        <p className="geodata-hint">{t('Lưu tọa độ sẽ cập nhật vị trí điểm trên bản đồ GIS và bản đồ ứng phó.', 'Saving updates this point on the GIS and response maps.')}</p>
+        <p className="geodata-hint">{t('Lưu vào bản nháp GIS. Áp dụng thay đổi để cập nhật bản đồ điều phối.', 'Save to the GIS draft. Apply changes to update the response map.')}</p>
         <CoordinateFields latitude={latitude} longitude={longitude} onChange={(nextLat, nextLon) => { setLatitude(nextLat); setLongitude(nextLon); }}
           locale={locale} onPick={onPick ? () => { onClose(); onPick(); } : undefined} />
         {error && (

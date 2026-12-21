@@ -7,9 +7,23 @@ Mở **GIS** trên thanh công cụ bản đồ, hoặc `/?workspace=geodata`. C
 Mặc định mở **Dữ liệu**: nhập/thêm điểm ở đầu, tìm theo tên và lọc tệp nguồn,
 sau đó chọn đối tượng để xem hoặc sửa trong một hồ sơ. **Vùng sạt lở** và
 **Đường** là hai nhóm nghiệp vụ riêng. Điểm tập kết/thôn bản nằm trong nhóm
-thu gọn; chọn từ bản đồ tự mở đúng nhóm. **Công cụ dữ liệu** chứa AOI/catalog,
-**Xuất dữ liệu** chỉ mở tùy chọn khi cần. Mốc diễn biến ứng phó ẩn trong lúc
+thu gọn; chọn từ bản đồ tự mở đúng nhóm. **Tìm ảnh vệ tinh** mở trực tiếp từ
+Dữ liệu, gộp vùng tìm ảnh và catalog trong một luồng. **Xuất dữ liệu** chỉ mở tùy chọn khi cần. Mốc diễn biến ứng phó ẩn trong lúc
 sửa GIS để danh sách, bản đồ và hồ sơ dùng trọn chiều cao.
+
+Thanh bản đồ giữ riêng **Nền** và **Ảnh phủ**. **Hiển thị** chứa chế độ điểm,
+lớp đường/điểm điều phối và chú giải; thay đổi hiển thị không sửa hình học.
+Escape đóng mục hiển thị trước khi đóng hồ sơ. **Xem tất cả lớp** tính cả
+dữ liệu nhập đang hiện và lớp điều phối đang bật. **Xem trên bản đồ** chừa
+phần bản đồ không bị hồ sơ che. Chỉ đối tượng trong hồ sơ hiện tại mang ký
+hiệu được chọn; đóng hoặc chuyển hồ sơ bỏ ký hiệu chọn cũ.
+Trong lúc chọn tọa độ, nhập tệp và hoàn tác bị khóa. Nút chọn đối tượng hoặc
+Escape hủy chọn vị trí và mở lại biểu mẫu đang nhập, giữ nội dung của nó.
+
+Tìm kiếm bỏ khoảng trắng ở hai đầu và hiển thị số kết quả trên tổng số.
+Xóa hết dữ liệu của tệp đang lọc tự trả bộ lọc về tất cả tệp còn lại. Duyệt
+bản nháp liệt kê đầy đủ các đối tượng thay đổi trong danh sách cuộn trước
+khi áp dụng, kể cả khi có hơn 12 đối tượng.
 
 Nhãn/ô nhập xếp thành hàng rõ ràng, nút dài xuống hàng theo cụm từ; không ép
 chữ thành cột. Bảng lớp chỉ áp kích thước 15 px cho checkbox/radio, không cho
@@ -27,7 +41,7 @@ flowchart LR
 
 ## Công việc của người ứng phó
 
-GIS mở theo ba công việc: **Vùng sạt lở**, **Đường**, **Dữ liệu**. Vùng sạt lở có hai thao tác khoanh vùng nguy cơ và vết đã sạt, bộ lọc loại vùng/mức rà soát; điểm ghi nhận là tư liệu bổ sung. Đường hiển thị tình trạng từng đoạn, tìm theo tên và mở hồ sơ để cập nhật căn cứ, quan hệ với vùng. Dữ liệu chứa điểm cứu trợ, thôn bản, nhập/xuất file và các tab kỹ thuật Lớp/AOI/Ảnh. Công cụ vẽ AOI chỉ hiện trong AOI/Ảnh; không dùng nút AOI để khoanh sạt lở.
+GIS mở theo ba công việc: **Vùng sạt lở**, **Đường**, **Dữ liệu**. Vùng sạt lở có hai thao tác khoanh vùng nguy cơ và vết đã sạt, bộ lọc loại vùng/mức rà soát; điểm ghi nhận là tư liệu bổ sung. Đường hiển thị tình trạng từng đoạn, tìm theo tên và mở hồ sơ để cập nhật căn cứ, quan hệ với vùng. Dữ liệu chứa điểm cứu trợ, thôn bản, nhập/xuất file và nút **Tìm ảnh vệ tinh**. Luồng tìm ảnh có vùng chọn, bộ lọc, kết quả và ảnh đã chọn trong cùng một nội dung cuộn. Có thể chọn polygon đã nhập qua bước đổi vai trò, vẽ vùng mới, sửa ranh hoặc xem vùng trên bản đồ. Tìm kiếm chỉ bật khi có AOI; kết quả và danh sách chọn chỉ hiện khi có nội dung. Bộ lọc và lựa chọn được giữ khi quay lại Dữ liệu rồi mở tìm ảnh. Nút trở lại hoặc Escape quay về Dữ liệu, giữ bản nháp. Công cụ hút điểm chỉ hiện khi đang vẽ hoặc sửa ranh giới.
 
 Hồ sơ đối tượng mặc định để xem: tình trạng đường đứng trước các điểm và vùng liên quan. Cập nhật tình trạng và sửa liên kết mở biểu mẫu riêng; liên kết không tự đổi khả năng đi lại. Ký hiệu/nhãn và lịch sử chỉ mở khi cần, không hiện lịch sử rỗng. Bấm đối tượng liên quan chuyển đến đúng hồ sơ và vị trí. Chọn đối tượng giữ nguyên tìm kiếm và bộ lọc của danh sách. Các lần lưu vẫn thuộc bản nháp cho đến khi áp dụng toàn bộ GIS.
 
@@ -46,7 +60,7 @@ Luồng làm việc: khoanh vùng → ghi nguồn/căn cứ → chọn đoạn �
 | Điểm thực địa | Bấm **Thêm điểm tọa độ** để mở hộp thoại ngắn, hoặc chọn điểm đã nhập. Có thể xem điểm tham chiếu ngay trên bản đồ ứng phó. Khi thêm ghi nhận, ảnh/giờ/GPS được điền theo metadata có sẵn; loại, ghi chú và người ghi nhận là bổ sung, không bắt nhập sai số vị trí |
 | Vùng nghi ảnh hưởng | Trong hồ sơ điểm, chọn **Vẽ vùng nghi ảnh hưởng**. Một điểm có nhiều polygon tham chiếu, màu hổ phách, chưa xác minh; không thay AOI. Có xem vùng, sửa đỉnh, xóa và hoàn tác. Xóa điểm bỏ các vùng liên kết trong cùng một bước; hoàn tác khôi phục cả bộ |
 | Vẽ AOI | Thanh công cụ: polygon hoặc hình chữ nhật qua hai góc đối diện. Polygon kết thúc bằng Enter, nút Kết thúc, nhấp đúp hoặc đỉnh đầu. Vẽ lại cập nhật AOI hiện tại. Thanh công cụ không làm map dịch chuyển |
-| Chỉnh hình | Kéo đỉnh hoặc nhập kinh/vĩ độ tại tab AOI. Áp dụng mới cập nhật bản lưu; hình lỗi giữ nguyên bản cũ. Hủy/Esc bỏ bản nháp. Bắt đỉnh trong 12 pixel tới các đối tượng đang hiện |
+| Chỉnh hình | Kéo đỉnh hoặc nhập kinh/vĩ độ trong vùng tìm ảnh. Lưu ranh giới vào bản nháp GIS; hình lỗi giữ nguyên bản cũ. Hủy/Esc bỏ phần hình đang sửa. Bắt đỉnh trong 12 pixel tới các đối tượng đang hiện |
 | Hoàn tác | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z hoặc các nút Hoàn tác/Làm lại. Trong lúc chỉnh chỉ tác động bản nháp; ngoài lúc chỉnh tác động lớp. Lịch sử 25 bước, trong phiên |
 | Bật/tắt | Chỉ đổi hiển thị, không bỏ footprint khỏi phép tính |
 | Nguồn | Định dạng, đầu vào, thời điểm nhập, thuộc tính, WKT và tham chiếu Z nếu có. Vĩ độ/kinh độ ghi riêng. Thời điểm nhập không phải ngày chụp hoặc khảo sát |
@@ -72,7 +86,7 @@ Backend dùng chung với EO là bước tiếp theo: [thiết kế lát cắt �
 
 ## Vùng nguy cơ và vết sạt lở
 
-Trong tab Lớp, dùng **Khoanh vùng nguy cơ** hoặc **Khoanh vết sạt lở**. Vẽ polygon trên bản đồ, lưu căn cứ và áp dụng cùng bản nháp GIS. Vùng tồn tại độc lập với điểm chụp ảnh và AOI; có thể gắn các ghi nhận làm nguồn. Polygon tham chiếu đã nhập cũng có thể được phân loại thành vùng sạt lở. Nguồn thực địa, ảnh vệ tinh/ảnh bay, phản ánh người dân, hồ sơ cũ và địa hình/địa chất được lưu riêng; tiếng động bất thường hoặc vết nứt là dấu hiệu cần kiểm tra, không tự trở thành kết luận đã sạt.
+Trong nhóm Vùng sạt lở, dùng **Khoanh vùng nguy cơ** hoặc **Khoanh vết sạt lở**. Vẽ polygon trên bản đồ, lưu căn cứ và áp dụng cùng bản nháp GIS. Vùng tồn tại độc lập với điểm chụp ảnh và AOI; có thể gắn các ghi nhận làm nguồn. Polygon tham chiếu đã nhập cũng có thể được phân loại thành vùng sạt lở. Nguồn thực địa, ảnh vệ tinh/ảnh bay, phản ánh người dân, hồ sơ cũ và địa hình/địa chất được lưu riêng; tiếng động bất thường hoặc vết nứt là dấu hiệu cần kiểm tra, không tự trở thành kết luận đã sạt.
 
 Phân biệt **vùng có nguy cơ** và **dấu vết đã xảy ra**; khi đủ căn cứ có thể ghi vùng phát sinh, lan truyền xuống dốc hoặc bồi tích. Hồ sơ lưu thời điểm tư liệu nếu biết, mã ảnh và độ phân giải, sai số ranh giới nếu đã đánh giá, người/mức rà soát. Không suy sai số ranh giới từ kích thước pixel. “Đã rà soát tư liệu” khác “Đã kiểm tra thực địa”. Vùng chưa đủ nguồn/căn cứ giữ trong bản nháp và chưa áp dụng được.
 
@@ -144,7 +158,7 @@ flowchart LR
 
 | Thành phần | Cách dùng hiện tại |
 |---|---|
-| Khung làm việc | Header và thanh công cụ cố định; panel đổi rộng, ba tab **Lớp / AOI / Cảnh ảnh** có vị trí cuộn riêng. Tên AOI ở thanh công cụ |
+| Khung làm việc | Header và thanh công cụ cố định; panel đổi rộng, ba nhóm **Dữ liệu / Vùng sạt lở / Đường**. Tìm ảnh vệ tinh chứa vùng chọn và catalog, có nút trở lại Dữ liệu và một vùng cuộn |
 | AOI | Một AOI cho lần tìm; sửa hình đánh dấu kết quả cũ và yêu cầu tìm lại. Bộ chọn giữ nguyên, không tự thay đầu vào |
 | Tìm ảnh | Collection, ngày UTC, giao polygon AOI; mây chỉ áp dụng Sentinel-2 và là mây toàn cảnh. Thêm kết quả theo nhóm sáu. Có trạng thái tải/lỗi/rỗng và thử lại |
 | Kết quả | Sensor, thời gian UTC, độ phủ hình học AOI và polarization hoặc mây. Icon thay thumbnail; chưa tải ảnh preview hoặc band |

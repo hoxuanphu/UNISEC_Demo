@@ -62,9 +62,11 @@ def run(url, captures):
         expect(workspace).to_be_visible()
         expect(workspace.locator('path.landslide-area')).to_have_count(47)
         expect(workspace.locator('.survey-reference-point')).to_have_count(0)
-        workspace.get_by_role('checkbox', name='Lớp tình huống', exact=True).uncheck()
+        from gis_browser_actions import gis_display
+        gis_display(page)
+        workspace.get_by_role('checkbox', name='Đường và điểm điều phối', exact=True).uncheck()
         expect(workspace.locator('.survey-reference-point')).to_have_count(3)
-        workspace.get_by_role('checkbox', name='Lớp tình huống', exact=True).check()
+        workspace.get_by_role('checkbox', name='Đường và điểm điều phối', exact=True).check()
         expect(workspace.locator('.survey-reference-point')).to_have_count(0)
         workspace.locator('.geodata-task-nav').get_by_role('button', name='Dữ liệu', exact=True).click()
         expect(workspace.locator('.geodata-source-group')).to_have_count(1)

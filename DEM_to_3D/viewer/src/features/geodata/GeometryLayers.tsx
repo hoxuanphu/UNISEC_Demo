@@ -38,14 +38,18 @@ export function GeometryLayers({
     [confirmDelete, setConfirmDelete] = useState(false),
     [deleteFailed, setDeleteFailed] = useState(false),
     [source, setSource] = useState('');
+  const sources = [...new Set(records.map(record => record.source.name))];
+  const activeSource = sources.includes(source) ? source : '';
+  const needle = query.trim().toLocaleLowerCase(locale);
+  const total = records.filter(record => !fieldAreaOwner(record, records)).length;
   const filtered = records.filter(
     (r) =>
       !fieldAreaOwner(r, records) &&
-      (!source || r.source.name === source) &&
+      (!activeSource || r.source.name === activeSource) &&
       (observationFilter === 'all' ||
         (r.feature.geometry.type === 'Point' &&
           Boolean(observationOf(r)) === (observationFilter === 'with'))) &&
-      r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
+      r.name.toLocaleLowerCase(locale).includes(needle)
   );
   const filteredKey=filtered.map(r=>r.id).join('|');
   const groups = [...new Set(filtered.map(record => record.source.name))]
@@ -55,11 +59,12 @@ export function GeometryLayers({
     setChecked(ids=>{const next=ids.filter(id=>available.has(id));return next.length===ids.length?ids:next;});
     setConfirmDelete(false);
   },[filteredKey]);
+  useEffect(() => { if (source !== activeSource) setSource(activeSource); }, [source, activeSource]);
   return (
     <section className="geodata-section geodata-layers">
       <h2>
         {t('Dữ liệu nhập', 'Imported data')}
-        <span>{observationFilter === 'all' ? records.filter((r) => !fieldAreaOwner(r, records)).length : `${filtered.length} / ${records.filter((r) => !fieldAreaOwner(r, records)).length}`}</span>
+        <span>{observationFilter === 'all' && !needle && !activeSource ? total : `${filtered.length} / ${total}`}</span>
       </h2>
       {!records.length && (
         <p className="geodata-empty">
@@ -82,18 +87,19 @@ export function GeometryLayers({
       )}
       {records.length > 0 && (
         <div className="geodata-bulk">
-          {new Set(records.map((r) => r.source.name)).size > 1 && (
+          {sources.length > 1 && (
             <label className="geodata-field">
               {t('Tệp nguồn', 'Source file')}
               <select
-                value={source}
+                aria-label={t('Tệp nguồn', 'Source file')}
+                value={activeSource}
                 onChange={(e) => {
                   setSource(e.target.value);
                   setConfirmDelete(false);
                 }}
               >
                 <option value="">{t('Tất cả tệp', 'All files')}</option>
-                {[...new Set(records.map((r) => r.source.name))].map((name) => (
+                {sources.map((name) => (
                   <option key={name}>{name}</option>
                 ))}
               </select>
@@ -104,7 +110,7 @@ export function GeometryLayers({
               <summary>{t('Lọc theo ghi nhận', 'Filter by observation')}</summary>
               <label className="geodata-field">
                 {t('Ghi nhận thực địa', 'Field observation')}
-                <select value={observationFilter} onChange={event => setObservationFilter(event.target.value as typeof observationFilter)}>
+                <select aria-label={t('Ghi nhận thực địa', 'Field observation')} value={observationFilter} onChange={event => setObservationFilter(event.target.value as typeof observationFilter)}>
                   <option value="all">{t('Tất cả đối tượng', 'All features')}</option>
                   <option value="with">{t('Điểm đã có ghi nhận', 'Points with observations')}</option>
                   <option value="without">{t('Điểm chưa có ghi nhận', 'Points without observations')}</option>
@@ -115,7 +121,7 @@ export function GeometryLayers({
           <div className="geodata-actions">
             <button
               className="text-button"
-              disabled={disabled}
+              disabled={disabled || !filtered.length}
               onClick={() =>
                 onBatch(
                   filtered.map((r) => r.id),
@@ -127,7 +133,7 @@ export function GeometryLayers({
             </button>
             <button
               className="text-button"
-              disabled={disabled}
+              disabled={disabled || !filtered.length}
               onClick={() =>
                 onBatch(
                   filtered.map((r) => r.id),
@@ -139,7 +145,7 @@ export function GeometryLayers({
             </button>
             <button
               className="text-button"
-              disabled={disabled}
+              disabled={disabled || (!bulk && !filtered.length)}
               aria-pressed={bulk}
               onClick={() => {
                 setBulk(!bulk);

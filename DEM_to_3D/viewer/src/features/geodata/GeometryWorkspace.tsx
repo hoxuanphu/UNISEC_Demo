@@ -35,6 +35,7 @@ import {
 import { useImageryCatalog } from '../catalog/useImageryCatalog';
 import { sceneRecord, reviewScenePair } from '../catalog/imageryCatalog';
 import { GeometryImport } from './GeometryImport';
+import { GeometryInputDialog } from './GeometryInputDialog';
 import { GeometryInspector } from './GeometryInspector';
 import { GeometryNameEditor } from './GeometryNameEditor';
 import {
@@ -74,7 +75,7 @@ type Props = {
   scenarioRequest?: ScenarioTarget | null;
   onResponseScenario?: (target: ScenarioTarget) => void;
 };
-type Tab = 'areas' | 'roads' | 'layers' | 'aoi' | 'scenes';
+type Tab = 'areas' | 'roads' | 'layers' | 'imagery';
 const selectionKey = 'dear.imagery-selection.v1';
 function readSelection(): string[] {
   try {
@@ -132,9 +133,14 @@ function GeometryWorkspaceView({
   }, []);
   const editor = useGeometryEditor(),
     repository = useImageryCatalog();
-  const [inputTask, setInputTask] = useState<'point' | 'import' | 'scenario' | null>(null);
+  const [inputTask, setInputTask] = useState<'point' | 'import' | 'scenario' | 'area-name' | null>(null);
   const [newDraft, setNewDraft] = useState<ScenarioPointDraft | null>(null);
   const [pickTask, setPickTask] = useState<'scenario-new' | 'reference-new' | 'scenario-edit' | {kind:'import-edit';id:string} | {kind:'area-road';areaId:string;roadId:string;start?:{station:number;latitude:number;longitude:number}} | null>(null);
+  const cancelPick = () => {
+    setPickTask(null);
+    if (pickTask === 'scenario-new') setInputTask('scenario');
+    if (pickTask === 'reference-new') setInputTask('point');
+  };
   const [pickedRoadInterval,setPickedRoadInterval]=useState<PickedRoadInterval|null>(null);
   const [pickedReference, setPickedReference] = useState<{latitude:number;longitude:number}|null>(null);
   const [pickedImportEdit, setPickedImportEdit] = useState<{id:string;latitude:number;longitude:number}|null>(null);
@@ -145,9 +151,7 @@ function GeometryWorkspaceView({
     return areaSelected || scenarioRequest?.type === 'hazard' ? 'areas' : 'layers';
   });
   const [mobileTab, setMobileTab] = useState<'data' | 'map'>('data');
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [sitesOpen, setSitesOpen] = useState(false);
-  useEffect(() => { if (tab === 'aoi' || tab === 'scenes') setToolsOpen(true); }, [tab]);
   const [snapping, setSnapping] = useState(false),
     [exportScope, setExportScope] = useState('all');
   const [selectedScenes, setSelectedScenes] = useState(readSelection),
@@ -162,7 +166,9 @@ function GeometryWorkspaceView({
     session.selectedId ? { kind: 'feature' } : null
   );
   useEffect(() => {
-    if (detail?.kind === 'scenario' && ['site', 'community'].includes(detail.target.type)) setSitesOpen(true);
+    if (detail?.kind !== 'scenario') return;
+    setTab(detail.target.type === 'road' ? 'roads' : detail.target.type === 'hazard' ? 'areas' : 'layers');
+    if (['site', 'community'].includes(detail.target.type)) setSitesOpen(true);
   }, [detail]);
   const selectScenario = (target: ScenarioTarget) => {
     if (editor.active || pickTask) return;
@@ -179,7 +185,21 @@ function GeometryWorkspaceView({
   const selected = session.records.find(
     (record) => record.id === session.selectedId
   );
-  const editTarget = tab === 'aoi' ? aoi : inspecting ? selected : undefined;
+  const editTarget = inspecting ? selected : undefined;
+  const searchAreas = session.records.filter(record => isPolygon(record.feature.geometry) &&
+    !landslideAreaOf(record) && !fieldAreaOwner(record, session.records));
+  const openImagery = () => {
+    setDetail(null);
+    setTab('imagery');
+    setMobileTab('data');
+    if (aoi) session.fit(aoi.id);
+  };
+  const closeImagery = () => {
+    setDetail(null);
+    setTab('layers');
+    setMobileTab('data');
+    requestAnimationFrame(() => workspaceRoot.current?.querySelector<HTMLButtonElement>('#gis-find-imagery')?.focus());
+  };
   const scene = repository.catalog?.scenes.find(
     (record) => record.id === sceneId
   );
@@ -229,6 +249,7 @@ function GeometryWorkspaceView({
     const keys = (event: KeyboardEvent) => {
       if (
         editor.active ||
+        pickTask ||
         isSelectPickerEvent(event) ||
         (event.target as HTMLElement)?.closest('dialog[open]')
       )
@@ -260,13 +281,14 @@ function GeometryWorkspaceView({
       )
         return;
       event.preventDefault();
-      if (pickTask) {const previous=pickTask;setPickTask(null);if(previous==='scenario-new') setInputTask('scenario');if(previous==='reference-new') setInputTask('point');return;}
+      if (pickTask) { cancelPick(); return; }
       if (detail) setDetail(null);
+      else if (tab === 'imagery') closeImagery();
       else onClose();
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [editor.active, detail, pickTask, onClose]);
+  }, [editor.active, detail, pickTask, tab, onClose]);
   const select = (id: string) => {
     if (editor.active || pickTask) return;
     const candidate = repository.catalog?.scenes.find(
@@ -293,7 +315,7 @@ function GeometryWorkspaceView({
     if (mode === 'edit' && editTarget) {
       session.select(editTarget.id);
       editor.start(mode, editTarget.id, editTarget.feature.geometry);
-      setTab(landslideAreaOf(editTarget) ? 'areas' : 'aoi');
+      setTab(landslideAreaOf(editTarget) ? 'areas' : editTarget.role === 'aoi' ? 'imagery' : 'layers');
     } else editor.start(mode);
   };
   const applyGeometry = (geometry: VectorGeometry): boolean => {
@@ -340,12 +362,14 @@ function GeometryWorkspaceView({
         );
       editor.cancel();
       session.setError(null);
-      const isMapped = !!mappedAreaId || !!session.records.find(r => r.id === editor.recordId && landslideAreaOf(r));
-      setTab(isMapped ? 'areas' : fieldOwner ? 'layers' : 'aoi');
-      setDetail(fieldOwner || isMapped ? { kind: 'feature' } : null);
+      const edited = session.records.find(r => r.id === editor.recordId);
+      const isMapped = !!mappedAreaId || !!(edited && landslideAreaOf(edited));
+      const editedReference = edited && edited.role !== 'aoi' && !isMapped;
+      setTab(isMapped ? 'areas' : fieldOwner || editedReference ? 'layers' : 'imagery');
+      setDetail(fieldOwner || isMapped || editedReference ? { kind: 'feature' } : null);
       setAreaPointId(null);
       setDrawingLandslide(null);
-      if (fieldOwner || isMapped) setMobileTab('data');
+      setMobileTab('data');
       notify(['Đã sửa ranh giới trong bản nháp.', 'Boundary updated in draft.']);
       return true;
     } catch (error) {
@@ -360,6 +384,7 @@ function GeometryWorkspaceView({
       setDetail({ kind: 'feature' });
       setMobileTab('data');
     }
+    if (tab === 'imagery') setMobileTab('data');
     setAreaPointId(null);
     setDrawingLandslide(null);
     session.setError(null);
@@ -396,6 +421,7 @@ function GeometryWorkspaceView({
         if (session.selectedId === pendingAction.id) setDetail(null);
         notify(['Đã đánh dấu xóa trong bản nháp.', 'Feature marked for deletion in draft.']);
       } else notify(['Đã sửa lớp trong bản nháp.', 'Layer updated in draft.']);
+      if (pendingAction.kind === 'role' && pendingAction.role === 'aoi') session.fit(pendingAction.id);
       setPendingAction(null);
     }
     return saved;
@@ -427,6 +453,9 @@ function GeometryWorkspaceView({
   };
   const error = session.error || analysis.error;
   const working = editor.active || Boolean(pickTask) || session.busy;
+  const vertexEditor = editor.mode === 'edit' && editor.draft.geometry && (
+    <GeometryVertexEditor geometry={editor.draft.geometry} locale={locale} onMove={editor.move} />
+  );
   return (
     <div
       ref={workspaceRoot}
@@ -456,15 +485,14 @@ function GeometryWorkspaceView({
           </div>
         }
         editor={editor}
-        showAoiTools={tab === 'aoi' || tab === 'scenes'}
         drawingLabel={drawingLandslide === 'potential' ? t('Khoanh vùng nguy cơ', 'Map potential area') : drawingLandslide === 'occurred' ? t('Khoanh vết sạt lở', 'Map landslide scar') : undefined}
-        busy={session.busy}
+        busy={session.busy || !!pickTask}
+        picking={!!pickTask}
         canUndo={session.canUndo}
         canRedo={session.canRedo}
         onUndo={session.undo}
         onRedo={session.redo}
         hasSelection={!!editTarget && isPolygon(editTarget.feature.geometry)}
-        aoiName={aoi?.name}
         fieldAreaName={
           areaPointId
             ? session.records.find((r) => r.id === areaPointId)?.name
@@ -474,7 +502,7 @@ function GeometryWorkspaceView({
         onSnap={setSnapping}
         onStart={start}
         onFinish={finish}
-        onCancel={cancelGeometry}
+        onCancel={() => pickTask ? cancelPick() : cancelGeometry()}
       />
       {publication}
       <nav
@@ -528,49 +556,11 @@ function GeometryWorkspaceView({
               {id === 'areas' ? t('Vùng sạt lở', 'Landslide areas') : id === 'roads' ? t('Đường', 'Roads') : t('Dữ liệu', 'Data')}
             </button>)}
           </nav>
-          <details className="geodata-data-tools" hidden={tab === 'areas' || tab === 'roads'} open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}>
-          <summary>{t('Công cụ dữ liệu', 'Data tools')}</summary>
-          <nav
-            hidden={tab === 'areas' || tab === 'roads'}
-            className="geodata-tabs"
-            role="tablist"
-            aria-label={t('Công việc GIS', 'GIS tasks')}
-          >
-            {(['layers', 'aoi', 'scenes'] as const).map((id, index) => (
-              <button
-                key={id}
-                id={`geo-tab-${id}`}
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls={`geo-panel-${id}`}
-                tabIndex={tab === id ? 0 : -1}
-                disabled={editor.active || !!pickTask}
-                onClick={() => {
-                  setDetail(null);
-                  setTab(id);
-                  if (id === 'aoi' && aoi) session.fit(aoi.id);
-                }}
-                onKeyDown={(event) => {
-                  if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-                    event.preventDefault();
-                    const next = (['layers', 'aoi', 'scenes'] as const)[
-                      (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3
-                    ];
-                    setDetail(null);
-                    setTab(next);
-                    document.getElementById(`geo-tab-${next}`)?.focus();
-                  }
-                }}
-              >
-                {id === 'layers'
-                  ? t('Lớp', 'Layers')
-                  : id === 'aoi'
-                    ? t('Vùng quan tâm', 'AOI')
-                    : t('Ảnh vệ tinh', 'Imagery')}
-              </button>
-            ))}
-          </nav>
-          </details>
+          {tab === 'imagery' && <header className="geodata-imagery-heading">
+            <button className="icon-button" disabled={working} onClick={closeImagery}
+              aria-label={t('Về dữ liệu GIS', 'Back to GIS data')} title={t('Về dữ liệu GIS', 'Back to GIS data')}><UiIcon name="back"/></button>
+            <h2>{t('Tìm ảnh vệ tinh', 'Find satellite imagery')}</h2>
+          </header>}
           <div className="geodata-sidebar-scroll">
             <div hidden={tab !== 'areas'} className="geodata-task-panel" aria-label={t('Vùng sạt lở', 'Landslide areas')}>
               <LandslideFillControl locale={locale}/>
@@ -585,10 +575,10 @@ function GeometryWorkspaceView({
             </div>
             <div
               id="geo-panel-layers"
-              role="tabpanel"
-              aria-labelledby="geo-tab-layers"
+              className="geodata-task-panel"
               hidden={tab !== 'layers'}
             >
+              {tab === 'layers' && vertexEditor}
               <div className="geodata-add-actions">
                 <PointEntry
                   open={inputTask === 'point'}
@@ -605,7 +595,7 @@ function GeometryWorkspaceView({
                   onOpenChange={(open) => setInputTask(open ? 'import' : null)}
                   locale={locale}
                   busy={session.busy}
-                  disabled={editor.active}
+                  disabled={working}
                   onDismissError={() => session.setError(null)}
                   error={
                     session.error
@@ -625,6 +615,9 @@ function GeometryWorkspaceView({
                     return saved;
                   }}
                 />
+                <button id="gis-find-imagery" className="button geodata-imagery-launch" disabled={working} onClick={openImagery}>
+                  <UiIcon name="search" size={16}/>{t('Tìm ảnh vệ tinh', 'Find satellite imagery')}
+                </button>
               </div>
               {session.records.some(record => !landslideAreaOf(record)) && <GeometryLayers
                 records={distinctSourceRecords(session.records, session.selectedId).filter(record => !landslideAreaOf(record))}
@@ -642,30 +635,28 @@ function GeometryWorkspaceView({
                   onSelect={selectScenario} onCreate={scenarioEdits?.canEdit ? type => {setNewDraft(newPointDraft(type));setInputTask('scenario');setDetail(null);} : undefined} />
               </details>}
 
-              {results.length > 0 && (
-                <label className="geodata-section geodata-scene-visibility">
-                  <input
-                    type="checkbox"
-                    checked={showScenes}
-                    onChange={(event) => setShowScenes(event.target.checked)}
-                  />
-                  {t('Phạm vi ảnh tìm được', 'Search result footprints')}
-                </label>
-              )}
             </div>
             <div
-              id="geo-panel-aoi"
-              role="tabpanel"
-              aria-labelledby="geo-tab-aoi"
-              hidden={tab !== 'aoi'}
+              id="geo-panel-imagery"
+              className="geodata-task-panel"
+              hidden={tab !== 'imagery'}
             >
-              <section className="geodata-section">
-                <h2>{t('Vùng quan tâm', 'Area of interest')}</h2>
+              <section id="geo-panel-aoi" className="geodata-section">
+                <h2>{t('Vùng tìm ảnh', 'Search area')}</h2>
+                {(searchAreas.length > 0 || !!aoi) && <div className="geodata-area-choice">
+                {searchAreas.length > 0 && (!aoi || searchAreas.length > 1) ? <label className="geodata-field">
+                  {t('Dùng vùng có sẵn', 'Use an existing area')}
+                  <select aria-label={t('Vùng tìm ảnh', 'Search area')} disabled={working} value={aoi?.id ?? ''}
+                    onChange={event => reviewUpdate(event.target.value, { role: 'aoi' })}>
+                    {!aoi && <option value="" disabled>{t('Chọn vùng', 'Choose an area')}</option>}
+                    {searchAreas.map(record => <option key={record.id} value={record.id}>{record.name}</option>)}
+                  </select>
+                </label> : aoi && <strong>{aoi.name}</strong>}
+                {aoi && <button className="icon-button" disabled={working} onClick={() => setInputTask('area-name')}
+                  aria-label={t('Đổi tên vùng tìm ảnh', 'Rename search area')} title={t('Đổi tên vùng tìm ảnh', 'Rename search area')}><UiIcon name="edit"/></button>}
+                </div>}
                 {aoi ? (
                   <>
-                    <GeometryNameEditor key={aoi.id} name={aoi.name} label={t('Tên vùng', 'Area name')}
-                      inputLabel={t('Tên vùng', 'Area name')} locale={locale} disabled={working}
-                      onSave={name => session.update(aoi.id, { name })} onNotice={notify} />
                     <div className="geodata-actions geodata-aoi-actions">
                       <button
                         className="button"
@@ -682,48 +673,30 @@ function GeometryWorkspaceView({
                         <UiIcon name="edit" />
                         {t('Sửa ranh giới', 'Edit boundary')}
                       </button>
-                      <button
-                        className="button soft"
-                        disabled={working}
-                        onClick={() => setTab('scenes')}
-                      >
-                        {t('Tìm ảnh vệ tinh', 'Find imagery')}
+                      <button className="button" disabled={working} onClick={() => {session.fit(aoi.id);setMobileTab('map');}}>
+                        <UiIcon name="fit"/>{t('Xem vùng', 'Fit area')}
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
-                    <p className="geodata-empty">{t('Chưa có vùng quan tâm. Vùng này giới hạn phạm vi tìm ảnh.', 'No area of interest yet. It bounds the imagery search.')}</p>
-                    <div className="geodata-actions geodata-aoi-start">
-                      <button className="button primary" disabled={working} onClick={() => start('polygon')}>
-                        <UiIcon name="edit" />{t('Vẽ vùng', 'Draw area')}
-                      </button>
-                      <button className="button" disabled={working} onClick={() => start('rectangle')}>
-                        {t('Vẽ khung chữ nhật', 'Draw rectangle')}
-                      </button>
-                    </div>
+                    <p className="geodata-empty">{t('Chọn vùng đã nhập hoặc vẽ trên bản đồ để giới hạn nơi tìm ảnh.', 'Choose an existing area or draw on the map to set the search extent.')}</p>
                   </>
                 )}
+                <div className="geodata-actions geodata-aoi-start">
+                  <button className="button" disabled={working} onClick={() => start('polygon')}>
+                    <UiIcon name="polygon"/>{t('Vẽ vùng tìm ảnh', 'Draw search area')}
+                  </button>
+                  <button className="button" disabled={working} onClick={() => start('rectangle')}>
+                    <UiIcon name="rectangle"/>{t('Vẽ hình chữ nhật', 'Draw rectangle')}
+                  </button>
+                </div>
               </section>
-              {editor.mode === 'edit' && editor.draft.geometry && (
-                <GeometryVertexEditor
-                  geometry={editor.draft.geometry}
-                  locale={locale}
-                  onMove={editor.move}
-                />
-              )}
-              {aoi && <GeometryCoverage
-                locale={locale}
-                coverage={analysis.result}
-                onSelect={select}
-              />}
-            </div>
-            <div
-              id="geo-panel-scenes"
-              role="tabpanel"
-              aria-labelledby="geo-tab-scenes"
-              hidden={tab !== 'scenes'}
-            >
+              {tab === 'imagery' && vertexEditor}
+              {results.length > 0 && <label className="geodata-section geodata-scene-visibility">
+                <input type="checkbox" checked={showScenes} onChange={event => setShowScenes(event.target.checked)}/>
+                {t('Phạm vi ảnh tìm được', 'Search result footprints')}
+              </label>}
               <SceneCatalog
                 locale={locale}
                 {...repository}
@@ -768,9 +741,13 @@ function GeometryWorkspaceView({
                   );
                 }}
               />
+              {!!analysis.result?.rows.length && <details className="geodata-imagery-coverage">
+                <summary>{t('Kiểm tra độ phủ', 'Check footprint coverage')}</summary>
+                <GeometryCoverage locale={locale} coverage={analysis.result} onSelect={select}/>
+              </details>}
             </div>
           </div>
-          {(tab === 'layers' || tab === 'aoi') && (
+          {(tab === 'layers' || tab === 'imagery') && (
             <GeometryExport
               locale={locale}
               exportRecords={exportRecords}
@@ -809,14 +786,14 @@ function GeometryWorkspaceView({
           } : undefined}
           pickLabel={typeof pickTask==='object' && pickTask?.kind==='area-road' ? pickTask.start ? ['Chọn cuối phần đường bị ảnh hưởng.','Choose the end of the exposed road section.'] : ['Chọn đầu phần đường bị ảnh hưởng.','Choose the start of the exposed road section.'] : pickTask==='scenario-new'?['Chọn vị trí điểm mới.','Choose a new point.']:pickTask==='reference-new'?['Chọn điểm dữ liệu nhập.','Choose an imported point.']:['Chọn vị trí mới cho đối tượng.','Choose the new feature position.']}
           pickAnchor={typeof pickTask==='object'&&pickTask?.kind==='area-road'?pickTask.start:undefined}
-          onCancelPick={() => { const previous=pickTask;setPickTask(null);if(previous==='scenario-new')setInputTask('scenario');if(previous==='reference-new')setInputTask('point'); }}
+          onCancelPick={cancelPick}
           onPickScenarioPosition={() => {setPickTask('scenario-edit');setMobileTab('map');}}
           scenario={scenario}
           scenarioEdits={scenarioEdits}
           onRenameScenario={onRenameScenario}
           analysisImagery={analysisImagery}
           records={mapRecords}
-          selectedId={scene ? `scene:${scene.id}` : session.selectedId}
+          selectedId={scene ? `scene:${scene.id}` : inspecting || editor.active ? session.selectedId : null}
           locale={locale}
           offline={offline}
           viewRequest={
@@ -935,6 +912,11 @@ function GeometryWorkspaceView({
           />
         )}
       </div>
+      {inputTask === 'area-name' && aoi && <GeometryInputDialog title={t('Đổi tên vùng tìm ảnh', 'Rename search area')} locale={locale} onClose={() => setInputTask(null)}>
+        <GeometryNameEditor key={aoi.id} name={aoi.name} label={t('Tên vùng', 'Area name')}
+          inputLabel={t('Tên vùng', 'Area name')} locale={locale} disabled={working}
+          onSave={name => { const saved = session.update(aoi.id, { name }); if (saved) setInputTask(null); return saved; }} onNotice={notify}/>
+      </GeometryInputDialog>}
       {inputTask === 'scenario' && newDraft && scenarioEdits?.canEdit && <ScenarioPointDialog draft={newDraft} onDraft={setNewDraft} locale={locale}
         onClose={() => {setInputTask(null);setNewDraft(null);setPickTask(null);}}
         onPick={() => {setInputTask(null);setPickTask('scenario-new');setDetail(null);setMobileTab('map');}}

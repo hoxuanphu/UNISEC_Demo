@@ -41,7 +41,8 @@ def run(url, chrome, heic, captures):
         page.get_by_role('button',name='Xóa mục đã chọn',exact=True).click();assert len(read())==4
         page.get_by_role('button',name='Hoàn tác GIS',exact=True).click(); reviewed_records(page);assert len(read())==7
         page.get_by_role('button',name='Xong',exact=True).click()
-        page.get_by_role('tab',name='Vùng quan tâm',exact=True).click()
+        gis_task(page, 'imagery')
+        page.get_by_role('button',name='Đổi tên vùng tìm ảnh',exact=True).click()
         page.get_by_label('Tên vùng',exact=True).fill('Ranh giới khảo sát mới');page.get_by_label('Tên vùng',exact=True).press('Enter')
         assert next(r for r in read() if r['id']==aoi['id'])['name']=='Ranh giới khảo sát mới'
         page.locator('#geo-panel-aoi').get_by_role('button',name='Sửa ranh giới',exact=True).click()

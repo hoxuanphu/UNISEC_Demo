@@ -7,14 +7,13 @@ type Props = {
   locale: Locale;
   editor: ReturnType<typeof useGeometryEditor>;
   busy: boolean;
+  picking?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
   hasSelection: boolean;
-  aoiName: string | undefined;
   fieldAreaName?: string;
-  showAoiTools?: boolean;
   drawingLabel?: string;
   snapping: boolean;
   onSnap: (enabled: boolean) => void;
@@ -28,14 +27,13 @@ export function GeometryToolbar({
   locale,
   editor,
   busy,
+  picking = false,
   canUndo,
   canRedo,
   onUndo,
   onRedo,
   hasSelection,
-  aoiName,
   fieldAreaName,
-  showAoiTools = true,
   drawingLabel,
   snapping,
   onSnap,
@@ -45,11 +43,6 @@ export function GeometryToolbar({
   leading
 }: Props): JSX.Element {
   const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
-  const tools = [
-    ['polygon', 'polygon', t('Vẽ vùng quan tâm', 'Draw area of interest')],
-    ['rectangle', 'rectangle', t('Vẽ hình chữ nhật', 'Draw rectangle')],
-    ['edit', 'edit', t('Sửa ranh giới', 'Edit boundary')]
-  ] as const;
   return (
     <div
       className="geodata-workbench-toolbar"
@@ -61,26 +54,23 @@ export function GeometryToolbar({
           className="icon-button"
           aria-label={t('Chọn đối tượng GIS', 'Select GIS feature')}
           title={t('Chọn đối tượng GIS', 'Select GIS feature')}
-          aria-pressed={!editor.active}
+          aria-pressed={!editor.active && !picking}
           onClick={onCancel}
         >
           <UiIcon name="pointer" />
         </button>
-        {tools.filter(([mode]) => showAoiTools || mode === 'edit' && hasSelection).map(([mode, icon, name]) => (
+        {hasSelection && (
           <button
-            key={mode}
             className="icon-button"
-            aria-label={name}
-            title={name}
-            aria-pressed={editor.mode === mode}
-            disabled={
-              busy || editor.active || (mode === 'edit' && !hasSelection)
-            }
-            onClick={() => onStart(mode)}
+            aria-label={t('Sửa ranh giới', 'Edit boundary')}
+            title={t('Sửa ranh giới', 'Edit boundary')}
+            aria-pressed={editor.mode === 'edit'}
+            disabled={busy || editor.active}
+            onClick={() => onStart('edit')}
           >
-            <UiIcon name={icon} />
+            <UiIcon name="edit" />
           </button>
-        ))}
+        )}
       </div>
       <div className="geodata-tool-group">
         <button
@@ -102,7 +92,7 @@ export function GeometryToolbar({
           <UiIcon name="redo" />
         </button>
       </div>
-      <div className="geodata-tool-group" hidden={!editor.active && !showAoiTools}>
+      <div className="geodata-tool-group" hidden={!editor.active}>
         <label className="geodata-snap">
           <input
             type="checkbox"
@@ -139,11 +129,6 @@ export function GeometryToolbar({
             : t('Kết thúc', 'Finish')}
         </button>
       </div>
-      {!editor.active && showAoiTools && (
-        <span className="geodata-tool-status" data-empty={!aoiName || undefined} title={aoiName}>
-          {aoiName ? (aoiName === t('Vùng quan tâm', 'Area of interest') ? aoiName : `${t('Vùng quan tâm', 'AOI')}: ${aoiName}`) : t('Chưa có vùng quan tâm', 'No AOI')}
-        </span>
-      )}
     </div>
   );
 }

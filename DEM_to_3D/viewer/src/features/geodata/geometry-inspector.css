@@ -1,9 +1,9 @@
 .geodata-inspector {
   position: absolute;
   z-index: 700;
-  top: 62px;
+  top: calc(var(--gis-map-toolbar-height, 50px) + 12px);
   right: 16px;
-  bottom: 44px;
+  max-height: min(600px, calc(100% - var(--gis-map-toolbar-height, 50px) - 56px));
   width: 340px;
   max-width: calc(100% - var(--panel-width, 384px) - 40px);
   display: flex;
@@ -75,6 +75,7 @@
     right: auto;
     left: 0;
     bottom: 0;
+    max-height: none;
     width: var(--panel-width, 384px);
     max-width: none;
     border: 0;
@@ -88,6 +89,7 @@
     inset: 0;
     width: 100%;
     max-width: none;
+    max-height: none;
     border: 0;
     border-radius: 0;
     box-shadow: none;

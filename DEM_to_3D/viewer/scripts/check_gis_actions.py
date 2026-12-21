@@ -99,7 +99,7 @@ def run(url, chrome, captures=None):
         assert exported['features'][0]['geometry']==read()[0]['feature']['geometry']
         notice('Đã tạo tệp dear-all.geojson')
         # The second rectangle corner saves the boundary at once; Undo GIS reverts it.
-        gis_task(page, 'aoi')
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Vẽ hình chữ nhật',exact=True).click()
         surface=page.locator('.geodata-map-surface').bounding_box()
         page.mouse.click(surface['x']+150,surface['y']+150)
@@ -111,11 +111,12 @@ def run(url, chrome, captures=None):
         assert len(read())==2 and read()[1]['role']=='aoi'
         notice('Đã lưu ranh giới')
         # AOI names use the same explicit save flow.
+        page.get_by_role('button',name='Đổi tên vùng tìm ảnh',exact=True).click()
         area_name=page.get_by_label('Tên vùng',exact=True)
         original_area_name=read()[1]['name']
         area_name.fill('AOI mới');assert read()[1]['name']==original_area_name
         area_name.press('Enter');assert read()[1]['name']=='AOI mới'
-        page.get_by_role('tab',name='Lớp',exact=True).click()
+        gis_task(page, 'data')
         page.locator('.geodata-feature').filter(has_text='AOI mới').click()
         role=page.get_by_label('Vai trò đối tượng',exact=True)
         role.select_option('reference')

@@ -299,7 +299,7 @@ export function GisEditSession({
                 )}
           </p>
           <ul className="gis-change-summary">
-            {[...targets, ...changes].slice(0, 12).map((name, index) => (
+            {[...targets, ...changes].map((name, index) => (
               <li key={index}>{name}</li>
             ))}
           </ul>

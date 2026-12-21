@@ -2,7 +2,7 @@
 from browser_preferences import use_vietnamese
 from network_browser_fixture import install_network_fixture
 from gis_browser_actions import map_tool
-from gis_browser_actions import gis_task, clear_prepared_survey, select_scenario_community
+from gis_browser_actions import gis_task, gis_display, clear_prepared_survey, select_scenario_community
 import argparse
 import json
 from pathlib import Path
@@ -92,9 +92,10 @@ def run(url, chrome, captures=None):
         page.keyboard.press('Escape')
         one(scenario)
         expect(scenario.get_by_role('heading', level=2)).to_have_text('Khau Mang')
-        workspace.get_by_label('Lớp tình huống', exact=True).uncheck()
+        gis_display(page)
+        workspace.get_by_label('Đường và điểm điều phối', exact=True).uncheck()
         expect(details).to_have_count(0)
-        workspace.get_by_label('Lớp tình huống', exact=True).check()
+        workspace.get_by_label('Đường và điểm điều phối', exact=True).check()
         expect(details).to_have_count(0)
 
         # Groups replace scenario/feature details, including the currently selected member.
@@ -116,6 +117,7 @@ def run(url, chrome, captures=None):
         expect(details).to_have_count(0)
         expect(workspace).to_be_visible()
         open_group()
+        gis_display(page)
         page.get_by_role('combobox', name='Hiển thị điểm', exact=True).select_option('individual')
         expect(details).to_have_count(0)
         paths = workspace.locator('.leaflet-points-pane :is(path.map-reference-point,.geodata-selected-point)')
@@ -124,6 +126,7 @@ def run(url, chrome, captures=None):
         one(inspector)
         page.keyboard.press('Escape')
         expect(details).to_have_count(0)
+        gis_display(page)
         page.get_by_role('combobox', name='Hiển thị điểm', exact=True).select_option('group')
         expect(workspace.locator('.geodata-feature')).to_have_count(3)
         assert page.evaluate("localStorage.getItem('dear.gis.v2')") == baseline
@@ -145,12 +148,12 @@ def run(url, chrome, captures=None):
         # Scene metadata uses the same ownership rule in both selection directions.
         polygon = {'type': 'Feature', 'properties': {'name': 'AOI kiểm tra'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[103.98,21.70],[104.12,21.70],[104.12,21.86],[103.98,21.86],[103.98,21.70]]]}}
         import_file('aoi.geojson', json.dumps(polygon), role='aoi')
-        page.get_by_role('tab', name='Ảnh vệ tinh', exact=True).click()
+        gis_task(page, 'imagery')
         page.get_by_role('button', name='Tìm ảnh', exact=True).click()
         metadata = page.get_by_role('button', name='Thông tin ảnh ', exact=False)
         expect(metadata.first).to_be_visible()
         def open_scene():
-            page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+            gis_task(page, 'imagery')
             if not metadata.first.is_visible():page.get_by_role('button',name='Tìm ảnh',exact=True).click()
             metadata.first.click()
             one(scene)
@@ -165,7 +168,7 @@ def run(url, chrome, captures=None):
         expect(workspace).to_be_visible()
 
         # Inspector fits compact/mobile layouts and never reveals the old panel on close.
-        page.get_by_role('tab', name='Lớp', exact=True).click()
+        gis_task(page, 'data')
         for width in [1440, 1024, 390, 320]:
             page.set_viewport_size({'width': width, 'height': 960})
             layer(POINT_NAMES[0]).click()

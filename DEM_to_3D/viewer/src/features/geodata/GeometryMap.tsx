@@ -17,6 +17,7 @@ import { roadColors } from '../../terrain/roadStyle';
 import { addAreaRoadSections } from '../landslides/leafletAreaRoads';
 import type { RenameScenario } from '../access/ScenarioLabels';
 import { PointRenderingControl } from '../map/PointRenderingControl';
+import { GeometryMapDisplay } from './GeometryMapDisplay';
 import { usePointRendering } from '../map/usePointRendering';
 import { isSelectPickerEvent } from '../../shared/ui/selectKeyboard';
 import { scenarioOverlayLayer, targetKey, type ScenarioOverlay, type ScenarioTarget } from './scenarioOverlay';
@@ -121,8 +122,8 @@ export function GeometryMap(props: Props): JSX.Element {
   }, [ready]);
   useEffect(() => { analysisOverlay.current?.set(analysis?.rasters ?? [], analysis?.selection.opacity ?? 1); }, [ready, analysis?.rasters, analysis?.selection.opacity]);
   const [showIntersection, setShowIntersection] = useState(true),
-    [showScenario, setShowScenario] = useState(true),
-    [cursor, setCursor] = useState('');
+    [showScenario, setShowScenario] = useState(true);
+  const cursor = useRef<HTMLSpanElement>(null);
   const scenarioDetail = props.detail?.kind === 'scenario' ? props.detail : null;
   const scenarioTarget = scenarioDetail?.target ?? null;
   const scenarioMoving = scenarioDetail?.moving ?? false;
@@ -205,13 +206,14 @@ export function GeometryMap(props: Props): JSX.Element {
     };
     snapPosition.current = snap;
     let frame = 0;
+    let cursorPosition: L.LatLng;
     const move = (event: L.LeafletMouseEvent) => {
+      cursorPosition = event.latlng;
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          setCursor(
-            `φ ${event.latlng.lat.toFixed(5)}°, λ ${event.latlng.lng.toFixed(5)}°`
-          );
+          if (cursor.current) cursor.current.textContent =
+            `φ ${cursorPosition.lat.toFixed(5)}°, λ ${cursorPosition.lng.toFixed(5)}°`;
         });
       const { editor } = live.current,
         last = editor.draft.vertices.at(-1),
@@ -261,9 +263,19 @@ export function GeometryMap(props: Props): JSX.Element {
       map.invalidateSize({ animate: false })
     );
     observer.observe(host.current);
+    // The toolbar can wrap as the sidebar, locale or imagery selection changes.
+    // Its measured height also bounds the sibling imported-feature inspector.
+    const toolbar = host.current.closest('.geodata-map')!.querySelector<HTMLElement>('.geodata-map-toolbar')!;
+    const body = host.current.closest<HTMLElement>('.geodata-body')!;
+    const toolbarObserver = new ResizeObserver(() => {
+      body.style.setProperty('--gis-map-toolbar-height', `${toolbar.getBoundingClientRect().height}px`);
+    });
+    toolbarObserver.observe(toolbar);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      toolbarObserver.disconnect();
+      body.style.removeProperty('--gis-map-toolbar-height');
       removeLeafletMap(map);
       mapRef.current = null;
     };
@@ -310,7 +322,7 @@ export function GeometryMap(props: Props): JSX.Element {
   const focusedView = useRef<typeof props.viewRequest | null>(null);
   const focusPadding = () => {
     const canvas = mapRef.current!.getContainer();
-    const card = canvas.closest('.geodata-map')?.querySelector<HTMLElement>('.scenario-card');
+    const card = canvas.closest('.geodata-body')?.querySelector<HTMLElement>('.geodata-inspector:not([hidden]), .scenario-card');
     return panelFitPadding(canvas.getBoundingClientRect(),card?.getBoundingClientRect());
   };
   useEffect(() => {
@@ -672,7 +684,7 @@ export function GeometryMap(props: Props): JSX.Element {
     // A single record (e.g. a 400 m² field area) needs street-level zoom to be visible at all.
     const single = focused && records[0]?.feature.geometry.type === 'Point';
     map.fitBounds(L.latLngBounds(points), {
-      padding: focused ? [64, 64] : [36, 36],
+      ...focusPadding(),
       maxZoom: focused ? (single ? 17 : 18) : 15,
       animate: focused
     });
@@ -743,8 +755,8 @@ export function GeometryMap(props: Props): JSX.Element {
           </select>
         </label>
         {analysis && analysis.layers.length > 0 && (
-          <label>
-            {t('Ảnh', 'Scene')}
+          <label className="geodata-image-choice">
+            {t('Ảnh phủ', 'Overlay')}
             <select aria-label={t('Ảnh phân tích', 'Analysis imagery')} value={analysisChoice}
               onChange={event => { const [layer, sarMode] = event.target.value.split(':'); analysis.setSelection({ ...analysis.selection, layer: layer || null, ...(sarMode ? { sarMode: sarMode as SarMode } : {}) }); }}>
               <option value="">{t('Tắt ảnh phủ', 'No image overlay')}</option>
@@ -756,6 +768,7 @@ export function GeometryMap(props: Props): JSX.Element {
             </select>
           </label>
         )}
+        <GeometryMapDisplay locale={props.locale}>
         {props.intersection && (
           <label>
             <input
@@ -777,7 +790,7 @@ export function GeometryMap(props: Props): JSX.Element {
               setShowScenario(event.target.checked);
               if (!event.target.checked && scenarioDetail) props.onDetail(null);
             }} />
-            {t('Lớp tình huống', 'Scenario layer')}
+            {t('Đường và điểm điều phối', 'Response roads and places')}
           </label>
         )}
         {props.records.some((record) => record.visible) && (
@@ -841,6 +854,7 @@ export function GeometryMap(props: Props): JSX.Element {
             )}
           </ul>
         )}
+        </GeometryMapDisplay>
         <div className="geodata-map-buttons">
           {(
             [
@@ -861,10 +875,18 @@ export function GeometryMap(props: Props): JSX.Element {
                   const points = props.records
                     .filter((r) => r.visible)
                     .flatMap((r) => geometryPositions(r.feature.geometry));
+                  if (showScenario && props.scenario) {
+                    const { communities, responseSites, hazards, roads } = props.scenario;
+                    for (const point of [...communities, ...responseSites, ...hazards].map(item => item.projected)
+                      .concat(roads.flatMap(road => road.points))) {
+                      const geo = roadGeographic(point);
+                      points.push([geo.longitude, geo.latitude]);
+                    }
+                  }
                   if (points.length)
                     mapRef.current?.fitBounds(
                       L.latLngBounds(points.map((p) => L.latLng(p[1], p[0]))),
-                      { padding: [36, 36], maxZoom: 15 }
+                      { ...focusPadding(), maxZoom: 15 }
                     );
                 }
               ]
@@ -889,7 +911,7 @@ export function GeometryMap(props: Props): JSX.Element {
         }
       />
       <div className="geodata-map-footer">
-        <span>{cursor || 'WGS84'}</span>
+        <span ref={cursor}>WGS84</span>
         <span>
           EPSG:3857 <span>{t('Bắc ở trên', 'North up')}</span>
         </span>
