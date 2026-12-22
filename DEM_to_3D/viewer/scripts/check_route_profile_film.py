@@ -39,7 +39,8 @@ def run(url,chrome,captures=None):
         position_before=slider.input_value()
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
-        expect(page.locator('.map-pin[data-map-object="hazard:LS-01"]')).to_be_visible(timeout=30000)
+        # Close neighbours yield to a higher-priority symbol; the clear hazard on this section stays.
+        expect(page.locator('.map-pin[data-map-object="hazard:LS-03"]')).to_be_visible(timeout=30000)
         expect(slider).to_have_value(position_before)
         for value in [1000,7300]:
             slider.evaluate("(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));}",value)

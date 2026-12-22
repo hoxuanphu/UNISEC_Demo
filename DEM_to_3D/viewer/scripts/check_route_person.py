@@ -21,7 +21,7 @@ def run(url,chrome=None,captures=None):
         marker=page.locator('.simulated-resident')
         expect(panel.locator('.route-simulation-control')).to_have_count(0)
         expect(marker).to_have_count(0)
-        expect(page.locator('.tracked-device')).to_have_count(11,timeout=30000)
+        expect(page.locator('.tracked-device')).to_have_count(9,timeout=30000)
         expect(page.locator('.resident-route-arrow')).to_have_count(0)
         before=page.locator('.tracked-device').evaluate_all('nodes=>nodes.map(n=>n.dataset.worldX+","+n.dataset.worldY).join("|")')
         page.wait_for_function("before=>[...document.querySelectorAll('.tracked-device')].map(n=>n.dataset.worldX+','+n.dataset.worldY).join('|')!==before",arg=before)
@@ -41,7 +41,7 @@ def run(url,chrome=None,captures=None):
         canvas=page.locator('canvas.terrain-canvas');expect(canvas).to_be_visible(timeout=60000)
         expect(page.locator('.terrain-loading')).to_have_count(0,timeout=60000)
         expect(marker).to_have_count(0)
-        expect(page.locator('.tracked-device')).to_have_count(11)
+        expect(page.locator('.tracked-device')).to_have_count(9)
         assert int(page.locator('.tracked-device').first.get_attribute('data-signal'))>=signal
         canvas.evaluate('n=>n.dataset.retained="yes"')
         end.select_option('local:place-25');expect(canvas).to_have_attribute('data-retained','yes')
@@ -49,7 +49,7 @@ def run(url,chrome=None,captures=None):
             page.set_viewport_size({'width':width,'height':844})
             switch=page.locator('.mobile-view-switch').get_by_role('button',name='Bản đồ',exact=True)
             if switch.is_visible():switch.click()
-            expect(page.locator('.tracked-device')).to_have_count(11)
+            expect(page.locator('.tracked-device')).to_have_count(9)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             panel.get_by_role('button',name='Mặt cắt địa hình',exact=True).click();expect(profile).to_be_visible();separated()
             if captures:page.screenshot(path=str(captures/f'profile-person-{width}.png'))
@@ -58,11 +58,10 @@ def run(url,chrome=None,captures=None):
         page.set_viewport_size({'width':1440,'height':960})
         page.get_by_role('button',name='Chuyển sang 2D',exact=True).click()
         expect(page.locator('.map-context-landslide').first).to_be_attached()
-        # Selecting an extent temporarily owns the inspector; the chosen route stays on the map.
+        # Only one map panel is open at a time: an extent replaces the directions.
         page.locator('.map-context-landslide').first.dispatch_event('click')
         card=page.locator('.local-area-card');expect(card).to_be_visible();expect(panel).to_have_count(0)
         expect(marker).to_have_count(0)
-        expect(page.locator('.map-road-route-line').first).to_be_attached()
         photo=card.get_by_role('button',name='Xem ảnh minh họa',exact=True)
         expect(photo).to_be_enabled(timeout=15000);photo.click()
         dialog=page.locator('dialog.local-area-photo-dialog');expect(dialog).to_be_visible()
@@ -70,7 +69,11 @@ def run(url,chrome=None,captures=None):
         expect(dialog).to_have_count(0);expect(photo).to_be_focused()
         assert card.evaluate('n=>{const r=n.getBoundingClientRect();return r.top>=document.querySelector(".map-toolbar").getBoundingClientRect().bottom&&r.bottom<=innerHeight;}')
         if captures:page.screenshot(path=str(captures/'extent-photo-inspector.png'))
-        card.get_by_role('button',name='Đóng vùng sạt',exact=True).click();expect(panel).to_be_visible()
+        card.get_by_role('button',name='Đóng vùng sạt',exact=True).click();expect(card).to_have_count(0)
+        # Reopening directions restores the chosen journey.
+        page.get_by_role('button',name='Tìm đường giữa hai điểm',exact=True).click();expect(panel).to_be_visible()
+        expect(start).to_have_value('local:place-22');expect(end).to_have_value('local:place-25')
+        expect(page.locator('.map-road-route-line').first).to_be_attached()
         # Route edits preserve real device identities instead of spawning another person.
         expect(panel.locator('.route-simulation-control')).to_have_count(0)
         ids=page.locator('.tracked-device').evaluate_all('nodes=>nodes.map(n=>n.dataset.deviceId).sort()')

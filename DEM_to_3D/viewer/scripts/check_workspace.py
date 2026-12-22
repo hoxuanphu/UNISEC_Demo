@@ -4,7 +4,7 @@ from network_browser_fixture import install_network_fixture
 
 Requires Playwright for Python and a Chromium browser. Run against a built app.
 """
-from gis_browser_actions import map_tool
+from gis_browser_actions import map_tool, settle_symbols
 import argparse
 import json
 import re
@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def check_symbols(page):
-    page.wait_for_timeout(150)
+    settle_symbols(page)
     problems = page.evaluate("""() => {
       const box = el => el.getBoundingClientRect();
       const overlap = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
@@ -254,13 +254,13 @@ def run(url, chrome, captures, prepared=False):
         page.locator('#response-panel .community').filter(has=page.get_by_text('Nậm Khắt',exact=True)).click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
         expect(page.locator('.notification-popover')).to_be_visible()
-        page.get_by_role('button', name='Mở sự kiện', exact=True).click()
+        page.locator('.notification-popover .notification-rescue-row').filter(has_text='Sự kiện').click()
         expect(page.locator('.incident-overview-heading')).to_be_visible()
         page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
         page.locator('#response-panel .community').filter(has=page.get_by_text('Nậm Khắt',exact=True)).click()
         page.get_by_role('button',name='Diễn biến sự kiện',exact=True).click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-        page.get_by_role('button', name='Xem chi tiết', exact=True).click()
+        page.locator('.notification-popover .notification-rescue-row').filter(has_text='Báo cáo').click()
         expect(page.locator('.assessment-moment[aria-pressed="true"]')).to_contain_text('14:02')
         page.get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
         expect(page.locator('#response-details h1')).to_have_text('Nậm Khắt')

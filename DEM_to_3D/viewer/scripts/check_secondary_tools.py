@@ -88,7 +88,7 @@ def run(url, chrome, captures):
         expect(page.locator('.revision-notice')).to_have_count(0)
         expect(page.locator('.route-action')).to_contain_text('Không sử dụng tuyến này')
         page.get_by_role('button', name='Lớp bản đồ', exact=True).click()
-        page.locator('.layer-appearance summary').click()
+        page.locator('.layer-basemap > summary').click();page.locator('.layer-appearance > summary').click()
         slider = page.get_by_label('Độ rõ ảnh nền', exact=True)
         slider.focus(); slider.press('Home')
         for _ in range(30):

@@ -130,6 +130,23 @@ def map_tool(page, name):
     return button
 
 
+def layer_section(page, name):
+    """Open a collapsed section of the layers panel ('analysis', 'basemap', 'appearance')."""
+    section=page.locator(f'.layers-panel .layer-{name}')
+    if section.get_attribute('open') is None: section.locator(':scope > summary').click()
+    return section
+
+
+def settle_symbols(page):
+    """Wait until the camera has stopped and no map symbol has moved for half a second."""
+    page.wait_for_timeout(150)
+    page.wait_for_function("""() => {
+      const now = [...document.querySelectorAll('.map-pin')].map(el => el.hidden + el.style.transform).join();
+      if (window.symbolLayout?.now !== now) window.symbolLayout = {now, since: performance.now()};
+      return performance.now() - window.symbolLayout.since > 500 && !document.querySelector('.leaflet-pan-anim,.leaflet-zoom-anim');
+    }""")
+
+
 def open_header_help(page):
     page.get_by_role('button',name='Cài đặt',exact=True).click()
     page.get_by_role('button',name='Hướng dẫn sử dụng',exact=True).click()

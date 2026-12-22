@@ -18,7 +18,7 @@ def run(url, captures, chrome=None):
         detail = page.locator('#response-details')
 
         def open_road():
-            page.locator('.incident-landslide-row').first.click()
+            page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
             detail.locator('.hazard-impact .object-row').first.click()
             expect(detail.get_by_role('button', name='Cập nhật tình trạng', exact=True)).to_be_visible()
 

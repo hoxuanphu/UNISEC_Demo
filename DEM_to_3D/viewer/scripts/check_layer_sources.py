@@ -36,7 +36,7 @@ def run(url, chrome, captures):
         page.keyboard.press('Escape')
         expect(page.locator('.map-legend')).to_contain_text('Chưa ghi nhận chặn')
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-        page.get_by_role('button', name='Xem chi tiết', exact=True).click()
+        page.locator('.notification-popover .notification-rescue-row').filter(has_text='Báo cáo').click()
         page.get_by_role('dialog', name='Báo cáo hiện trường', exact=True).get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
         page.get_by_role('button', name='Sự kiện đang xem', exact=True).click()
         page.locator('.header-context-popover').get_by_role('button', name='Nguồn dữ liệu', exact=True).click()

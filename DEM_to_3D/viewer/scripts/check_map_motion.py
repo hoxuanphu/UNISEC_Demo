@@ -56,7 +56,14 @@ def run(url, chrome, captures=None):
             expect(selected).to_be_visible()
             audit_symbols()
             page.evaluate("document.getElementById('hover-symbol-probe').remove()")
+            # Warning roads breathe on purpose; everything else must be still without them.
+            page.emulate_media(reduced_motion='reduce')
             page.wait_for_timeout(1000)
+            # Let the last camera and texture frames finish; endless rendering never settles.
+            page.wait_for_function('''() => {
+              if(window.settledDraws?.count!==mapDrawCalls)window.settledDraws={count:mapDrawCalls,since:performance.now()};
+              return performance.now()-settledDraws.since>700;
+            }''',timeout=20000)
             page.evaluate('''() => {
               window.idleMarkerChanges=0;window.idleMarkerMutations=[];
               window.idleMarkerObserver=new MutationObserver(rows=>{idleMarkerChanges+=rows.length;idleMarkerMutations.push(...rows.map(r=>({name:r.attributeName,node:r.target.className,value:r.attributeName?r.target.getAttribute(r.attributeName):''})));});
@@ -69,6 +76,7 @@ def run(url, chrome, captures=None):
             idle=page.evaluate('idleMarkerObserver.disconnect(); idleMarkerChanges')
             assert idle==0,(mode,'idle marker DOM changes',idle,page.evaluate('idleMarkerMutations.slice(0,20)'))
             if mode=='3d':assert page.evaluate('mapDrawCalls')==draws,'Stationary map still renders WebGL frames'
+            page.emulate_media(reduced_motion='no-preference')
             area=page.locator('.terrain-canvas').first.bounding_box()
             x=area['x']+area['width']*.42;y=area['y']+area['height']*.62
             # Pan, zoom and orbit through the actual input surface.

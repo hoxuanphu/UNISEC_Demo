@@ -17,7 +17,7 @@ def run(url, captures):
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(url + '/?map=2d&demoRole=manager', wait_until='domcontentloaded')
-        expect(page.locator('.incident-landslide-row')).to_have_count(3, timeout=45000)
+        expect(page.locator('.incident-landslide-row[data-map-preview^="hazard:"]')).to_have_count(3, timeout=45000)
         page.wait_for_function("JSON.parse(localStorage.getItem('dear.gis.v2') || '{}').records?.length === 50")
         source = page.evaluate("JSON.parse(localStorage.getItem('dear.gis.v2'))")
         records = source['records']
@@ -28,7 +28,7 @@ def run(url, captures):
         expect(page.locator('.map-2d .survey-reference-point')).to_have_count(0)
         expect(page.locator('.map-pin.hazard.landslide')).to_have_count(3)
         expect(page.locator('.map-pin.hazard.landslide:not([hidden]):not(.is-label-hidden)')).to_have_count(3)
-        expect(page.locator('.incident-landslide-row .photo-thumb img').first).to_be_visible(timeout=15000)
+        expect(page.locator('.incident-landslide-row[data-map-preview^="hazard:"] .photo-thumb img').first).to_be_visible(timeout=15000)
         page.screenshot(path=str(captures/'original-kml-overview.png'))
         page.get_by_role('button', name='Cài đặt', exact=True).click()
         cdp = context.new_cdp_session(page)
@@ -53,7 +53,7 @@ def run(url, captures):
         page.set_viewport_size({'width':1440,'height':960})
         page.locator('.settings-font select').select_option('source')
         page.get_by_role('button', name='Đóng cài đặt', exact=True).click()
-        page.locator('.incident-landslide-row').first.click()
+        page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
         selected = page.locator('.map-pin.is-selected')
         expect(selected).to_have_count(1)
         assert selected.locator('.map-pin-icon').evaluate('e => getComputedStyle(e).display !== "none"')

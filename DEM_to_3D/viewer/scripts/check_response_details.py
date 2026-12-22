@@ -38,7 +38,7 @@ def run(url, chrome, captures=None):
         page.wait_for_timeout(1000)
         assert page.locator('.map-pin.is-selected').evaluate('node => !node.hidden')
         page.get_by_role('button', name='Đóng chi tiết địa bàn', exact=True).click()
-        page.locator('.workspace-nav button').last.click()
+        page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
         row = page.locator('#response-panel .community').first
         row.click()
         details = page.locator('#response-details')

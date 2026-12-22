@@ -30,8 +30,8 @@ def run(url,chrome,captures):
   resident_identity=page.evaluate("localStorage.getItem('dear.demo-session.v1')")
   expect(page.locator('.citizen-workspace')).to_be_visible();assert page.get_by_role('button',name='Ghi nhận gửi đến',exact=True).count()==0
   # Village access summaries are separate from the explicit start/end directions form.
-  page.locator('.citizen-mobile-switch').get_by_role('button',name='Thông tin đường',exact=True).click()
-  page.get_by_role('button',name='Đường về thôn, bản',exact=True).click()
+  page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click()
+  page.get_by_role('button',name='Đường chính',exact=True).click()
   card=page.locator('.citizen-route');expect(card).to_be_visible()
   expect(card.locator('.citizen-route-verdict')).to_have_text(re.compile('Chưa ghi nhận đoạn bị chặn|Có đoạn cần kiểm tra|Tuyến đang có đoạn bị chặn'))
   expect(card.locator('.citizen-route-advice')).not_to_be_empty()

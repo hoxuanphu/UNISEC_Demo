@@ -82,8 +82,8 @@ def run(url,chrome=None,captures=None):
         rescue=page.locator('.tracked-device[data-device-role="rescue"]').first
         assert civilian.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')=='rgb(49, 134, 230)'
         assert rescue.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')=='rgb(38, 166, 91)'
-        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>n.getBoundingClientRect().width<=14)')
-        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>getComputedStyle(n).backgroundImage==="none")'), 'Role colours must remain solid even in mixed groups'
+        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>n.getBoundingClientRect().width<=22)')
+        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>getComputedStyle(n).backgroundImage.startsWith("url("))'), 'Every dot carries its role glyph'
         def anchored_symbols():
             expect(page.locator('.tracked-devices')).not_to_have_class(re.compile(r'\bis-zooming\b'),timeout=10000)
             assert page.locator('.tracked-devices svg,.tracked-device-leaders').count()==0

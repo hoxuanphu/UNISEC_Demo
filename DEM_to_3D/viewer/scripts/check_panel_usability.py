@@ -379,7 +379,7 @@ def run(url, chrome, captures):
         page.locator('.workspace-nav button').nth(2).click()
         expect(page.locator('#response-panel .community').first).to_contain_text('Có tuyến bị chặn, tuyến khác cần xác minh')
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-        page.get_by_role('button', name='Xem chi tiết', exact=True).click()
+        page.locator('.notification-popover .notification-rescue-row').filter(has_text='Báo cáo').click()
         page.get_by_role('dialog', name='Báo cáo hiện trường', exact=True).get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
         expect(page.locator('#response-panel .community').first).to_contain_text('Các tuyến đã biết đều bị chặn')
         page.locator('#response-panel .community').first.click()

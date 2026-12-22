@@ -61,7 +61,7 @@ def run(url, chrome=None, captures=None, overview_only=False):
             page.locator('.incident-household-row').first.click();card=page.locator('.household-card');expect(card).to_be_visible()
             expect(card).not_to_contain_text(re.compile('simulat|demo|mô phỏng|giả lập|Not verified in the field',re.I))
             expect(card.locator('footer')).to_have_count(0)
-            expect(card).to_contain_text('Access path unknown' if locale=='en' else 'Chưa xác định lối vào')
+            expect(card).to_contain_text('Last approach unverified' if locale=='en' else 'Chưa rõ lối từ đường tới hộ')
             expect(page.locator('.household-zone')).to_have_count(0)
             expect(page.locator('.household-alert.is-selected[data-household]')).to_have_count(1)
             expect(page.locator('.leaflet-dear-selection-pane path[stroke="#c62828"][stroke-dasharray="4 5"]')).to_have_count(0)
@@ -77,11 +77,12 @@ def run(url, chrome=None, captures=None, overview_only=False):
                 captures.mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=str(captures/f'households-{locale}.png'))
             page.keyboard.press('Escape');expect(card).to_have_count(0)
-            page.locator('.incident-household-row').first.click();expect(card).to_be_visible()
+            assigned=page.locator('.incident-household-row').filter(has_text='Awaiting team' if locale=='en' else 'Chờ đội').first
+            assigned.click();expect(card).to_be_visible()
             expect(card.locator('.household-team strong')).to_contain_text('CH-')
             card.locator('.household-team').click();expect(card).to_have_count(0)
             page.locator('.incident-household-row').first.click();expect(card).to_be_visible()
-            card.get_by_role('button',name='Road approach' if locale=='en' else 'Đường tiếp cận',exact=True).click()
+            card.get_by_role('button',name='Approach point' if locale=='en' else 'Điểm tiếp cận',exact=True).click()
             expect(page.locator('.road-journey-panel')).to_be_visible()
             assert not errors,errors
             context.close()

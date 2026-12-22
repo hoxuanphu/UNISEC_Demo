@@ -1,5 +1,6 @@
 """Every overlapping symbol must select its own member and retain its ground anchor."""
 from browser_preferences import use_vietnamese
+from gis_browser_actions import settle_symbols
 import argparse
 from pathlib import Path
 from network_browser_fixture import install_network_fixture
@@ -61,7 +62,14 @@ def run(url,chrome,captures):
    action=groups.first.get_attribute('data-group-action');groups.first.click()
    chooser=page.locator('.map-object-chooser')
    if action=='zoom':
-    expect(chooser).to_have_count(0);page.wait_for_timeout(700)
+    expect(chooser).to_have_count(0);settle_symbols(page)
+    # A dense group may need another step, and coincident members end in the chooser.
+    for _ in range(6):
+     if page.locator('.map-pin[data-group-action="select"]:visible').count():break
+     again=page.locator('.map-pin[data-group-action="choose"]:visible')
+     if again.count():action='choose';again.first.click();break
+     page.locator('.map-pin[data-group-action="zoom"]:visible').first.click();settle_symbols(page)
+   if action=='zoom':
     single=page.locator('.map-pin[data-group-action="select"]:visible').first
     expect(single).to_be_visible();picked=single.get_attribute('aria-label');single.click()
    else:

@@ -78,10 +78,10 @@ def run(url, chrome, captures):
                     page.keyboard.press('Escape')
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("document.documentElement.dataset.theme = 'light'")
-        nav.get_by_role("button", name="Thông tin đường", exact=True).click()
+        nav.get_by_role("button", name="Tìm đường", exact=True).click()
         page.get_by_role("button", name="Trong xã", exact=True).click()
         expect(page.locator(".citizen-local-places li")).not_to_have_count(0)
-        expect(page.locator(".citizen-local")).to_contain_text("Đường trong xã")
+        expect(page.locator(".citizen-local")).to_contain_text("Điểm tập kết gần bạn")
         directions = page.locator(".citizen-directions")
         selects = directions.locator("select")
         # The source network used by the existing route workspace has this A-C connection.
@@ -89,7 +89,7 @@ def run(url, chrome, captures):
         selects.nth(1).select_option(label="Bản C")
         expect(directions.locator(".citizen-direction-result")).to_be_visible()
         expect(directions.locator(".citizen-direction-result")).to_contain_text("km")
-        expect(directions).to_contain_text("Đường nên đi")
+        expect(directions).to_contain_text("Tuyến đề xuất")
         if captures:
             page.screenshot(path=str(captures / "resident-local-directions-390.png"))
         directions.get_by_role("button", name="Xem trên bản đồ", exact=True).click()
@@ -109,11 +109,11 @@ def run(url, chrome, captures):
         expect(page.locator('.resident-road-area-link')).to_have_count(16)
         expect(page.locator('.citizen-comparison-legend')).to_contain_text('Đường khác')
         expect(page.locator('.citizen-comparison-legend')).to_contain_text('Bị chặn')
-        assert page.locator('.resident-blocked-comparison,.resident-route-alternative').evaluate_all('''lines =>
-            lines.length >= 2 && new Set(lines.map(line=>line.getAttribute('stroke'))).size === 1
-        '''), 'All non-selected routes must use the same colour'
+        expect(page.locator('.citizen-comparison-legend')).to_contain_text('Có nguy cơ')
+        # Residents get one advised route; only the blocked road is drawn beside it.
+        expect(page.locator('.resident-route-alternative')).to_have_count(0)
         assert page.locator('.map-road-route-line').evaluate_all("""lines => lines.every(line =>
-            ['#2f80ed', '#d7a34c'].includes(line.getAttribute('stroke')) && !line.getAttribute('stroke-dasharray') &&
+            ['#2f80ed', '#f4c052'].includes(line.getAttribute('stroke')) && !line.getAttribute('stroke-dasharray') &&
             parseFloat(line.getAttribute('stroke-width')) >= 5)
         """), 'Suggested route must be continuous and clearly emphasised: blue, amber where a section needs checking'
         assert not re.search(r'[·→—]|demo|mô phỏng', page.locator('.citizen-workspace').inner_text(), re.I)
@@ -170,15 +170,11 @@ def run(url, chrome, captures):
         expect(page.locator('.citizen-map-summary')).to_contain_text('Bị chặn do sạt lở. Không đi qua.')
         page.get_by_role('button', name='Đóng đoạn đường', exact=True).click()
         expect(page.locator('.citizen-map-summary')).to_contain_text('Đường nên đi')
-        # A route choice has the same name on the map and in directions.
-        alternative = page.locator('.resident-route-alternative-label button').first
-        expect(alternative).to_be_visible()
-        alternative.click()
-        expect(page.locator('.citizen-map-summary')).to_contain_text('Đường bạn chọn')
-        nav.get_by_role('button', name='Thông tin đường', exact=True).click()
-        expect(directions.locator('.citizen-direction-verdict')).to_have_text('Đường bạn chọn')
+        # Directions call it a proposal; the map still states the advice.
+        nav.get_by_role('button', name='Tìm đường', exact=True).click()
+        expect(directions.locator('.citizen-direction-verdict')).to_have_text('Tuyến đề xuất')
         directions.get_by_role('button', name='Xem trên bản đồ', exact=True).click()
-        expect(page.locator('.citizen-map-summary')).to_contain_text('Đường bạn chọn')
+        expect(page.locator('.citizen-map-summary')).to_contain_text('Đường nên đi')
         # Road selection and polygon selection replace each other. Closing the
         # polygon must return to the route, without resurrecting a stale road card.
         sign = page.locator('.road-closure-sign.is-landslide:visible').first
@@ -189,7 +185,7 @@ def run(url, chrome, captures):
         expect(page.locator('.citizen-place')).to_contain_text('Bị chặn')
         expect(page.locator('.citizen-map-summary')).to_have_count(0)
         page.locator('.citizen-place').get_by_role('button', name='Đóng', exact=True).click()
-        expect(page.locator('.citizen-map-summary')).to_contain_text('Đường bạn chọn')
+        expect(page.locator('.citizen-map-summary')).to_contain_text('Đường nên đi')
         layers.locator('summary').click()
         # Hiding yellow geometry never moves the road warning or changes advice.
         page.wait_for_timeout(650)
@@ -203,13 +199,13 @@ def run(url, chrome, captures):
         layers.get_by_label('Tình trạng đường', exact=True).uncheck()
         expect(page.locator('.resident-blocked-comparison')).to_have_count(0)
         expect(page.locator('.road-closure-sign')).to_have_count(0)
-        expect(page.locator('.citizen-comparison-legend')).not_to_contain_text('Bị chặn')
+        expect(page.locator('.citizen-comparison-legend')).to_have_count(0)
         layers.get_by_label('Tình trạng đường', exact=True).check()
         layers.locator('summary').click()
         expect(page.locator('.resident-blocked-comparison')).to_have_count(1)
         expect(page.locator('.map-scale')).not_to_be_visible()
         expect(page.locator('.map-source-button')).not_to_be_visible()
-        nav.get_by_role('button', name='Thông tin đường', exact=True).click()
+        nav.get_by_role('button', name='Tìm đường', exact=True).click()
         selects.nth(0).select_option(label='Bản B')
         directions.get_by_role('button', name='Xem trên bản đồ', exact=True).click()
         for width in [320,390]:
@@ -220,10 +216,9 @@ def run(url, chrome, captures):
             if captures:
                 page.screenshot(path=str(captures / f'resident-b-c-{width}.png'))
         page.set_viewport_size({'width':390,'height':844})
-        nav.get_by_role("button", name="Thông tin đường", exact=True).click()
-        page.locator(".citizen-local-places button").first.click()
-        expect(page.locator(".citizen-map-summary")).to_contain_text("Tìm đường đến đây")
-        page.get_by_role("button", name="Tìm đường đến đây", exact=True).click()
+        nav.get_by_role("button", name="Tìm đường", exact=True).click()
+        page.locator(".citizen-local-places:not(.citizen-safe-places) button").first.click()
+        page.get_by_role("button", name="Đề xuất tuyến đến đây", exact=True).click()
         expect(page.locator(".citizen-directions select").nth(1)).not_to_have_value("")
         nav.get_by_role("button", name="Gửi ghi nhận", exact=True).click()
         expect(page.locator(".citizen-report-form")).to_be_visible()
@@ -231,8 +226,8 @@ def run(url, chrome, captures):
         nav.get_by_role("button", name="Bản đồ", exact=True).click()
         nav.get_by_role("button", name="Gửi ghi nhận", exact=True).click()
         expect(page.locator(".citizen-report-form textarea").first).to_have_value("Draft survives map navigation")
-        nav.get_by_role("button", name="Thông tin đường", exact=True).click()
-        page.get_by_role("button", name="Đường về thôn, bản", exact=True).click()
+        nav.get_by_role("button", name="Tìm đường", exact=True).click()
+        page.get_by_role("button", name="Đường chính", exact=True).click()
         expect(page.locator(".citizen-route")).to_be_visible()
         page.locator(".citizen-route-map").click()
         expect(page.locator(".resident-route-endpoint")).to_have_count(2)
@@ -260,7 +255,7 @@ def run(url, chrome, captures):
                 route.fulfill(response=response, json=data)
             page.route('**/local-network.json', with_status)
             page.reload()
-            nav.get_by_role('button', name='Thông tin đường', exact=True).click()
+            nav.get_by_role('button', name='Tìm đường', exact=True).click()
             selects = page.locator('.citizen-directions select')
             expect(selects.nth(0).locator('option').filter(has_text='Bản A')).to_have_count(1)
             selects.nth(0).select_option(label='Bản A')
@@ -269,9 +264,9 @@ def run(url, chrome, captures):
                 expect(page.locator('.citizen-direction-result')).to_contain_text('Có nguy cơ sạt lở')
                 page.get_by_role('button', name='Xem trên bản đồ', exact=True).click()
                 expect(page.locator('.citizen-route-status')).to_contain_text('Hỏi lại trước khi đi')
-                expect(page.locator('.map-road-route-line').first).to_have_attribute('stroke', '#d7a34c')
+                expect(page.locator('.map-road-route-line').first).to_have_attribute('stroke', '#f4c052')
                 assert page.locator('.map-road-route-line').evaluate_all('''lines=>lines.length>0 && lines.every(line=>
-                    line.getAttribute('stroke')==='#d7a34c' && !line.getAttribute('stroke-dasharray') &&
+                    line.getAttribute('stroke')==='#f4c052' && !line.getAttribute('stroke-dasharray') &&
                     parseFloat(line.getAttribute('stroke-width'))>=5)''')
                 if captures:
                     page.wait_for_timeout(650)
@@ -280,8 +275,13 @@ def run(url, chrome, captures):
                 expect(page.locator('.citizen-direction-result')).to_contain_text('đang bị chặn')
                 nav.get_by_role('button', name='Bản đồ', exact=True).click()
                 expect(page.locator('.map-road-route-line')).to_have_count(0)
-                expect(page.locator('.citizen-map-summary')).to_contain_text('Chưa tìm được đường đi')
+                expect(page.locator('.citizen-map-summary')).to_contain_text('Tuyến cần cập nhật')
             page.unroute('**/local-network.json', with_status)
+        def open_commune():
+            page.get_by_role('button',name='Đề xuất tuyến khác',exact=True).click()
+            nav.get_by_role('button',name='Bản đồ',exact=True).click()
+            page.get_by_role('button',name='Vừa bản đồ',exact=True).click()
+            page.wait_for_timeout(900)
         # Coincident places use a normal place symbol and an accessible picker,
         # never a numbered bubble or a displaced location.
         def coincident_places(route):
@@ -294,9 +294,16 @@ def run(url, chrome, captures):
         page.reload()
         expect(page.locator('.map-marker-layer[data-presentation=places]')).to_be_visible()
         point = page.locator('.map-pin[data-map-object="community:overlap-place"]')
-        expect(point).to_be_attached()
-        # Startup follows the resident's position; distant village checks use the commune overview.
-        page.get_by_role('button',name='Vừa bản đồ',exact=True).click()
+        expect(point).to_be_attached(timeout=15000)
+        # Startup frames the assigned route; village checks use the commune overview.
+        page.set_viewport_size({'width':760,'height':1000})
+        open_commune()
+        # Neighbouring villages share a symbol at commune scale; zoom over it until they part.
+        for _ in range(4):
+            if point.is_visible():break
+            pin=page.locator('.map-pin.community:visible').first.bounding_box()
+            page.mouse.move(pin['x']+pin['width']/2,pin['y']+pin['height']/2)
+            page.mouse.wheel(0,-120);page.wait_for_timeout(600)
         expect(point).to_be_visible()
         expect(page.locator('.map-pin.is-cluster,.map-pin.has-overlap')).to_have_count(0)
         point.click()
@@ -311,13 +318,13 @@ def run(url, chrome, captures):
             response = route.fetch()
             data = response.json()
             road = next(item for item in data['roads'] if item['id']=='local-4-2')
-            road.update(status='uncertain', hz='landslide-risk')
+            road.update(status='uncertain', landslide='risk')
             route.fulfill(response=response, json=data)
         page.route('**/local-network.json', with_risk)
         page.reload()
-        expect(page.locator('.road-risk-sign[data-road-id="local-4-2"]')).to_be_attached()
+        expect(page.locator('.road-risk-sign[data-road-id="local-4-2"]')).to_be_attached(timeout=15000)
+        open_commune()
         assert page.locator('.road-risk-sign').count() > 1
-        expect(page.locator('.citizen-comparison-legend')).to_contain_text('Có nguy cơ')
         assert page.locator('.road-risk-sign svg').first.evaluate('svg=>!!svg.querySelector("path") && !svg.querySelector("rect")')
         page.wait_for_timeout(650)
         risk=page.locator('.road-risk-sign[data-road-id="local-4-2"]')
@@ -333,9 +340,10 @@ def run(url, chrome, captures):
             dy=max(-(sheet['y']-box['y'])*.3,min((sheet['y']-box['y'])*.3,y-at['y']))
             page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+dx,y+dy,steps=5);page.mouse.up()
         page.mouse.move(x,y)
-        for _ in range(5):
+        # Near the village pin the sign yields until there is room for both.
+        for _ in range(9):
             if risk.is_visible():break
-            page.mouse.wheel(0,-180);page.wait_for_timeout(350)
+            page.mouse.wheel(0,-180);page.wait_for_timeout(700)
         expect(risk).to_be_visible()
         risk.click()
         expect(page.locator('.citizen-map-summary')).to_contain_text('Có nguy cơ sạt lở, cần hỏi lại trước khi đi.')

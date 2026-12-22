@@ -29,7 +29,7 @@ def run(url,chrome=None,captures=None):
         blue=own.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')
         expect(own.locator('.tracked-device-name')).to_have_text('You')
         expect(citizen.locator('.citizen-map-compass .map-compass')).to_be_visible()
-        expect(citizen.locator('.citizen-team')).to_be_visible()
+        expect(citizen.locator('.citizen-official-guidance')).to_be_visible()
         expect(citizen.locator('.tracked-device.is-rescue')).to_have_count(4)
         expect(citizen.locator('.tracked-device.is-resident')).to_have_count(1)
         compass=citizen.locator('.citizen-map-compass button')
@@ -47,7 +47,7 @@ def run(url,chrome=None,captures=None):
         expect(marker).to_have_attribute('data-motion','waiting',timeout=20000)
         point=marker.evaluate('n=>[Number(n.dataset.worldX),Number(n.dataset.worldY)]')
         assert math.dist(point,citizen_point)<.01,(point,citizen_point)
-        assert marker.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')in [blue,'rgb(49, 134, 230)']
+        assert marker.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')=='rgb(211, 47, 47)', 'A resident held at a closure is drawn in the needs-help colour'
         row=admin.locator('[data-resident-device="GPS-AP01"]');expect(row).to_be_visible();row.click()
         detail=admin.locator('#response-details')
         expect(detail.get_by_role('heading',name='A Phủ',exact=True)).to_be_visible()

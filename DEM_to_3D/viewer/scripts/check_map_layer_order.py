@@ -19,7 +19,7 @@ def run(url, chrome=None, captures=None):
             return panel
         panel=layers()
         def order(): return panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(n=>n.dataset.layerStack)')
-        expected=['points','lines','areas','reference','raster','basemap']
+        expected=['rescue','raster','points','lines','areas','reference','basemap']
         assert order()==expected,order()
         def ranks():
             return page.evaluate("""()=>Object.fromEntries(['reference','landslides','roads','boundary','route','roadStatus','analysis','imagery'].map(id=>[id,Number(getComputedStyle(document.querySelector('.leaflet-dear-'+id+'-pane')).zIndex)]))""")

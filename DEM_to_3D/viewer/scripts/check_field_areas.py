@@ -124,8 +124,8 @@ def run(url, chrome, captures):
         assert page.locator('.map-road-target').count()>0
         open_header_help(page)
         guide=page.get_by_role('dialog',name='Hướng dẫn sử dụng',exact=True)
-        expect(guide).to_be_visible();guide.get_by_role('button',name='Dữ liệu GIS và ảnh',exact=False).click()
-        expect(guide).to_contain_text('vẽ vùng nghi ảnh hưởng')
+        expect(guide).to_be_visible();guide.get_by_role('button',name='Dữ liệu GIS',exact=False).click()
+        expect(guide).to_contain_text('Khoanh vùng sạt lở')
         page.keyboard.press('Escape');expect(guide).to_have_count(0)
         expect(page.get_by_role('button',name='Cài đặt',exact=True)).to_be_focused()
         assert not errors,errors

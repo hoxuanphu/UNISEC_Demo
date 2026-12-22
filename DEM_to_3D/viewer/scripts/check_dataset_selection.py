@@ -102,7 +102,7 @@ def run(url, chrome=None):
         page.goto(url+'/?map=2d&offline=1')
         page.get_by_role('button',name='Vào ứng dụng',exact=True).click()
         expect(page.locator('.citizen-header')).to_contain_text('Xã kiểm thử')
-        page.locator('.citizen-mobile-switch').get_by_role('button',name='Thông tin đường',exact=True).click()
+        page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click()
         expect(page.locator('.citizen-village')).to_be_visible()
         expect(page.get_by_role('button',name='Trong xã',exact=True)).to_have_count(0)
         assert not local_requests,local_requests

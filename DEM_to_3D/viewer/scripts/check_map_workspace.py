@@ -244,6 +244,7 @@ def run(url, chrome, captures):
         context.route('**/*.png', hold_thumbnail)
         toolbar.get_by_role('button', name='Layers', exact=True).click()
         layers = page.locator('.layers-panel')
+        layers.locator('.layer-basemap > summary').click()
         expect(layers.locator('.basemap-preview')).to_have_count(2)
         preview = layers.locator('.basemap-preview img')
         expect(preview).to_be_visible()
@@ -258,7 +259,7 @@ def run(url, chrome, captures):
         drag(handle, 210, 70)
         assert layers.bounding_box()['x'] > original['x'] + 150
         assert_inside(layers)
-        layers.get_by_text('Display options', exact=True).click()
+        layers.locator('.layer-appearance > summary').click()
         assert layers.bounding_box()['y'] == original['y'] + 70
         assert layers.locator('summary').evaluate_all("nodes => nodes.every(node => getComputedStyle(node).listStyleType === 'none')")
         for row in layers.locator('.layer-source-row:has(label)').all():

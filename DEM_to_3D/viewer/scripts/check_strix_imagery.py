@@ -3,7 +3,7 @@ import argparse
 import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from gis_browser_actions import map_tool
+from gis_browser_actions import layer_section, map_tool
 
 
 def run(url, chrome=None, captures=None):
@@ -22,7 +22,8 @@ def run(url, chrome=None, captures=None):
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel=page.locator('.layers-panel')
-        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['points','lines','areas','reference','raster','basemap']
+        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['rescue','raster','points','lines','areas','reference','basemap']
+        layer_section(page,'analysis');layer_section(page,'basemap')
         optical=panel.get_by_role('group',name='Quang học',exact=True)
         radar=panel.get_by_role('group',name='SAR',exact=True)
         expect(optical.locator('legend')).to_be_visible()
@@ -101,13 +102,13 @@ def run(url, chrome=None, captures=None):
             print('Browser warnings: '+str(warnings[-12:]),flush=True)
             if captures:page.screenshot(path=str(captures/'strix-3d-failure.png'))
             raise
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         expect(panel.get_by_role('radio',name=re.compile('^STRIX-007'))).to_be_checked()
         if captures: page.screenshot(path=str(captures/'strix-map-3d.png'),animations='disabled')
         panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa')).check()
         page.keyboard.press('Escape')
         page.get_by_role('button',name='Chuyển sang 2D',exact=True).click()
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         expect(panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa'))).to_be_checked()
         panel.get_by_role('radio',name='Tắt ảnh phủ',exact=True).check()
         page.keyboard.press('Escape')

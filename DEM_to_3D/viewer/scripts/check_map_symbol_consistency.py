@@ -15,7 +15,6 @@ def run(url: str, captures: Path | None, chrome: str | None):
         for mode in ("2d", "3d"):
             page.goto(f"{url}/?offline=1&map={mode}&demoRole=manager")
             page.get_by_role('button', name='Lớp bản đồ', exact=True).click()
-            page.locator('.layer-context > summary').click()
             landing_layer=page.get_by_label('Bãi đáp đề xuất', exact=True)
             if landing_layer.count(): landing_layer.check()
             page.get_by_role('button', name='Đóng lớp bản đồ', exact=True).click()
@@ -36,7 +35,7 @@ def run(url: str, captures: Path | None, chrome: str | None):
             name = marker.get_attribute("aria-label")
             assert name and marker.get_attribute("title") is None
             assert marker.locator(".map-pin-shape svg").count() == 1
-            assert marker.locator(".map-pin-icon svg path").count() == 1
+            assert marker.locator(".map-pin-icon svg :is(path,rect,circle)").count() >= 1
             assert 'Roboto' in marker.locator('.map-pin-label').evaluate('(el)=>getComputedStyle(el).fontFamily')
             marker.hover()
             expect(page.locator(".map-hover-target:visible")).to_have_count(0)

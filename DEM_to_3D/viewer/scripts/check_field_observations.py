@@ -81,7 +81,6 @@ def run(url, chrome, captures):
         assert page.locator('.map-road-target:not([data-road-id^="local-"])').count()==original_roads
         # Explicit visibility is separate from field classification and incident assessments.
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
-        page.locator('.layer-context > summary').click()
         page.get_by_label('Dữ liệu tham chiếu',exact=True).uncheck()
         expect(page.locator(f'[data-field-id="{oid}"]')).to_have_count(0)
         expect(page.locator('.field-map-card')).to_have_count(0)

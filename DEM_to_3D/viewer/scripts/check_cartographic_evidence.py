@@ -1,5 +1,6 @@
 """Check real survey/extent evidence, shared label placement and imagery selection recovery."""
 from browser_preferences import use_vietnamese
+from gis_browser_actions import layer_section
 import argparse
 from urllib.parse import quote
 from pathlib import Path
@@ -77,7 +78,10 @@ def run(url, chrome, captures=None):
         assert comparison.locator(".leaflet-comparison-after-pane").evaluate('el=>el.style.clip')
         if captures:page.screenshot(path=str(captures / "original-planet-comparison.png"))
         comparison.get_by_role("button",name="Đóng",exact=True).click()
-        clear_label(".leaflet-tooltip:has(.landslide-map-label)")
+        # Map names appear on hover only; the outline and the card already identify the area.
+        expect(page.locator(".leaflet-tooltip:has(.landslide-map-label)")).to_have_count(0)
+        page.locator(f'.landslide-area[data-landslide-area="{area_id}"]').first.dispatch_event("mouseover")
+        expect(page.locator(".leaflet-tooltip:has(.landslide-map-label)")).to_be_visible()
         if captures:
             page.screenshot(path=str(captures / "mapped-area-2d.png"))
         page.get_by_role("button", name="Chuyển sang 3D", exact=True).click()
@@ -124,7 +128,7 @@ def run(url, chrome, captures=None):
 
         page.get_by_role("button", name="Lớp bản đồ", exact=True).click()
         panel = page.locator(".layers-panel")
-        expect(panel.locator(".layer-analysis")).to_have_attribute("open", "")
+        layer_section(page, "analysis")
         panel.get_by_role("radio", name="Tắt ảnh phủ", exact=True).check()
         expect(page.locator('img[alt="Ảnh phân tích"]')).to_have_count(0)
         panel.get_by_role("button", name="Khôi phục mặc định", exact=True).click()
@@ -148,6 +152,7 @@ def run(url, chrome, captures=None):
         recovery.goto(url + "/?map=2d&offline=1&demoRole=manager")
         expect(recovery.locator(".incident-overview-heading")).to_be_visible(timeout=30000)
         recovery.get_by_role("button",name="Lớp bản đồ",exact=True).click()
+        layer_section(recovery,"analysis")
         catalog_status=recovery.locator(".layer-analysis [role=status]")
         expect(catalog_status).to_contain_text("Chưa tải được danh sách ảnh",timeout=30000)
         failures["catalog"]=False
