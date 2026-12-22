@@ -1,3 +1,4 @@
+import { stopCamera } from './stopCamera';
 import { addCoverageFog } from './coverageFog';
 import { roadGeographic } from '../../geo/projection';
 import { hasRoutePlaceSymbol } from './routePlaceSymbol';
@@ -179,7 +180,7 @@ export function Map2D(props: Props): JSX.Element {
         ...(propsRef.current.rescueCoverage?.focus ?? [])].map(ll).filter((p): p is L.LatLng => p !== null);
       const overview = host.querySelector<HTMLElement>('.map-overview[data-expanded=true]:not([data-auto-compact=true])');
       const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
-      if (points.length) {map.stop();map.fitBounds(L.latLngBounds(points), { ...padding, maxZoom:15, animate: false });}
+      if (points.length) {stopCamera(map);map.fitBounds(L.latLngBounds(points), { ...padding, maxZoom:15, animate: false });}
     };
     const setTiles = (imagery: boolean, enabled: boolean) => {
       const key = `${imagery}:${enabled}`;
@@ -254,7 +255,7 @@ export function Map2D(props: Props): JSX.Element {
           onPreviewFocus:point=>propsRef.current.viewControlRef?.current?.focusProjected(point,detailInset(host)),
           onExpandGroup: points => {
             const positions = points.map(ll).filter((point): point is L.LatLng => point !== null);
-            if (positions.length) map.fitBounds(L.latLngBounds(positions), { paddingTopLeft: [55, 80], paddingBottomRight: [75, 100], maxZoom: 18 });
+            if (positions.length) { stopCamera(map); map.fitBounds(L.latLngBounds(positions), { paddingTopLeft: [55, 80], paddingBottomRight: [75, 100], maxZoom: 18 }); }
           },
           onSelect: hit => propsRef.current.onSelectOverlayHit?.(hit) });
         if (scenario.aoi && layers.aoi) {
@@ -302,7 +303,7 @@ export function Map2D(props: Props): JSX.Element {
       const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
       const point = L.point((host.clientWidth+padding.paddingTopLeft[0]-padding.paddingBottomRight[0])/2,
         (host.clientHeight+padding.paddingTopLeft[1]-padding.paddingBottomRight[1])/2);
-      map.stop(); map.setZoomAround(point,Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),map.getZoom()+delta)),{animate:false});
+      stopCamera(map); map.setZoomAround(point,Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),map.getZoom()+delta)),{animate:false});
     };
     const viewApi: ViewControls = {
       zoomIn: () => zoom(.5), zoomOut: () => zoom(-.5), resetView: fit,
@@ -313,13 +314,13 @@ export function Map2D(props: Props): JSX.Element {
         // An open detail panel covers the right of the map: centre in what stays visible.
         const right = Math.min(inset?.right ?? profileInset(), Math.max(0, host.clientWidth - 240));
         const target = right ? map.unproject(map.project(p, zoom).add([right / 2, 0]), zoom) : p;
-        map.stop(); map.setView(target, zoom, { animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.45 });
+        stopCamera(map); map.setView(target, zoom, { animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.45 });
       },
       frameProjected: (points, inset) => {
         map.invalidateSize({pan:false});
         const positions = points.map(ll).filter((p): p is L.LatLng => p !== null);
         if (!positions.length) return;
-        map.stop();
+        stopCamera(map);
         const right = Math.min(inset?.right ?? profileInset(), Math.max(0, host.clientWidth - 240));
         const summary = host.closest('.citizen-map')?.querySelector('.citizen-map-summary')?.getBoundingClientRect();
         const bottom = summary ? Math.max(100, host.getBoundingClientRect().bottom - summary.top + 16) : Math.max(100, Math.min(inset?.bottom ?? 0, host.clientHeight - 160));
@@ -370,7 +371,7 @@ export function Map2D(props: Props): JSX.Element {
         hit = { type, id } as OverlayHit; at = (position && ll(position)) || at;
       } else if (roadId) hit = { type: 'road', id: roadId };
       current.onMapContextMenu({ clientX: event.clientX, clientY: event.clientY, latitude: at.lat, longitude: at.lng, hit,
-        zoomHere: () => map.setView(at, Math.min(map.getMaxZoom(), Math.max(map.getZoom() + 1.5, hit && hit.type !== 'road' ? 16 : 0)), { animate: true }) });
+        zoomHere: () => { stopCamera(map); map.setView(at, Math.min(map.getMaxZoom(), Math.max(map.getZoom() + 1.5, hit && hit.type !== 'road' ? 16 : 0)), { animate: true }); } });
     };
     host.addEventListener('contextmenu', contextMenu);
     return () => {
@@ -409,7 +410,7 @@ export function Map2D(props: Props): JSX.Element {
       .filter((p): p is { latitude: number; longitude: number } => p.latitude !== undefined && p.longitude !== undefined)
       .map(p => L.latLng(p.latitude, p.longitude));
     const fitProfile=()=>{
-      map.stop();map.invalidateSize({ pan: false });
+      stopCamera(map);map.invalidateSize({ pan: false });
       if (points.length) map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [45, 90], paddingBottomRight: [profileInset()+65, 100], maxZoom: 14, animate: false });
       const current=propsRef.current;
       if(current.focusPoint && current.profileMetadata){
@@ -434,7 +435,7 @@ export function Map2D(props: Props): JSX.Element {
     if (latitude === undefined || longitude === undefined) return;
     let second=0;
     const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>{
-      map.stop();map.invalidateSize({pan:false});
+      stopCamera(map);map.invalidateSize({pan:false});
       map.panInside([latitude, longitude], { paddingTopLeft: [60, 80], paddingBottomRight: [profileInset()+60, 80], animate: false });
       const point = L.circleMarker([latitude, longitude], { pane: mapPane('selection'), radius: 4, color: 'white', weight: 2, fillColor: '#166553', fillOpacity: 1, interactive: false }).addTo(map);
       point.getElement()?.classList.add('map-profile-point-2d'); focusLayer.current = point;
@@ -510,7 +511,7 @@ export function Map2D(props: Props): JSX.Element {
       // Leave space for the full stop labels and the map's lower controls.
       padding.paddingBottomRight[0]+=50;
       padding.paddingBottomRight[1]=Math.max(70,padding.paddingBottomRight[1]);
-      map.stop();map.fitBounds(L.latLngBounds(points),{...padding,maxZoom:16,animate:false});
+      stopCamera(map);map.fitBounds(L.latLngBounds(points),{...padding,maxZoom:16,animate:false});
     };
     let frame=requestAnimationFrame(fitJourney);
     const observer=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(fitJourney);});

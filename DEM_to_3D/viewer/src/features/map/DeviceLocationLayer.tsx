@@ -1,3 +1,4 @@
+import { stopCamera } from './stopCamera';
 import { useEffect, useRef } from "react";
 import * as L from "leaflet";
 import { mapPane } from "./mapLayerOrder";
@@ -48,6 +49,7 @@ export function DeviceLocationLayer({
     marker.getElement()?.setAttribute("aria-label", tip.textContent ?? "");
     if (request && request !== last.current) {
       last.current = request;
+      stopCamera(map);
       map.setView(point, Math.min(16, Math.max(14, map.getZoom())), {
         animate: false,
       });

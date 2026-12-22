@@ -1,3 +1,4 @@
+import { stopCamera } from './stopCamera';
 import { useMapSurfaceClearance } from './useMapSurfaceClearance';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import { openMapSurface, useMapSurface } from './mapSurfaces';
@@ -184,7 +185,7 @@ export function MapOverview({ mapRef, raster: providedRaster, terrain, imageUrl,
         const padding = panelFitPadding(bounds, container.getBoundingClientRect());
         const offset = L.point((padding.paddingBottomRight[0]-padding.paddingTopLeft[0])/2,
           (padding.paddingBottomRight[1]-padding.paddingTopLeft[1])/2);
-        main.stop(); main.panTo(main.unproject(main.project(at).add(offset)), { animate: false });
+        stopCamera(main); main.panTo(main.unproject(main.project(at).add(offset)), { animate: false });
       } else navigateRef.current?.(roadProjected(at.lat, at.lng));
     };
     const navigate = (event: L.LeafletMouseEvent) => pan(event.latlng);

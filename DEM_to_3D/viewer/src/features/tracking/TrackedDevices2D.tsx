@@ -1,3 +1,4 @@
+import { stopCamera } from '../map/stopCamera';
 import { useEffect,useRef } from 'react';
 import type * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
@@ -20,6 +21,7 @@ export function TrackedDevices2D({map,feed,locale,interactive,onRoad,onDevice,se
       const at=map.latLngToContainerPoint([geo.latitude,geo.longitude]);return{x:at.x,y:at.y,visible:true};
     },()=>live.current.interactive,id=>live.current.onRoad?.(id),point=>{
       const geo=roadGeographic(point);
+      stopCamera(map);
       map.setView([geo.latitude,geo.longitude],Math.max(map.getZoom(),POINT_ZOOM),{animate:!matchMedia('(prefers-reduced-motion: reduce)').matches});
     },onDevice?id=>live.current.onDevice?.(id):undefined,()=>live.current.selectedId??null,selfId);
     runtime.current=overlay;

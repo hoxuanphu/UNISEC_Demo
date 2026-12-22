@@ -1,3 +1,4 @@
+import { stopCamera } from '../map/stopCamera';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
 import { avoidAreaLabelCollisions } from '../landslides/leafletAreaLabel';
 import {surveyPointSvg} from '../../terrain/poiFrame';
@@ -190,6 +191,7 @@ export function ResponseGisLayer({
     const bounds = L.geoJSON(record.feature).getBounds();
     if (bounds.isValid()) {
       const reserve = detailInset(map.getContainer()).right;
+      stopCamera(map);
       map.fitBounds(bounds, { paddingTopLeft: [40, 40], paddingBottomRight: [40 + reserve, 40], maxZoom: 16, animate: false });
     }
   }, [mapRef, request, records, enabled]);

@@ -7,6 +7,7 @@ import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
 import type { AnalysisImageryState } from '../imagery/useAnalysisImagery';
 import { createAnalysisOverlay2d } from '../imagery/analysisOverlay2d';
 import { acquisitionLabel, availableSarModes, imageryGroups, type SarMode } from '../imagery/analysisImagery';
+import { stopCamera } from '../map/stopCamera';
 import { areaMapLabel } from '../landslides/areaMapLabel';
 import { removeLeafletMap } from '../map/removeLeafletMap';
 import { panelFitPadding } from '../map/panelFitPadding';
@@ -334,6 +335,7 @@ export function GeometryMap(props: Props): JSX.Element {
     const feature=collection.find(f=>f.id===target.id);
     if(!feature) return;
     appliedFocus.current=target; focusedView.current=props.viewRequest;
+    stopCamera(map);
     if('projected' in feature) {
       const point=feature.projected;
       const bounds=L.latLngBounds([{x:point.x-250,y:point.y-250},{x:point.x+250,y:point.y+250}].map(p=>{const g=roadGeographic(p);return L.latLng(g.latitude,g.longitude);}));
@@ -356,8 +358,10 @@ export function GeometryMap(props: Props): JSX.Element {
     ]
       .map(roadGeographic)
       .map((point) => L.latLng(point.latitude, point.longitude));
-    if (points.length)
+    if (points.length) {
+      stopCamera(map);
       map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 15, animate: false });
+    }
   }, [ready, props.scenario]);
   useEffect(() => {
     const map = mapRef.current;
@@ -684,6 +688,7 @@ export function GeometryMap(props: Props): JSX.Element {
     const focused = !!props.viewRequest.id;
     // A single record (e.g. a 400 m² field area) needs street-level zoom to be visible at all.
     const single = focused && records[0]?.feature.geometry.type === 'Point';
+    stopCamera(map);
     map.fitBounds(L.latLngBounds(points), {
       ...focusPadding(),
       maxZoom: focused ? (single ? 17 : 18) : 15,
@@ -884,11 +889,13 @@ export function GeometryMap(props: Props): JSX.Element {
                       points.push([geo.longitude, geo.latitude]);
                     }
                   }
-                  if (points.length)
-                    mapRef.current?.fitBounds(
+                  if (points.length && mapRef.current) {
+                    stopCamera(mapRef.current);
+                    mapRef.current.fitBounds(
                       L.latLngBounds(points.map((p) => L.latLng(p[1], p[0]))),
                       { ...focusPadding(), maxZoom: 15 }
                     );
+                  }
                 }
               ]
             ] as const
