@@ -38,6 +38,7 @@ import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { addRoadLayers } from './addRoadLayers';
 import { routeRoadDisplay } from '../../terrain/routeRoadDisplay';
 import { roadCondition, routeStatus } from '../routes/roadConditions';
+import {roadColors} from '../../terrain/roadStyle';
 import { mapLayerOrder, mapPane, type MapPane } from './mapLayerOrder';
 import type { TerrainData } from '../../types/terrain';
 import type { MapContextRequest, MapDisplayProps, OverlayHit, ViewControls } from './mapContracts';
@@ -266,6 +267,14 @@ export function Map2D(props: Props): JSX.Element {
             networkOpacity: propsRef.current.routeGuidance && scenario.selectedRoute ? .32 : appearance.networkOpacity,
             onSelect: () => onSelectOverlayHit?.({ type: 'road', id: sourceId }) });
         });
+        if (layers.route && passable) for (const {path} of scenario.selectedRoute?.approaches ?? []) {
+          if (!path) continue;
+          const line = path.points.map(ll);
+          if (!line.every((p):p is L.LatLng=>p!==null)) continue;
+          const style = {pane:mapPane('route'),interactive:false,lineCap:'round' as const,lineJoin:'round' as const};
+          L.polyline(line,{...style,color:roadColors.footRim,weight:8}).addTo(overlay!);
+          L.polyline(line,{...style,color:roadColors.foot,weight:5,className:'household-foot-path'}).addTo(overlay!);
+        }
         const selection = scenario.selectedObjectId ?? (scenario.selectedCommunityId ? `community:${scenario.selectedCommunityId}` : '');
         if (selection && selection !== lastSelection && !propsRef.current.profileOpen) {
           const [kind, ...parts] = selection.split(':'), id = parts.join(':');

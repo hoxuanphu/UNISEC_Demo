@@ -26,8 +26,9 @@ export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, init
     source = "map",
     label?: string,
     roadIds?: readonly string[],
+    roadOrigin?: {x:number;y:number},
   ) => {
-    const selection = { origin, source, label, roadIds };
+    const selection = { origin, source, label, roadIds, roadOrigin };
     if (side === "start") setStart(selection);
     else setEnd(selection);
     setPicking(null);
@@ -98,7 +99,7 @@ export function journeyMarkers(journey: ReturnType<typeof useRoadJourney>) {
             // A named place already has its own symbol: the pin stands on top of it.
             place: /^(community|site):/.test(endpoint.source),
             road:
-              endpoint.anchor && endpoint.anchor.distance > 1
+              !endpoint.source.startsWith('household:') && endpoint.anchor && endpoint.anchor.distance > 1
                 ? roadGeographic(endpoint.anchor.point)
                 : undefined,
           },

@@ -4,6 +4,7 @@ import { latestOperationalReports } from '../features/observations/operationalRe
 import { routeProposalOf, useResidentGuidance } from '../features/tracking/residentGuidance';
 import { GuidanceDialog } from '../features/tracking/GuidanceDialog';
 import { useRescueDispatch } from '../features/tracking/useRescueDispatch';
+import { approachBarriers, lastApproachPoint, useHouseholdApproach } from '../features/routes/useHouseholdApproach';
 import { planDispatch, type DispatchTarget } from '../features/tracking/dispatchOrders';
 import { MapOverview } from '../features/map/MapOverview';
 import {useResidentLocation} from '../features/tracking/useResidentLocation';
@@ -524,7 +525,12 @@ export function ResponseWorkspace({
     const order=rescueDispatch.order?.target.id===target.id?rescueDispatch.order:planDispatch(localNetwork.network.roads,bases,target,Date.now());
     if(!order){showToast(['Chưa có tuyến tiếp cận liên thông.','No connected approach route.']);return;}
     journey.setPoint('start',order.points[0],'dispatch:base',locale==='vi'?'Điểm tập kết':'Assembly point',localJourneyRoadIds);
-    journey.setPoint('end',order.points.at(-1)!,'dispatch:approach',locale==='vi'?'Điểm tiếp cận':'Approach point',localJourneyRoadIds);
+    if (target.id.startsWith('household:')) {
+      const junction = lastApproachPoint(order.points,approachBarriers(localNetwork.network,gis.records));
+      journey.setPoint('end',target.point,target.id,target.name[locale==='vi'?0:1],localJourneyRoadIds,junction);
+      journey.setAvoidBlocked(true);
+      journey.fit();
+    } else journey.setPoint('end',order.points.at(-1)!,'dispatch:approach',locale==='vi'?'Điểm tiếp cận':'Approach point',localJourneyRoadIds);
     setHouseholdId(null);resetTools();journey.setOpen(true);
   };
   const selectedDeviceId=selectedObjectId?.startsWith('device:')?selectedObjectId.slice(7):selectedObjectId?.startsWith('team:')?selectedObjectId.slice(5):null;
@@ -665,8 +671,10 @@ export function ResponseWorkspace({
       models.length ? models : defaultTerrainData ? [defaultTerrainData,...contextTerrain] : [],
     [models, defaultTerrainData,contextTerrain]
   );
-  const journey = useRoadJourney(journeyRoads, undefined, 'conditions');
-  const journeyTerrainEndpoints = useMemo(() => journey.open ? [journey.start, journey.end].flatMap((endpoint, index) => endpoint ? [{label: index === 0 ? 'A' : 'B', point: endpoint.origin, anchor: endpoint.anchor?.point}] : []) : [], [journey.open, journey.start, journey.end]);
+  const roadJourney = useRoadJourney(journeyRoads, undefined, 'conditions');
+  const approachRoute = useHouseholdApproach(roadJourney, analysisModels, localNetwork.network, gis.records);
+  const journey = {...roadJourney, route:approachRoute};
+  const journeyTerrainEndpoints = useMemo(() => journey.open ? [journey.start, journey.end].flatMap((endpoint, index) => endpoint ? [{label: index === 0 ? 'A' : 'B', point: endpoint.origin, anchor: endpoint.source.startsWith('household:') ? undefined : endpoint.anchor?.point}] : []) : [], [journey.open, journey.start, journey.end]);
   const framedJourney = useRef<{route: typeof journey.route; start: typeof journey.start; end: typeof journey.end; sequence: number; canvas: Element} | null>(null);
   useEffect(() => {
     if (!journey.open || mapMode !== '3d') { framedJourney.current = null; return; }

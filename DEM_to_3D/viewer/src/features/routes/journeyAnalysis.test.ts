@@ -27,6 +27,15 @@ const road = (
 const a = { origin: roadProjected(21.77797, 104.03868), source: "map" },
   b = { origin: roadProjected(21.75074, 104.05062), source: "map" };
 describe("journey matching and business rules", () => {
+  it('keeps the home beyond the reachable road without creating a dispatch edge',()=>{
+    const roads=[road('main',[p(0),p(100)]),road('isolated',[p(120),p(200)])];
+    const home={origin:p(150),source:'household:one',roadOrigin:p(100)};
+    const result=analyseRoadJourney(roads,selection(10),home,true);
+    expect(result.end?.origin).toEqual(home.origin);
+    expect(result.route?.points.at(-1)).toEqual(p(100));
+    expect(result.route?.lengthKm).toBeCloseTo(.09);
+    expect(analyseRoadJourney(roads,home,selection(10),true).route?.points[0]).toEqual(p(100));
+  });
   it('retains a deliberately picked road beside a closer disconnected line, and rechecks its closure', () => {
     const main=road('main',[p(0),p(100)]);
     const local=road('local',[p(0,2),p(100,2)]);

@@ -126,6 +126,8 @@ export type AnalysisArea = {
 export type RoutingAssumptions = Record<RoadSegment['cls'], [minKmh: number, maxKmh: number]>;
 
 export type ScenarioRoute = {
+  /** Display-only extensions. Road segments and dispatch remain on the mapped network. */
+  approaches?: Array<{side:'start'|'end'; path?:import('../terrain/householdPath').FootPath | null}>;
   id: string;
   type: 'candidate' | 'direct';
   communityId: string;

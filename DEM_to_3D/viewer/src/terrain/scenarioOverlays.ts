@@ -168,6 +168,25 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
       addLine(lineColor, lineWidth, false);
     });
 
+    if (layers.route && selectedRoute?.status !== 'blocked') {
+      for (const {path} of selectedRoute?.approaches ?? []) {
+        if (!path) continue;
+        const runs = drapedRuns(terrainDrapePoints(path.points,options.surfaceFrames ?? [metadata]),roadSurfaceOffsetM);
+        for (const positions of runs) for (const rim of [true,false]) {
+          const material = stabiliseSurfaceLine(new LineMaterial({
+            color:rim ? roadColors.footRim : roadColors.foot, linewidth:rim ? 8 : 5,
+            depthTest:true,depthWrite:false,transparent:true
+          }));
+          material.resolution.set(options.resolution?.width ?? 1440,options.resolution?.height ?? 900);
+          const line = new Line2(surfaceLineGeometry(positions),material);
+          line.name = rim ? 'household-foot-rim' : 'household-foot-path';
+          line.renderOrder = mapLayerOrder.route*2+(rim ? .3 : .4);
+          line.raycast = () => {};
+          if (!rim) (rootGroup.userData.approachMaterials ??= []).push(material);
+          roadGroup.add(line);
+        }
+      }
+    }
     rootGroup.add(roadGroup);
   }
 

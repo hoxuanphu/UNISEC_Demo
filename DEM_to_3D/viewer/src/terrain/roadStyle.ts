@@ -4,6 +4,8 @@ export const roadColors = {
   networkTerrain: '#76857e',
   // Route blue, as in web maps: red stays reserved for blocked sections.
   selected: '#2f80ed',
+  foot: '#32f68b',
+  footRim: '#064b35',
   alternative: '#b4bdc5',
   alternativeCasing: '#52636d',
   blocked: '#f56457',
