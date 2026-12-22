@@ -29,7 +29,7 @@ export type ScreenMarkerOptions = {
   appearance?: import('../features/map/layerAppearance').LayerAppearance;
   onPreviewFocus?: (point:{x:number;y:number})=>void;
   onExpandGroup?: (points: Array<{ x: number; y: number }>) => void;
-  canExpandGroup?: () => boolean;
+  canExpandGroup?: (points: Array<{ x: number; y: number }>) => boolean;
 };
 type Marker = {
   id: string; hit: OverlayHit; name: string; symbol: MapSymbolName;
@@ -65,7 +65,7 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
   let chooserTrigger: HTMLButtonElement | null = null;
   let chooserKey = '';
   let chooserAnchor = { x: 0, y: 0 };
-  const groupCanExpand = (members: Marker[]) => options.presentation !== 'places' && Boolean(options.onExpandGroup && options.canExpandGroup?.() !== false &&
+  const groupCanExpand = (members: Marker[]) => options.presentation !== 'places' && Boolean(options.onExpandGroup && options.canExpandGroup?.(members.map(member => member.point)) !== false &&
     members.some(member => Math.hypot(member.point.x - members[0].point.x, member.point.y - members[0].point.y) > 1));
   const closeChooser = (restoreFocus = false): void => {
     chooser?.remove(); chooser = null; chooserKey = '';
@@ -138,7 +138,7 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
     const routePlace = hit.type !== 'hazard' && options.routePlaces?.some(stop=>Math.hypot(stop.x-pos.x,stop.y-pos.y)<2);
     const displayName = name;
     const button = document.createElement('button');
-    button.className = `map-pin ${kind}${selected ? ' is-selected' : ''}`;
+    button.className = `map-pin ${kind}${selected ? ' is-selected' : ''}${routePlace ? ' is-route-stop' : ''}`;
     button.type = 'button';
     button.hidden = true;
     button.setAttribute('aria-label', displayName);

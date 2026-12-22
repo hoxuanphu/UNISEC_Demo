@@ -4,7 +4,7 @@
  * moves apart. The order answers a coordinator's questions in turn: who needs help, who
  * is helping, then why (landslides, closures), then places. Context loses nothing by
  * yielding: road lines keep their condition colour and landslide areas stay drawn.
- * Selected objects and your own position never yield.
+ * Selected objects, the chosen start and destination, and your own position never yield.
  */
 const ranks: ReadonlyArray<readonly [selector: string, rank: number]> = [
   ['.tracked-device.is-self', 100],     // you, on the resident's phone
@@ -28,7 +28,7 @@ const ranks: ReadonlyArray<readonly [selector: string, rank: number]> = [
   ['.household-alert', 55],             // already rescued: a record, yields to everything live
   ['.road-risk-sign', 50],
 ];
-const selected = '.is-selected';
+const selected = '.is-selected,.map-pin.is-route-stop';
 const candidates = ranks.map(([selector]) => selector).join(',');
 /** Room kept between symbols, in screen pixels. */
 const GAP = 2;
@@ -55,10 +55,17 @@ function symbolBox(element: HTMLElement): Box | null {
   return boxOf(element);
 }
 
+/** Shown by its own layer, whatever the last declutter pass decided. */
+function isShown(element: HTMLElement): boolean {
+  if (element.closest('[hidden]') || getComputedStyle(element).display === 'none') return false;
+  const source = element.classList.contains('is-decluttered') ? element.parentElement : element;
+  return !source || getComputedStyle(source).visibility !== 'hidden';
+}
+
 export function declutterSymbols(host: HTMLElement): void {
-  const items = [...host.querySelectorAll<HTMLElement>(candidates)].flatMap((element, order) => {
-    element.classList.remove('is-decluttered');
-    if (element.hidden || element.closest('[hidden]') || getComputedStyle(element).display === 'none' || getComputedStyle(element).visibility === 'hidden') return [];
+  const symbols = [...host.querySelectorAll<HTMLElement>(candidates)];
+  const items = symbols.flatMap((element, order) => {
+    if (!isShown(element)) return [];
     const box = symbolBox(element);
     if (!box) return [];
     const rank = element.matches(selected) ? 100 : ranks.find(([selector]) => element.matches(selector))![1];
@@ -66,17 +73,19 @@ export function declutterSymbols(host: HTMLElement): void {
   }).sort((a, b) => b.rank - a.rank || a.order - b.order);
   // Place pins resolve among themselves (groups with a count); here they only meet other layers.
   const placed: Array<{ box: Box; pin: boolean; element: HTMLElement }> = [];
+  const yielded = new Set<HTMLElement>();
   for (const item of items) {
     const pin = item.element.matches('.map-pin');
-    if (item.rank < 100 && placed.some(other => !(pin && other.pin) && touches(other.box, item.box))) item.element.classList.add('is-decluttered');
+    if (item.rank < 100 && placed.some(other => !(pin && other.pin) && touches(other.box, item.box))) yielded.add(item.element);
     else placed.push({ box: item.box, pin, element: item.element });
   }
+  // toggle() writes only a changed verdict, so a still map causes no DOM work.
+  for (const element of symbols) element.classList.toggle('is-decluttered', yielded.has(element));
   // Labels yield before any symbol, as on web maps: a place name over another symbol is hidden.
   for (const entry of placed) {
     const label = entry.pin ? entry.element.querySelector('.map-pin-label') : null;
-    entry.element.classList.remove('is-label-yielded');
     const box = label && getComputedStyle(label).display !== 'none' ? boxOf(label) : null;
-    if (box && placed.some(other => other !== entry && touches(other.box, box))) entry.element.classList.add('is-label-yielded');
+    entry.element.classList.toggle('is-label-yielded', !!box && placed.some(other => other !== entry && touches(other.box, box)));
   }
 }
 

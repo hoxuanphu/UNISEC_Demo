@@ -33,6 +33,17 @@ describe('map symbol layout', () => {
     expect(groups[0].anchor.id).toBe('hazard:landslide');
     expect(groups[0].members.map(member => member.id)).toEqual(['hazard:landslide', 'community:priority']);
   });
+  it('joins a group to its neighbour when a control moves its anchor onto that neighbour', () => {
+    const points = [
+      { id: 'community:first', x: 60, y: 100, priority: 20, category: 'community' },
+      { id: 'community:second', x: 92, y: 100, priority: 10, category: 'community' },
+      { id: 'poi:staging', x: 102, y: 108, priority: 30, category: 'staging' }
+    ];
+    expect(layoutMarkerGroups(points, 400, 300, [])).toHaveLength(2);
+    const groups = layoutMarkerGroups(points, 400, 300, [{ x: 20, y: 80, width: 30, height: 40 }]);
+    expect(groups.map(group => group.anchor.id)).toEqual(['poi:staging']);
+    expect(groups[0].members).toHaveLength(3);
+  });
   it('ranks the selection, reported hazards, priority communities, unverified hazards, then staging', () => {
     const ranks = [
       markerPriority({ selected: true }),

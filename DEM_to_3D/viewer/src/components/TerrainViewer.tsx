@@ -487,7 +487,11 @@ export function TerrainViewer({
           ...sp, focusId, elevationAt, routePlaces: endpointsRef.current?.map(endpoint=>endpoint.point), metadata: primaryModel.metadata, grid: primaryModel.grid,
           interactive: !measureModeRef.current,
           transform: entries[0].group.matrixWorld, locale: localeRef.current,
-          canExpandGroup: () => camera.position.distanceTo(controls.target) > controls.minDistance * 1.15,
+          // Only when framing the group really moves closer; otherwise every click would promise a split that never comes.
+          canExpandGroup: points => {
+            const pose = framePose(points);
+            return Boolean(pose) && pose!.position.distanceTo(pose!.target) < camera.position.distanceTo(controls.target) * .87;
+          },
           onExpandGroup: points => viewControlRef?.current?.frameProjected?.(points),
           onPreviewFocus:point=>viewControlRef?.current?.focusProjected(point,detailInset(host)),
           onSelect: hit => onSelectOverlayHitRef.current?.(hit)
@@ -638,6 +642,10 @@ export function TerrainViewer({
       visibleArea = viewFootprint(camera, controls.target).map(point => sceneToProjected(primary.model.metadata!, primary.group.worldToLocal(point)).projected);
       viewListeners.forEach(listener => listener());
     };
+    function framePose(points: Array<{ x: number; y: number }>, inset?: { right?: number; bottom?: number }) {
+      const worldPoints = withMinimumExtent(points).map(projectedWorld).filter((point): point is THREE.Vector3 => point !== null);
+      return frameCameraPoints(camera,controls.target,worldPoints,{width:host!.clientWidth,height:host!.clientHeight,right:inset?.right ?? 0,bottom:inset?.bottom ?? 0,minDistance:controls.minDistance,maxDistance:controls.maxDistance});
+    }
     const viewApi: ViewControls = {
         getVisibleArea: () => visibleArea,
         subscribeView: listener => { viewListeners.add(listener); return () => { viewListeners.delete(listener); }; },
@@ -681,8 +689,7 @@ export function TerrainViewer({
           moveCamera(pose.position,pose.target);
         },
         frameProjected: (points, inset) => {
-          const worldPoints = withMinimumExtent(points).map(projectedWorld).filter((point): point is THREE.Vector3 => point !== null);
-          const pose = frameCameraPoints(camera,controls.target,worldPoints,{width:host.clientWidth,height:host.clientHeight,right:inset?.right ?? 0,bottom:inset?.bottom ?? 0,minDistance:controls.minDistance,maxDistance:controls.maxDistance});
+          const pose = framePose(points, inset);
           if (pose) moveCamera(pose.position,pose.target,560);
         }
     };

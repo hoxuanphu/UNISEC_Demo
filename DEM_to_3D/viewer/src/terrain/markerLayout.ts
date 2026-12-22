@@ -75,6 +75,13 @@ export function layoutMarkerGroups(points: ScreenMarker[], width: number, height
     const size = members.length > 1 ? 32 : 28;
     const anchor = members.find(p => !controls.some(r => overlaps(markerRect(p, size), r, 6)));
     if (!anchor) continue;
+    // A control may push the group onto another member, next to a symbol it was never compared with.
+    const taken = groups.find(group => covers(group.anchor, anchor) || covers(anchor, group.anchor));
+    if (taken) {
+      taken.members.push(...members);
+      taken.rect = markerRect(taken.anchor, 32);
+      continue;
+    }
     groups.push({ anchor, members, rect: markerRect(anchor, size) });
   }
   return groups;
