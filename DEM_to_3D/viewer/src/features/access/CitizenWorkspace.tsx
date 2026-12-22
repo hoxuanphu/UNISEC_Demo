@@ -615,7 +615,7 @@ export function CitizenWorkspace({
                       journey.setPicking(side);
                       setMapOnMobile(true);
                     }}
-                    onMap={() => setMapOnMobile(true)}
+                    onMap={() => {setProposing(true);setProposalSent(false);setMapOnMobile(true);}}
                   />
                 ) : (
                   <section className="citizen-local">
@@ -629,7 +629,7 @@ export function CitizenWorkspace({
                       </>}
                       <h3>{t('Tìm đường', 'Directions')}</h3>
                       <CitizenDirections journey={localJourney} communities={localCommunities} sites={localSites} locale={locale} gps={navigationGps} gpsError={residentLocation?null:gpsError} local
-                        onPick={side => { gps.cancel(); setPicking(false); localJourney.setPicking(side); setMapOnMobile(true); }} onMap={() => {setMapSelection(null);setFitWholeNetwork(false);setMapOnMobile(true);}}/>
+                        onPick={side => { gps.cancel(); setPicking(false); localJourney.setPicking(side); setMapOnMobile(true); }} onMap={() => {setProposing(true);setProposalSent(false);setMapSelection(null);setFitWholeNetwork(false);setMapOnMobile(true);}}/>
                       <h3>{t('Địa điểm', 'Places')}</h3>
                       <ul className="citizen-local-places">{localPlaces.map(place => <li key={place.id}><button onClick={() => { setMapSelection({kind: 'place', id: place.id}); setMapOnMobile(true); }}><UiIcon name={place.kind === 'village' ? 'home' : 'location'} size={20}/><span><strong>{place.name}</strong>{(() => { const me = selfPoint(); return me && <small>{t(`Cách bạn ${(Math.hypot(place.projected.x - me.x, place.projected.y - me.y) / 1000).toLocaleString('vi-VN', {maximumFractionDigits: 1})} km`, `${(Math.hypot(place.projected.x - me.x, place.projected.y - me.y) / 1000).toLocaleString('en-GB', {maximumFractionDigits: 1})} km away`)}</small>; })()}</span><UiIcon name="next" size={16}/></button></li>)}</ul>
                     </>}
