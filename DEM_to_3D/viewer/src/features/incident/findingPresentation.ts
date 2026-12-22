@@ -1,4 +1,4 @@
-import { roadHazardIds } from './roadHazards';
+import { roadHazardIds } from '../../domain/roads/roadHazards';
 import type { Hazard, IncidentEvidence, Locale, RoadSegment, CommunityFinding } from '../../types/dear';
 
 /** Keep extra detail, but do not repeat a finding that only restates the title

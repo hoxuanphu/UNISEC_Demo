@@ -3,7 +3,7 @@ import React from 'react';
 import type { Community, CommunityFilter, Locale } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
 import { normalizeSearch } from '../../features/search/searchIndex';
-import { communityAccessText } from '../../features/routes/accessAssessment';
+import { communityAccessText } from '../../domain/response/accessAssessment';
 import type { ScenarioRoutePair } from '../../types/dear';
 
 type Props = {

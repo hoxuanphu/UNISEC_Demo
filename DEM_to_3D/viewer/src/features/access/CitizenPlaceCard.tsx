@@ -1,11 +1,11 @@
 import type { Hazard, Locale, RoadSegment } from '../../types/dear';
-import type { LandslideArea } from '../landslides/landslideAreas';
+import type { LandslideArea } from '../../domain/landslides/landslideAreas';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import { FieldPhotoStrip } from '../fieldPhotos/FieldPhotoStrip';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { kmRange } from './routeChainage';
 import { roadConditionLabel } from '../routes/localRoadLabels';
-import { roadCondition } from '../routes/roadConditions';
+import { roadCondition } from '../../domain/roads/roadConditions';
 
 export type PlaceRoad = { road: RoadSegment; km?: [number, number]; origin?: string; nearby?: boolean };
 

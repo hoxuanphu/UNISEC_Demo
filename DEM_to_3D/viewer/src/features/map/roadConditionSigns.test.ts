@@ -9,8 +9,8 @@ describe('shared road warning locations',()=>{
     expect(roadConditionSigns([{...road,landslideAreaId:'extent'}],[{roadId:road.id,areaId:'extent',state:'occurred',roadPoint:point,areaPoint:{x:15,y:170},distanceM:5}])[0].point).toEqual(point);
   });
   it('shows one closure convention and a separate risk convention, never calling an ordinary unknown road blocked',()=>{
-    expect(roadConditionSigns([{...road,hz:'landslide-risk'}])[0].condition).toBe('blocked');
-    expect(roadConditionSigns([{...road,status:'uncertain',hz:'landslide-risk'}])[0].condition).toBe('risk');
+    expect(roadConditionSigns([{...road,landslide:'risk'}])[0].condition).toBe('blocked');
+    expect(roadConditionSigns([{...road,status:'uncertain',landslide:'risk'}])[0].condition).toBe('risk');
     expect(roadConditionSigns([{...road,status:'uncertain'}])).toEqual([]);
     expect(roadConditionSigns([{...road,status:'open'}])).toEqual([]);
   });

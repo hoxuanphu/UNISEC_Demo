@@ -1,6 +1,6 @@
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Hazard } from '../../types/dear';
-import { landslideAreaOf } from '../landslides/landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { fieldAreaOwner } from '../observations/fieldAreas';
 import { distinctSourceRecords, representedHazard } from './sourceRepresentation';
 

@@ -1,7 +1,8 @@
 import * as L from 'leaflet';
 import type { RoadSegment } from '../../types/dear';
-import { roadGeographic } from '../routes/selectedRoadJourney';
-import { roadAreaSection, landslideAreaStyle, type LandslideArea } from './landslideAreas';
+import { roadGeographic } from '../../geo/projection';
+import { roadAreaSection, type LandslideArea } from '../../domain/landslides/landslideAreas';
+import { landslideAreaStyle } from './landslideAppearance';
 /** A wide, translucent casing identifies only the linked interval; road status stays readable. */
 export function addAreaRoadSections(group: L.LayerGroup, area: LandslideArea, roads: RoadSegment[], pane: string): void {
   for (const link of area.roadLinks) {

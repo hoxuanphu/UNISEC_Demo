@@ -1,7 +1,7 @@
 import packetJson from '../../public/scenarios/che-tao/v0.3/incident.json';
 import { validateIncidentPacket } from './incidentPacket';
-import { buildNetworkRoutes } from '../features/routes/networkRouting';
-import { assessCommunity } from '../features/incident/responseAssessment';
+import { buildNetworkRoutes } from '../domain/roads/networkRouting';
+import { assessCommunity } from '../domain/response/responseAssessment';
 import type { Community, Hazard, IncidentEvidence, RoadSegment, ScenarioRoutePair } from '../types/dear';
 
 /** Derived views of one prepared packet; tests also apply it to the network fixture. */

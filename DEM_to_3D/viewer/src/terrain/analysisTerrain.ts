@@ -1,6 +1,6 @@
 import type { LoadedModel, TerrainMetadata } from '../types/terrain';
 import { projectedToPixel } from './coordinate';
-import { strictBilinearSample } from './profile';
+import { strictBilinearSample } from './elevationGrid';
 
 export type TerrainTile = {
   metadata: TerrainMetadata;

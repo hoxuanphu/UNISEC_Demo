@@ -1,13 +1,13 @@
 import { describe,expect,it } from 'vitest';
 import data from '../../../public/scenarios/che-tao/local-network.json';
 import incident from '../../../public/scenarios/che-tao/v0.3/incident.json';
-import { validateLocalNetwork } from '../route-film/localNetwork';
+import { validateLocalNetwork } from '../../data/localNetwork';
 import { validateIncidentPacket } from '../../data/incidentPacket';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import type { RoadSegment } from '../../types/dear';
 import { buildDevicePlans,createDeviceFeed,deviceSpeeds,deviceTimeLapse,type DevicePlan,type DeviceState } from './deviceFeed';
 import { rescueBases } from './rescueBase';
-import { withLocalRoadConditions } from '../route-film/localRoadConditions';
+import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
 import { assessHouseholdAccess } from '../presence/householdIsolation';
 import { householdRescues } from '../presence/householdRescue';
 import { validateResidentPresence } from '../presence/residentPresence';

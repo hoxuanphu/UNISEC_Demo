@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crsDefinition } from '../geo/projection';
 import proj4 from 'proj4';
 import type { GeometryRecord } from '../geo/vector/types';
 import type { TerrainMetadata } from '../types/terrain';
@@ -33,7 +34,7 @@ export function terrainReferencePoints(
     for (const surface of surfaces) {
       const {metadata, grid} = surface.model;
       if (!metadata || !grid) continue;
-      const crs = metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`;
+      const crs = crsDefinition(metadata.crs);
       const [x, y] = proj4('EPSG:4326', crs, record.feature.geometry.coordinates.slice(0, 2));
       const elevation = terrainSurfaceElevation(grid, metadata, x, y);
       if (elevation === undefined) continue;
@@ -43,7 +44,7 @@ export function terrainReferencePoints(
     }
     if (!anchor && contextPoint) {
       const metadata=surfaces.find(surface=>surface.model.metadata)?.model.metadata;
-      if(metadata){const [x,y]=proj4('EPSG:4326',metadata.crs.proj4||`${metadata.crs.authority}:${metadata.crs.code}`,record.feature.geometry.coordinates.slice(0,2));anchor=contextPoint(x,y)??null;}
+      if(metadata){const [x,y]=proj4('EPSG:4326',crsDefinition(metadata.crs),record.feature.geometry.coordinates.slice(0,2));anchor=contextPoint(x,y)??null;}
     }
     if (!anchor) return [];
 

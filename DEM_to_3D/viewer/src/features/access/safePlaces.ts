@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { RoadSegment, ScenarioRoute } from '../../types/dear';
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
-import { routeCondition } from '../routes/roadConditions';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
+import { routeCondition } from '../../domain/roads/roadConditions';
 import type { LocationFeed } from '../tracking/deviceFeed';
 import type { RescueBase } from '../tracking/rescueBase';
 

@@ -1,6 +1,6 @@
 import { useModalFocus } from '../../shared/hooks/useModalFocus';
 import { useMemo,useState,useRef } from 'react';
-import type { LocalNetwork } from '../route-film/localNetwork';
+import type { LocalNetwork } from '../../data/localNetwork';
 import type { RescueBase } from './rescueBase';
 import type { DispatchTarget } from './dispatchOrders';
 import type { Locale } from '../../types/dear';

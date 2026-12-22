@@ -1,8 +1,8 @@
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { Community, Hazard, IncidentEvidence, ResponseSite, RoadSegment, ScenarioRoute } from '../../types/dear';
-import type { ResponseAssessment } from '../incident/responseAssessment';
+import type { ResponseAssessment } from '../../domain/response/responseAssessment';
 import type { ScenarioManifest } from '../../data/scenarioManifest';
-import { routingPolicy } from '../routes/networkRouting';
+import { routingPolicy } from '../../domain/roads/networkRouting';
 
 export type DecisionSnapshot = ReturnType<typeof createDecisionSnapshot>;
 

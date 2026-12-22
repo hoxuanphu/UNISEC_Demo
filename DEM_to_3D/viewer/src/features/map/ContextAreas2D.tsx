@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import * as L from 'leaflet';
 import type { MapContextGeometry } from './contextGeometry';
-import { landslideAreaStyle } from '../landslides/landslideAreas';
+import { landslideAreaStyle } from '../landslides/landslideAppearance';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
 import { mapPane } from './mapLayerOrder';
 import './context-areas.css';

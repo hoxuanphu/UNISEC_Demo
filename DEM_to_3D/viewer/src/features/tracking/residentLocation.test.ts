@@ -1,9 +1,9 @@
 import {createDeviceFeed} from './deviceFeed';
 import {describe,it,expect} from 'vitest';
 import data from '../../../public/scenarios/che-tao/local-network.json';
-import {validateLocalNetwork} from '../route-film/localNetwork';
-import {withLocalRoadConditions} from '../route-film/localRoadConditions';
-import {nearestRoadAnchor} from '../routes/selectedRoadJourney';
+import {validateLocalNetwork} from '../../data/localNetwork';
+import {withLocalRoadConditions} from '../../domain/roads/localRoadConditions';
+import {nearestRoadAnchor} from '../../domain/roads/selectedRoadJourney';
 import {createResidentLocation,mergeLocationFeeds,residentDeviceId,rescueOnly} from './residentLocation';
 const network=withLocalRoadConditions(validateLocalNetwork(data));
 describe('shared resident location',()=>{

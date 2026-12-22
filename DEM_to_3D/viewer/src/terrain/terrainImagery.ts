@@ -1,4 +1,5 @@
 import { setBasemapTone } from './basemapTone';
+import { crsDefinition } from '../geo/projection';
 import {basemapTones} from '../features/imagery/basemapTone';
 import type { BasemapTone } from '../features/imagery/basemapTone';
 import type { ImageryDetailAtlas } from './imageryAtlas';
@@ -56,7 +57,7 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
   });
   const material = new THREE.MeshLambertMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
   const group = new THREE.Group(); group.name = 'terrain-online-imagery';
-  const toWgs84 = proj4(metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`, 'EPSG:4326');
+  const toWgs84 = proj4(crsDefinition(metadata.crs), 'EPSG:4326');
   terrain.updateWorldMatrix(true, true);
   const inverse = terrain.matrixWorld.clone().invert();
   const point = new THREE.Vector3();

@@ -2,10 +2,10 @@ import { setDrawingLayer } from '../features/map/mapLayerOrder';
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { roadProjected } from '../features/routes/selectedRoadJourney';
+import { roadProjected } from '../geo/projection';
 import type { MapContextGeometry } from '../features/map/contextGeometry';
 import { defaultLandslideFillOpacity } from '../features/landslides/landslideAppearance';
-import { landslideBoundaryColor } from '../features/landslides/landslideAreas';
+import { landslideBoundaryColor } from '../features/landslides/landslideAppearance';
 import { surfaceLineGeometry, stabiliseSurfaceLine } from './surfaceLine';
 import { breathe, setBreathBase } from './breath';
 

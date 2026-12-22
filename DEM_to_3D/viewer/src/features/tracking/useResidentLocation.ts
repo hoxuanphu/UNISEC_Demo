@@ -1,6 +1,6 @@
 import type { RescueBase } from './rescueBase';
 import {useEffect,useMemo,useState} from 'react';
-import type {LocalNetwork} from '../route-film/localNetwork';
+import type {LocalNetwork} from '../../data/localNetwork';
 import {createResidentLocation,type GuidedLocation} from './residentLocation';
 import {sharedScenarioEpoch} from './scenarioClock';
 const noBases:readonly RescueBase[]=[];

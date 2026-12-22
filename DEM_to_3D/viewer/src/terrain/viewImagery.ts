@@ -1,4 +1,5 @@
 import {detailTileTemplate, parentImageryTiles, reconnectInternetDetail} from '../features/map/imageryDetail';
+import { crsDefinition } from '../geo/projection';
 import {localMapSource} from '../features/map/localMapSource';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
@@ -63,7 +64,7 @@ export function visibleImageryPoints(metadata: TerrainMetadata, reference: THREE
 export function viewImageryTiles(metadata: TerrainMetadata, points: Array<{x:number;y:number}>, maxZoom: number, budget=256, maxAxis=32): MapTile[] {
   const valid=points.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
   if (!valid.length) return [];
-  const convert=proj4(metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`,'EPSG:4326');
+  const convert=proj4(crsDefinition(metadata.crs),'EPSG:4326');
   const corners=[Math.min(...valid.map(p=>p.x)),Math.max(...valid.map(p=>p.x))].flatMap(x=>[Math.min(...valid.map(p=>p.y)),Math.max(...valid.map(p=>p.y))].map(y=>convert.forward([x,y])));
   for (let z=Math.min(19,maxZoom);z>=0;z--) {
     const n=2**z;
@@ -175,7 +176,7 @@ export function createViewImagery(plan: () => MapTile[], anisotropy: number, pub
     },
     filmAt(point:{x:number;y:number}, metadata:TerrainMetadata) {
       if(!held||!pages.length)return;
-      const [lon,lat]=proj4(metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`,'EPSG:4326',[point.x,point.y]);
+      const [lon,lat]=proj4(crsDefinition(metadata.crs),'EPSG:4326',[point.x,point.y]);
       const selected=pages.find(page=>{
         const a=page.atlas,n=2**a.zoom,x=(lon+180)/360*n,y=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n;
         return x>a.minX+.8&&x<a.maxX-.8&&y>a.minY+.8&&y<a.maxY-.8;

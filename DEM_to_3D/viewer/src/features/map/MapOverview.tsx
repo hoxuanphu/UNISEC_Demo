@@ -14,7 +14,7 @@ import type { TerrainData } from '../../types/terrain';
 import type { ViewControls, RescueCoverage } from './mapContracts';
 import { addCoverageFog } from './coverageFog';
 import { defaultCoverageLayers, unreachedNeeds, type CoverageLayers } from '../presence/rescueCoverage';
-import { roadProjected, roadGeographic } from '../routes/selectedRoadJourney';
+import { roadProjected, roadGeographic } from '../../geo/projection';
 import './map-overview.css';
 
 type Props = {

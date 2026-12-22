@@ -5,7 +5,7 @@ import { validateScenarioManifest } from '../../data/scenarioManifest';
 import { validateIncidentPacket } from '../../data/incidentPacket';
 import { loadWorkspaceDataset, validateWorkspaceManifest } from './loadWorkspaceDataset';
 import { loadTerrainData } from '../../terrain/loadTerrain';
-import { deriveIncidentWorkspace } from './deriveIncidentWorkspace';
+import { deriveIncidentWorkspace } from '../../domain/response/deriveIncidentWorkspace';
 import type { TerrainMetadata } from '../../types/terrain';
 
 vi.mock('../../terrain/loadTerrain', () => ({ loadTerrainData: vi.fn() }));

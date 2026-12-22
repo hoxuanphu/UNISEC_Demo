@@ -1,7 +1,7 @@
 import type { RoadSegment } from '../../types/dear';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
-import { projectedPathLength } from '../../terrain/pathGeometry';
-import { roadCondition } from '../routes/roadConditions';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
+import { projectedPathLength } from '../../geo/pathGeometry';
+import { roadCondition } from '../../domain/roads/roadConditions';
 
 type Point = { x: number; y: number };
 export type RoadConditionSign = { road: RoadSegment; point: Point; condition: 'blocked' | 'risk' };

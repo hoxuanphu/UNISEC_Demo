@@ -10,7 +10,7 @@ import type {
 import { UiIcon } from './UiIcon';
 import { StatusText } from '../../shared/ui/StatusText';
 import { AccessPanel } from '../../features/routes/AccessPanel';
-import type { CommunitySignal, ResponseAssessment } from '../../features/incident/responseAssessment';
+import type { CommunitySignal, ResponseAssessment } from '../../domain/response/responseAssessment';
 import { CommunityEvidence } from '../../features/incident/CommunityEvidence';
 
 type Props = {

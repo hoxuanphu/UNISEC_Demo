@@ -1,4 +1,5 @@
 import { setBasemapTone } from './basemapTone';
+import { crsDefinition } from '../geo/projection';
 import type { BasemapTone } from '../features/imagery/basemapTone';
 import { closeTerrainSeams, terrainBoundaryEdges, type TerrainEdge } from './terrainSeams';
 import { createTerrainCoverageClip } from './terrainCoverage';
@@ -15,7 +16,7 @@ import { pixelToProjected, projectedToScene } from './coordinate';
 import type { BasemapStyle, BasemapState } from '../features/map/mapContracts';
 export type { BasemapStyle, BasemapState } from '../features/map/mapContracts';
 export type MapTile = { x: number; y: number; z: number };
-const sourceCrs = (metadata: TerrainMetadata): string => metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`;
+const sourceCrs = (metadata: TerrainMetadata): string => crsDefinition(metadata.crs);
 
 export function tileLonLat(x: number, y: number, z: number): [number, number] {
   const n = 2 ** z;

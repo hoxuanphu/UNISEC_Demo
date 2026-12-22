@@ -1,5 +1,5 @@
 import type { Locale } from '../../types/dear';
-import type { AreaSource, LandslideArea } from './landslideAreas';
+import type { AreaSource, LandslideArea } from '../../domain/landslides/landslideAreas';
 const names = {
   potential: ['Vùng nguy cơ', 'Potential landslide area'], occurred: ['Vết sạt lở', 'Mapped landslide occurrence'],
   source: ['Vùng phát sinh trên sườn dốc', 'Source area on slope'], runout: ['Vùng lan truyền xuống dốc', 'Runout area'], deposit: ['Vùng vật liệu bồi tích', 'Deposit area'], undifferentiated: ['Chưa tách các phần', 'Undifferentiated extent'],

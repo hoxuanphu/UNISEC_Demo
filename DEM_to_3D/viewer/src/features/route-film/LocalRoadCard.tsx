@@ -3,8 +3,8 @@ import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import type { Locale, RoadSegment } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { roadConditionLabel, roadConditionMessage } from '../routes/localRoadLabels';
-import { roadCondition } from '../routes/roadConditions';
-import { projectedPathLength } from '../../terrain/pathGeometry';
+import { roadCondition } from '../../domain/roads/roadConditions';
+import { projectedPathLength } from '../../geo/pathGeometry';
 import './local-road-card.css';
 
 export function LocalRoadCard({road,locale,onClose,onDirections}: {

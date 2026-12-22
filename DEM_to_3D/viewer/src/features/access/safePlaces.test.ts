@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import data from '../../../public/scenarios/che-tao/local-network.json';
 import incident from '../../../public/scenarios/che-tao/v0.3/incident.json';
-import { validateLocalNetwork } from '../route-film/localNetwork';
-import { withLocalRoadConditions } from '../route-film/localRoadConditions';
+import { validateLocalNetwork } from '../../data/localNetwork';
+import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
 import { validateIncidentPacket } from '../../data/incidentPacket';
 import { rescueBases } from '../tracking/rescueBase';
 import { safePlaces } from './safePlaces';

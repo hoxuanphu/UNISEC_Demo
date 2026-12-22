@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
-import { roadGeographic, roadProjected } from '../routes/selectedRoadJourney';
+import { roadGeographic, roadProjected } from '../../geo/projection';
 import { validateGeometry } from '../../geo/vector/validateGeometry';
 import { GeometryInputDialog } from './GeometryInputDialog';
 import { CoordinateFields } from './CoordinateFields';

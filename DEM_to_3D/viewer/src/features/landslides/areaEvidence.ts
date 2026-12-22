@@ -1,9 +1,9 @@
-import proj4 from 'proj4';
+import { roadProjected } from '../../geo/projection';
 import type { GeometryRecord } from '../../geo/vector/types';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import type { Locale } from '../../types/dear';
-import { landslideAreaOf } from './landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 
 /** Display names do not rename the supplied feature or discard its source identifier. */
 export function areaDisplayName(record: GeometryRecord, locale: Locale): string {
@@ -25,10 +25,11 @@ export function areaPhotoEvidence(record: GeometryRecord, records: GeometryRecor
   const group=/^(?:scar|talus)\s*(\d+)(?:[_\s]|$)/i.exec(source)?.[1];
   const geometry=record.feature.geometry;
   if(geometry.type!=='Polygon' && geometry.type!=='MultiPolygon') return;
-  const rings=(geometry.type==='Polygon'?geometry.coordinates:geometry.coordinates.flat()).map(ring=>ring.map(p=>proj4('EPSG:4326','EPSG:32648',p.slice(0,2))));
+  const projected=([longitude,latitude]:number[])=>{const {x,y}=roadProjected(latitude,longitude);return [x,y];};
+  const rings=(geometry.type==='Polygon'?geometry.coordinates:geometry.coordinates.flat()).map(ring=>ring.map(p=>projected(p)));
   const distance=(coordinates:number[])=>{
     if(booleanPointInPolygon(coordinates,geometry))return 0;
-    const point=proj4('EPSG:4326','EPSG:32648',coordinates.slice(0,2));
+    const point=projected(coordinates);
     let nearest=Infinity;
     for(const ring of rings)for(let i=1;i<ring.length;i++){
       const a=ring[i-1],b=ring[i],dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy;

@@ -1,7 +1,7 @@
 import { roadConditionSigns, roadConditionSignLabel } from '../features/map/roadConditionSigns';
 import { roadConditionSvg } from '../features/map/roadConditionSvg';
 import type { RoadSegment, Locale } from '../types/dear';
-import type { LocalRoadAreaLink } from '../features/route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../data/localNetwork';
 import '../features/map/resident-route-extras.css';
 
 /** Screen-sized signs, projected by the same camera as the road below them. */
@@ -14,7 +14,7 @@ export function createRoadConditionMarkers(host: HTMLElement, roads: RoadSegment
   const pins = roadConditionSigns(roads, areaLinks, hazards).map(sign => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `road-condition-sign ${sign.condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${sign.road.hz === 'landslide' ? ' is-landslide' : ''}`;
+    button.className = `road-condition-sign ${sign.condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${sign.road.landslide === 'closure' ? ' is-landslide' : ''}`;
     button.innerHTML = roadConditionSvg(sign.condition);
     button.setAttribute('aria-label', roadConditionSignLabel(sign.condition, locale));
     button.title = roadConditionSignLabel(sign.condition, locale);

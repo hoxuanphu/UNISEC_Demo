@@ -1,77 +1,45 @@
-import type { ScenarioTargetType } from './scenarioEdits';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 import type { IncidentPacket } from '../../data/incidentPacket';
+import { useRecord } from '../../shared/hooks/useRecord';
+import { browserRecordStore } from '../../shared/storage/recordStore';
+
 export type ScenarioLabels = {
   communities: Record<string, string>;
   roads: Record<string, [string, string]>;
 };
-export function useScenarioLabels(packet: IncidentPacket | null) {
-  const key = `dear.scenario-labels.v1:${packet?.datasetVersion ?? ''}`;
-  const [labels, setLabels] = useState<ScenarioLabels>({
-    communities: {},
-    roads: {}
-  });
-  useEffect(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(key) ?? 'null');
-      if (raw?.communities && raw?.roads) {
-        setLabels(raw);
-        return;
-      }
-    } catch {
-      /* Use original names. */
-    }
-    setLabels({ communities: {}, roads: {} });
-  }, [key]);
-  const edited = useMemo(
-    () =>
-      packet
-        ? {
-            ...packet,
-            communities: packet.communities.map((c) => ({
-              ...c,
-              name:
-                typeof labels.communities[c.id] === 'string'
-                  ? labels.communities[c.id].slice(0, 160)
-                  : c.name
-            })),
-            roads: packet.roads.map((r) => ({
-              ...r,
-              name:
-                Array.isArray(labels.roads[r.id]) &&
-                labels.roads[r.id].length === 2 &&
-                labels.roads[r.id].every((s) => typeof s === 'string')
-                  ? labels.roads[r.id]
-                  : r.name
-            }))
-          }
-        : null,
-    [packet, labels]
-  );
-  const rename = (
-    type: 'community' | 'road',
-    id: string,
-    names: [string, string]
-  ) => {
-    if (!packet || !names.every((n) => n.trim() && n.length <= 160))
-      return false;
-    const exists = (
-      type === 'community' ? packet.communities : packet.roads
-    ).some((x) => x.id === id);
-    if (!exists) return false;
-    const next =
-      type === 'community'
-        ? { ...labels, communities: { ...labels.communities, [id]: names[0] } }
-        : { ...labels, roads: { ...labels.roads, [id]: names } };
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setLabels(next);
-      return true;
-    } catch {
-      return false;
-    }
+const none: ScenarioLabels = { communities: {}, roads: {} };
+/** Names saved before renaming joined the scenario edit log. Read only; new names are edits. */
+const labelStore = (datasetVersion: string) => browserRecordStore<ScenarioLabels>({
+  key: `dear.scenario-labels.v1:${datasetVersion}`,
+  empty: none,
+  decode: text => {
+    const raw = JSON.parse(text) as ScenarioLabels | null;
+    return raw?.communities && raw.roads ? raw : none;
+  },
+});
+
+export function withScenarioLabels(packet: IncidentPacket, labels: ScenarioLabels): IncidentPacket {
+  const roadName = (names: unknown): names is [string, string] =>
+    Array.isArray(names) && names.length === 2 && names.every(name => typeof name === 'string');
+  return {
+    ...packet,
+    communities: packet.communities.map(community => {
+      const name: unknown = labels.communities[community.id];
+      return { ...community, name: typeof name === 'string' ? name.slice(0, 160) : community.name };
+    }),
+    roads: packet.roads.map(road => {
+      const name: unknown = labels.roads[road.id];
+      return { ...road, name: roadName(name) ? name : road.name };
+    }),
   };
-  return { packet: edited, rename };
+}
+
+export function useScenarioLabels(packet: IncidentPacket | null) {
+  const store = useMemo(() => labelStore(packet?.datasetVersion ?? ''), [packet?.datasetVersion]);
+  const { value: labels } = useRecord(store);
+  const edited = useMemo(() => packet && withScenarioLabels(packet, labels), [packet, labels]);
+  return { packet: edited };
 }
 
 export type RenameScenario = (

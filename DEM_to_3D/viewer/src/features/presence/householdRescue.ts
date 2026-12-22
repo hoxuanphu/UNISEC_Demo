@@ -1,8 +1,10 @@
 import type { RoadSegment } from '../../types/dear';
-import type { LocalNetwork } from '../route-film/localNetwork';
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
-import { projectedPathLength } from '../../terrain/pathGeometry';
+import type { LocalNetwork } from '../../data/localNetwork';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
+import { isRoadCutOff } from '../../domain/roads/roadConditions';
+import { uncutRoadId } from '../../domain/roads/roadSections';
+import { projectedPathLength } from '../../geo/pathGeometry';
 import { measure, routeSegments, scheduleSorties, type DevicePlan } from '../tracking/deviceFeed';
 import { simulationPoint } from '../routes/routeSimulation';
 import type { HouseholdAccess } from './householdIsolation';
@@ -13,9 +15,8 @@ type Point = { x: number; y: number };
 const TEAMS = 2;
 /** Field seconds awaiting an access plan at the cut. */
 const ACCESS_WAIT = 240;
-const cut = (road: RoadSegment) => road.status === 'blocked' || Boolean(road.landslideAreaId);
 /** The network section a journey part was cut from, so the card names and inspects a real road. */
-const sourceId = (road: RoadSegment) => road.id.split(':part:')[0];
+const sourceId = (road: RoadSegment) => uncutRoadId(road.id);
 
 export type HouseholdRescue = { plan: DevicePlan; householdId: string; rideM: number };
 
@@ -38,7 +39,7 @@ export function householdRescues(network: LocalNetwork, households: HouseholdAcc
     let station = 0, firstCut = Infinity;
     for (const seg of route.segs) {
       const length = projectedPathLength(seg.points);
-      if (cut(seg) && station < firstCut) { firstCut = station; }
+      if (isRoadCutOff(seg) && station < firstCut) { firstCut = station; }
       station += length;
     }
     for (const report of item.cutBy) {
@@ -52,7 +53,7 @@ export function householdRescues(network: LocalNetwork, households: HouseholdAcc
     const path = measure({ points });
     if (!path) continue;
     const road = network.roads.find(candidate => candidate.id === sourceId(route.segs[0])) ?? route.segs[0];
-    if (cut(road)) continue;
+    if (isRoadCutOff(road)) continue;
     const number = rescues.length + 3, id = `CH-${String(number).padStart(2, '0')}`;
     rescues.push({ householdId: item.cluster.id, rideM: path.total, plan: {
       id, role: 'rescue', name: [`Đội cứu hộ ${String(number).padStart(2, '0')}`, `Rescue team ${String(number).padStart(2, '0')}`],

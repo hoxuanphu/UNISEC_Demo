@@ -1,12 +1,12 @@
 import type { Dispatch } from 'react';
-import type { ScenarioEdit } from '../features/access/scenarioEdits';
+import type { ScenarioEdit } from '../domain/response/scenarioEdits';
 import type { IncidentPacket } from '../data/incidentPacket';
-import type { IncidentWorkspaceSnapshot } from '../features/incident/deriveIncidentWorkspace';
+import type { IncidentWorkspaceSnapshot } from '../domain/response/deriveIncidentWorkspace';
 import type { Community, Locale, ScenarioRoutePair } from '../types/dear';
 import type {
   ResponseWork,
   WorkEntry
-} from '../features/incident/responseWork';
+} from '../domain/response/responseWork';
 import type {
   NavigationAction,
   WorkspaceNavigation

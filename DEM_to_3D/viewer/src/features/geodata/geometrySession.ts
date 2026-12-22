@@ -5,7 +5,7 @@ import {
   type GeometryRole
 } from '../../geo/vector/types';
 import { remapFieldAreas } from '../observations/fieldAreas';
-import { landslideAreaKey, remapLandslideEvidence } from '../landslides/landslideAreas';
+import { landslideAreaKey, remapLandslideEvidence } from '../../domain/landslides/landslideAreas';
 import { GEOMETRY_LIMITS, textBytes } from '../../geo/vector/limits';
 import { validateGeometryBudget } from '../../geo/vector/geometryBudget';
 import { validateGeometry } from '../../geo/vector/validateGeometry';

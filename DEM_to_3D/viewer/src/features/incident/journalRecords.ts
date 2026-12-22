@@ -1,8 +1,8 @@
-import {roadsForHazard} from './roadHazards';
+import {roadsForHazard} from '../../domain/roads/roadHazards';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import { localClock } from './sourceTime';
-import { workStatusText, type WorkEntry } from './responseWork';
-import type { ScenarioEdit } from '../access/scenarioEdits';
+import { workStatusText, type WorkEntry } from '../../domain/response/responseWork';
+import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import { roadStatusShortLabels } from '../routes/roadStatus';
 type Record = {
   id: string;

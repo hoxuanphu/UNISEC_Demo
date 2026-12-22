@@ -1,4 +1,5 @@
 import { setDrawingLayer } from '../features/map/mapLayerOrder';
+import { crsDefinition } from '../geo/projection';
 import * as THREE from 'three';
 import proj4 from 'proj4';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -19,7 +20,7 @@ export function terrainReferenceRoads(records:GeometryRecord[], surfaces:Surface
   const group = new THREE.Group(); group.name = 'reference-roads';
   const first = surfaces.find(surface => surface.model.metadata)?.model.metadata;
   if (!first) return group;
-  const crs = first.crs.proj4 || `${first.crs.authority}:${first.crs.code}`;
+  const crs = crsDefinition(first.crs);
   const surfacePoint = (x:number,y:number) => {
     for (const surface of surfaces) {
       const {metadata,grid} = surface.model; if (!metadata || !grid) continue;

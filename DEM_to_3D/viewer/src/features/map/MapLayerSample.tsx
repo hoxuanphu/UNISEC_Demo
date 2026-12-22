@@ -1,6 +1,6 @@
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { DeviceLegendSymbol } from '../tracking/deviceSymbols';
-import { landslideAreaStyle } from '../landslides/landslideAreas';
+import { landslideAreaStyle } from '../landslides/landslideAppearance';
 import { MapSymbol } from '../../shared/ui/MapSymbol';
 import { POI_FRAME_PATH } from '../../terrain/poiFrame';
 import { roadColors } from '../../terrain/roadStyle';

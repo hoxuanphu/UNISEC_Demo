@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import type { RoadSegment } from "../../types/dear";
-import { roadGeographic, roadProjected, type JourneyPreference } from "./selectedRoadJourney";
-import { analyseRoadJourney, type JourneySelection } from "./journeyAnalysis";
+import { roadGeographic, roadProjected } from "../../geo/projection";
+import { type JourneyPreference } from "../../domain/roads/selectedRoadJourney";
+import { analyseRoadJourney, type JourneySelection } from "../../domain/roads/journeyAnalysis";
 export {
   JOURNEY_ACCESS_LIMIT_M,
   type JourneyEndpoint,
-} from "./journeyAnalysis";
+} from "../../domain/roads/journeyAnalysis";
 
 /** Keep chosen locations; derive their road connections from current geometry/status. */
 export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, initialPreference: JourneyPreference = 'distance') {

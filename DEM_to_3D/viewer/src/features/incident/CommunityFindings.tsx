@@ -1,7 +1,7 @@
 import type { CommunityFact, CommunityFinding, IncidentEvidence, Locale } from '../../types/dear';
 import { contactAlreadySummarized } from './findingPresentation';
 import { communityNeedTopic, isCommunityNeed } from './communityNeeds';
-import { resolveCommunityFindings } from './resolveCommunityFindings';
+import { resolveCommunityFindings } from '../../domain/response/resolveCommunityFindings';
 import { SourceTimes } from './EvidenceMetadata';
 import { evidencePresentation } from './evidencePresentation';
 

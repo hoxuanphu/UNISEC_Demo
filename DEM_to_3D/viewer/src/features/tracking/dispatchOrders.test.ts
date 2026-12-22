@@ -4,7 +4,7 @@ import { planDispatch, restoreDispatch, dispatchPosition } from './dispatchOrder
 import { createDeviceFeed, buildDevicePlans, deviceTimeLapse } from './deviceFeed';
 import localData from '../../../public/scenarios/che-tao/local-network.json';
 import incidentData from '../../../public/scenarios/che-tao/v0.3/incident.json';
-import { validateLocalNetwork } from '../route-film/localNetwork';
+import { validateLocalNetwork } from '../../data/localNetwork';
 import { validateIncidentPacket } from '../../data/incidentPacket';
 import { rescueBases } from './rescueBase';
 import { createResidentLocation } from './residentLocation';

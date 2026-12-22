@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLandslideArea } from '../landslides/landslideAreas';
+import { createLandslideArea } from '../../domain/landslides/landslideAreas';
 import { createFieldArea } from '../observations/fieldAreas';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { hazardLayerVisible, visibleMapRecords } from './visibleMapRecords';

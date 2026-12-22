@@ -1,8 +1,8 @@
-import type { ProjectedPoint } from './coordinate';
-import { projectedToPixel } from './coordinate';
+import type { ProjectedPoint } from '../geo/projection';
 import type { TerrainMetadata } from '../types/terrain';
 import type { TerrainTile } from './analysisTerrain';
 import { sampleTiles } from './analysisTerrain';
+import { strictBilinearSample } from './elevationGrid';
 
 export type ElevationSampler = (x: number, y: number) => { elevation?: number; pixel?: { row: number; column: number } };
 
@@ -26,49 +26,6 @@ export type SurfaceProfile = {
   samples: ProfileSample[];
   segments: number[][];
 };
-
-function finiteGridValue(grid: Float32Array, metadata: TerrainMetadata, row: number, column: number): number | undefined {
-  const [rows, columns] = metadata.grid.shape;
-  if (row < 0 || column < 0 || row >= rows || column >= columns) return undefined;
-  const value = grid[row * columns + column];
-  return Number.isFinite(value) ? value : undefined;
-}
-
-/**
- * Bilinear interpolation that preserves nodata holes. At the outermost pixel
- * row/column there is no four-cell neighborhood, so a finite pixel-center
- * lookup is used instead of inventing a value outside the grid.
- */
-export function strictBilinearSample(grid: Float32Array, metadata: TerrainMetadata, point: ProjectedPoint): { elevation?: number; pixel: { row: number; column: number } } {
-  const pixel = projectedToPixel(metadata, point.x, point.y);
-  const baseColumn = Math.floor(pixel.column);
-  const baseRow = Math.floor(pixel.row);
-  const [rows, columns] = metadata.grid.shape;
-  if (pixel.column < -1e-9 || pixel.row < -1e-9 || pixel.column > columns - 1 + 1e-9 || pixel.row > rows - 1 + 1e-9) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  if (baseColumn < 0 || baseRow < 0 || baseColumn >= columns || baseRow >= rows) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  if (baseColumn === columns - 1 || baseRow === rows - 1) {
-    return { elevation: finiteGridValue(grid, metadata, baseRow, baseColumn), pixel: { row: baseRow, column: baseColumn } };
-  }
-  const fx = pixel.column - baseColumn;
-  const fy = pixel.row - baseRow;
-  const v00 = finiteGridValue(grid, metadata, baseRow, baseColumn);
-  const v10 = finiteGridValue(grid, metadata, baseRow, baseColumn + 1);
-  const v01 = finiteGridValue(grid, metadata, baseRow + 1, baseColumn);
-  const v11 = finiteGridValue(grid, metadata, baseRow + 1, baseColumn + 1);
-  const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
-  const values = [v00, v10, v01, v11];
-  if (values.some((value, index) => value === undefined && weights[index] > 1e-12)) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  return {
-    elevation: values.reduce<number>((sum, value, index) => sum + (value ?? 0) * weights[index], 0),
-    pixel: { row: baseRow, column: baseColumn },
-  };
-}
 
 function buildDistances(length: number, interval: number): number[] {
   const distances: number[] = [0];

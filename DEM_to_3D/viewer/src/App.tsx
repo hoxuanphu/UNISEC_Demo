@@ -1,8 +1,8 @@
 import { useScenarioRevision } from './features/access/useScenarioRevision';
 import { useScenarioLabels } from './features/access/ScenarioLabels';
-import { scenarioProperties } from './features/access/scenarioProperties';
-import type { ScenarioTargetType } from './features/access/scenarioEdits';
-import { useScenarioEdits } from './features/access/scenarioEdits';
+import { scenarioProperties } from './domain/response/scenarioProperties';
+import type { ScenarioTargetType } from './domain/response/scenarioEdits';
+import { useScenarioEdits } from './features/access/useScenarioEdits';
 import { useDemoSession } from './features/access/demoSession';
 import { DemoSignIn } from './features/access/DemoSignIn';
 import { CitizenWorkspace } from './features/access/CitizenWorkspace';

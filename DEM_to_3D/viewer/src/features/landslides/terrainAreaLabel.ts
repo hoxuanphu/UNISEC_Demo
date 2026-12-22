@@ -1,4 +1,5 @@
 import { placeMapLabel } from '../../terrain/markerLayout';
+import { crsDefinition } from '../../geo/projection';
 import { areaLabelObstacles } from './areaLabelLayout';
 import * as THREE from 'three';
 import pointOnFeature from '@turf/point-on-feature';
@@ -7,13 +8,13 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { areaMapLabel } from './areaMapLabel';
-import { landslideAreaOf } from './landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { terrainSurfaceElevation } from '../../terrain/terrainSurface';
 import { projectedToScene } from '../../terrain/coordinate';
 
 export function terrainAreaLabel(host: HTMLElement, record: GeometryRecord, metadata: TerrainMetadata, grid: Float32Array, transform: THREE.Matrix4, locale: Locale) {
   if (!landslideAreaOf(record)) return null;
-  const [x,y] = proj4('EPSG:4326',metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`,pointOnFeature(record.feature).geometry.coordinates);
+  const [x,y] = proj4('EPSG:4326',crsDefinition(metadata.crs),pointOnFeature(record.feature).geometry.coordinates);
   const elevation = terrainSurfaceElevation(grid,metadata,x,y);
   if (elevation === undefined) return null;
   const p = projectedToScene(metadata,{x,y},elevation + 5);

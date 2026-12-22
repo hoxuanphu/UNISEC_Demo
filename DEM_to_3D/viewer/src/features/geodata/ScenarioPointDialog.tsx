@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { Hazard, HazardKind, Locale, ResponseSite } from '../../types/dear';
-import type { NewScenarioPoint } from '../access/scenarioPoint';
+import type { NewScenarioPoint } from '../../domain/response/scenarioPoint';
 import { GeometryInputDialog } from './GeometryInputDialog';
 import { CoordinateFields } from './CoordinateFields';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
-import { roadProjected } from '../routes/selectedRoadJourney';
+import { roadProjected } from '../../geo/projection';
 import { GeometryError } from '../../geo/vector/types';
 import { validateGeometry } from '../../geo/vector/validateGeometry';
 export type ScenarioPointDraft={type:'hazard'|'site'; name:string; kind:HazardKind; observation:Hazard['observation']; latitude:string; longitude:string; observed:string; source:string; finding:string};

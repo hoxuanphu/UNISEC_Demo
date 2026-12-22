@@ -3,7 +3,7 @@ import type { ScenarioAsset } from '../../data/scenarioManifest';
 import { verifiedAssetBytes } from '../../data/ScenarioRepository';
 import { parseKml } from '../geodata/parseKml';
 import { restoreGeometryRecords } from '../geodata/geometrySession';
-import { landslideAreaKey, newLandslideArea } from './landslideAreas';
+import { landslideAreaKey, newLandslideArea } from '../../domain/landslides/landslideAreas';
 
 export type FieldDataset = import('../geodata/publishedGis').PreparedGeometrySource;
 

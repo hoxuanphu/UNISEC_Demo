@@ -1,4 +1,4 @@
-import {roadHazardIds} from '../incident/roadHazards';
+import {roadHazardIds} from '../../domain/roads/roadHazards';
 import { roadEvidence } from '../incident/findingPresentation';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { IncidentEvidence, Hazard, Locale, ScenarioRoute } from '../../types/dear';

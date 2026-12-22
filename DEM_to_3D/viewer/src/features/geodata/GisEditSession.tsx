@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { areaPublicationIssue, landslideAreaKey, landslideAreaOf } from '../landslides/landslideAreas';
+import { areaPublicationIssue, landslideAreaKey, landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { areaLabel } from '../landslides/areaLabels';
 import type { Locale } from "../../types/dear";
 import type { GeometryRecord } from "../../geo/vector/types";
-import {
-  useScenarioEdits,
-  type ScenarioEdits,
-  validEdit,
-} from "../access/scenarioEdits";
+import { useScenarioEdits, type ScenarioEdits } from "../access/useScenarioEdits";
+import { validEdit } from "../../domain/response/scenarioEdits";
 import { useGeometrySession } from "./useGeometrySession";
 import { gisValueKey, publishGisDraft } from "./publishedGis";
 import type { ScenarioOverlay, ScenarioTarget } from "./scenarioOverlay";

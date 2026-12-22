@@ -42,8 +42,9 @@ Gói tĩnh và API dùng cùng hợp đồng. API lỗi không được thay b�
 |---|---|
 | `App.tsx`, `app/` | Khởi động, composition, reducer điều hướng/công cụ và preferences. Packet chưa hợp lệ chỉ hiện tải/lỗi |
 | `data/` | Kiểm tra gói, repository prepared/API, adapter cho công cụ địa hình |
-| `features/incident/` | Nạp bộ dữ liệu, kiểm tra manifest/packet/CRS, tính snapshot độc lập React, ưu tiên, thông báo và bản dữ liệu đang xem |
-| `features/routes/` | Tính tuyến, ước tính di chuyển, mặt cắt |
+| `domain/` | Tình trạng đường, tìm tuyến, thời gian đi, snapshot, ưu tiên, công việc và vùng sạt lở; độc lập React và storage |
+| `features/incident/` | Nạp bộ dữ liệu, kiểm tra manifest/packet/CRS, thông báo và bản dữ liệu đang xem |
+| `features/routes/` | Chọn hai điểm, trình bày tuyến, mặt cắt |
 | `features/map/` | Contract hiển thị/chọn/điều khiển chung, bản đồ Leaflet, ảnh 2D, fallback 3D, nguồn và giới hạn từng lớp |
 | `features/search/` | Chỉ mục tên/mã, chuẩn hóa tiếng Việt và hộp tìm trên bản đồ |
 | `features/measurement/` | Đo khoảng cách/diện tích UTM, hình đo tạm và thao tác operator trên Leaflet |

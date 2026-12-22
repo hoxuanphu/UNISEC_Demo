@@ -1,4 +1,4 @@
-import {roadsForHazard} from '../../features/incident/roadHazards';
+import {roadsForHazard} from '../../domain/roads/roadHazards';
 import type { Hazard, IncidentEvidence, Locale, RoadSegment } from '../../types/dear';
 import { UiIcon } from './UiIcon';
 import { EvidenceMetadata } from '../../features/incident/EvidenceMetadata';

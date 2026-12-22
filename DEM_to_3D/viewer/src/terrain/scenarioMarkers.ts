@@ -6,7 +6,7 @@ import { createScreenMarkers, type ScreenMarkerOptions } from './screenMarkers';
 import { createRoadConditionMarkers } from './roadConditionMarkers';
 import { hazardLayerVisible } from '../features/map/visibleMapRecords';
 import type { RoadSegment } from '../types/dear';
-import type { LocalRoadAreaLink } from '../features/route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../data/localNetwork';
 
 export function createScenarioMarkers(host: HTMLElement, options: ScreenMarkerOptions & {
   metadata: TerrainMetadata; grid: Float32Array; transform: THREE.Matrix4;

@@ -8,11 +8,12 @@ import type {
   RoadSegment,
 } from "../../types/dear";
 import type { useRoadJourney } from "./useRoadJourney";
-import { roadGeographic, roadProjected, type JourneyPreference } from "./selectedRoadJourney";
+import { roadGeographic, roadProjected } from "../../geo/projection";
+import { type JourneyPreference } from "../../domain/roads/selectedRoadJourney";
 import type { JourneyPlace } from "./journeyPlaces";
 import { UiIcon } from "../../shared/ui/UiIcon";
 import { roadConditionLabel, roadConditionMessage } from './localRoadLabels';
-import { routeCondition } from './roadConditions';
+import { routeCondition } from '../../domain/roads/roadConditions';
 import "./road-journey.css";
 
 const sides = ["start", "end"] as const;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialRoadSegments } from "../data/fixtures/networkScenario";
-import { analyseRoadJourney } from "../features/routes/journeyAnalysis";
-import { roadProjected } from "../features/routes/selectedRoadJourney";
+import { analyseRoadJourney } from "../domain/roads/journeyAnalysis";
+import { roadProjected } from "../geo/projection";
 import { routeRoadDisplay } from "./routeRoadDisplay";
 describe("partial journey map geometry", () => {
   const a = { origin: roadProjected(21.77797, 104.03868), source: "map" },

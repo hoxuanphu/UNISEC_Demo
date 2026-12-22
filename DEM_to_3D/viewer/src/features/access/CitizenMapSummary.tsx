@@ -1,7 +1,7 @@
 import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { roadConditionMessage } from '../routes/localRoadLabels';
-import { roadCondition, routeCondition, routeStatus } from '../routes/roadConditions';
+import { roadCondition, routeCondition, routeStatus } from '../../domain/roads/roadConditions';
 import { roadColors } from '../../terrain/roadStyle';
 import { RoadConditionSymbol } from '../map/RoadConditionSymbol';
 import { RescueCross } from '../tracking/deviceSymbols';

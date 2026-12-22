@@ -1,7 +1,8 @@
 import proj4 from 'proj4';
+import { crsDefinition } from '../geo/projection';
+import type { ProjectedPoint } from '../geo/projection';
 import type { HoverInfo, TerrainMetadata } from '../types/terrain';
 
-export type ProjectedPoint = { x: number; y: number };
 export type ScenePoint = { x: number; y: number; z: number };
 
 const geographicProjections = new WeakMap<TerrainMetadata, {source: string; projection: proj4.Converter}>();
@@ -37,7 +38,7 @@ export function sceneToProjected(metadata: TerrainMetadata, point: ScenePoint): 
 
 export function projectedToWgs84(metadata: TerrainMetadata, point: ProjectedPoint): { longitude?: number; latitude?: number } {
   if (metadata.crs.code === 4326) return { longitude: point.x, latitude: point.y };
-  const source = metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`;
+  const source = crsDefinition(metadata.crs);
   try {
     let saved = geographicProjections.get(metadata);
     if (saved?.source !== source) {

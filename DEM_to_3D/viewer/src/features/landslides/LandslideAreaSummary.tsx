@@ -5,7 +5,7 @@ import type { KeyFact } from '../../components/dear/DetailFacts';
 import { roadStatusLabels } from '../routes/roadStatus';
 import { formatArea } from '../geodata/geometryPresentation';
 import { areaLabel } from './areaLabels';
-import { landslideAreaOf } from './landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 
 /** Title-block content for a mapped landslide area: its kind, review state and measured figures. */
 export function landslideAreaHead(record: GeometryRecord, locale: Locale) {

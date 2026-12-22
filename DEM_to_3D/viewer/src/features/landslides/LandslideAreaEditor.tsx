@@ -4,7 +4,7 @@ import type { Locale, RoadSegment } from '../../types/dear';
 import { deviceLocal } from '../observations/captureMetadata';
 import { observationOf } from '../observations/model';
 import { areaLabel } from './areaLabels';
-import { areaPublicationIssue, areaSources, landslideAreaOf, newLandslideArea, roadLengthM, validateLandslideArea, type LandslideArea } from './landslideAreas';
+import { areaPublicationIssue, areaSources, landslideAreaOf, newLandslideArea, roadLengthM, validateLandslideArea, type LandslideArea } from '../../domain/landslides/landslideAreas';
 import './landslide-areas.css';
 
 export type PickedRoadInterval = { areaId: string; roadId: string; fromM: number; toM: number; version: number };

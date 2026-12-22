@@ -1,4 +1,5 @@
-import {areaResponsePriority} from './responsePriority';
+import {areaResponsePriority} from '../../domain/landslides/responsePriority';
+import { crsDefinition } from '../../geo/projection';
 import * as THREE from 'three';
 import proj4 from 'proj4';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -11,13 +12,14 @@ import { terrainDrapePoints, terrainSurfaceElevation } from '../../terrain/terra
 import { projectedToScene } from '../../terrain/coordinate';
 import { setDrawingLayer } from '../map/mapLayerOrder';
 import { breathe } from '../../terrain/breath';
-import { landslideAreaOf, landslideAreaStyle, roadAreaSection, landslideBoundaryCasing } from './landslideAreas';
+import { landslideAreaOf, roadAreaSection } from '../../domain/landslides/landslideAreas';
+import { landslideAreaStyle, landslideBoundaryCasing } from './landslideAppearance';
 
 type XY = { x: number; y: number };
 /** Display drape only: samples the supplied DEM and leaves NoData gaps unfilled. */
 export function terrainLandslideAreas(records: GeometryRecord[], metadata: TerrainMetadata, grid: Float32Array, roads: RoadSegment[], selectedId: string | null, resolution: { width: number; height: number }, networkVersion?: string, fillOpacity?: number): THREE.Group {
   const root = new THREE.Group(); root.name = 'mapped-landslide-areas';
-  const crs = metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`;
+  const crs = crsDefinition(metadata.crs);
   const spacing = Math.max(40, Math.hypot(metadata.grid_transform.a, metadata.grid_transform.d), Math.hypot(metadata.grid_transform.b, metadata.grid_transform.e));
   let remaining = 36000;
   const surface = (p: XY) => { const z = terrainSurfaceElevation(grid, metadata, p.x, p.y); return z === undefined ? null : projectedToScene(metadata, p, z + 3); };

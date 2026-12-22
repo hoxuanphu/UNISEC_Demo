@@ -1,7 +1,7 @@
 import {sharedScenarioEpoch} from './scenarioClock';
 import { useEffect,useMemo } from 'react';
 import type { RoadSegment } from '../../types/dear';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
 import { createDeviceFeed, type DevicePlan } from './deviceFeed';
 import type { RescueBase } from './rescueBase';
 const noLinks:readonly LocalRoadAreaLink[]=[],noMissions:readonly DevicePlan[]=[],noBases:readonly RescueBase[]=[];

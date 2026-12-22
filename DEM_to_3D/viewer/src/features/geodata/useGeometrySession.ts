@@ -1,6 +1,6 @@
 import type { FieldDataset } from '../landslides/fieldDataset';
 import { preparedSources, installPreparedRecords, gisValueKey, publishedGisKey, readPublishedGis, writePublishedRecords } from './publishedGis';
-import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../landslides/landslideAreas';
+import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../../domain/landslides/landslideAreas';
 import { GEOMETRY_LIMITS, textBytes } from '../../geo/vector/limits';
 import { validateGeometryBudget } from '../../geo/vector/geometryBudget';
 import { importGeometryFiles } from './importGeometryFiles';

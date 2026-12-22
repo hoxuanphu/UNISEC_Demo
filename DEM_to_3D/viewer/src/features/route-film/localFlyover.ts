@@ -1,12 +1,13 @@
 import type { ContextArea, MapContextGeometry } from '../map/contextGeometry';
 import type { ScenarioRoute } from '../../types/dear';
-import type { JourneyEndpoint } from '../routes/journeyAnalysis';
-import { nearestRoadAnchor, roadProjected } from '../routes/selectedRoadJourney';
+import type { JourneyEndpoint } from '../../domain/roads/journeyAnalysis';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
+import { roadProjected } from '../../geo/projection';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import { referencePhoto, type FlyoverInput } from '../flyover/flyoverInput';
-import type { LocalNetwork } from './localNetwork';
-import { roadAreaContact } from './roadAreaContact';
-import { roadCondition } from '../routes/roadConditions';
+import type { LocalNetwork } from '../../data/localNetwork';
+import { roadAreaContact } from '../../domain/roads/roadAreaContact';
+import { roadCondition } from '../../domain/roads/roadConditions';
 import type { HouseholdAccess } from '../presence/householdIsolation';
 
 /** A stop is a slide the road actually meets: its mapped edge within this distance of the route. */

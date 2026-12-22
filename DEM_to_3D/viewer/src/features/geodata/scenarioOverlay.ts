@@ -9,9 +9,9 @@ import type {
   ResponseSite,
   RoadSegment
 } from '../../types/dear';
-import { roadGeographic } from '../routes/selectedRoadJourney';
+import { roadGeographic } from '../../geo/projection';
 import { roadColors, roadStroke } from '../../terrain/roadStyle';
-import type { ScenarioTargetType } from '../access/scenarioEdits';
+import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 
 /** Incident-scenario features drawn under GIS data. Managers can select, move and restatus them. */
 export type ScenarioOverlay = {

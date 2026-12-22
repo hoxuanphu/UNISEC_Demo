@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import type { Community, Locale, ResponseSite } from "../../types/dear";
 import type { useRoadJourney } from "../routes/useRoadJourney";
-import { roadProjected } from "../routes/selectedRoadJourney";
+import { roadProjected } from "../../geo/projection";
 import type { useDeviceLocation } from "../../shared/hooks/useDeviceLocation";
 import { UiIcon } from "../../shared/ui/UiIcon";
 import { roadConditionLabel, roadConditionMessage } from '../routes/localRoadLabels';
-import { roadCondition } from '../routes/roadConditions';
+import { roadCondition } from '../../domain/roads/roadConditions';
 
 /** Two places, each picked from one list (the start also offers the phone's location) or from the map. */
 export function CitizenDirections({

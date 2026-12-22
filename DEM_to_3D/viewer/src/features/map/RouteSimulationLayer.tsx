@@ -3,7 +3,7 @@ import * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
 import type { RouteSimulation } from '../routes/routeSimulation';
 import { positionResidentLabel, simulatedResidentMarker } from '../routes/simulatedResidentMarker';
-import { roadGeographic } from '../routes/selectedRoadJourney';
+import { roadGeographic } from '../../geo/projection';
 import { mapPane } from './mapLayerOrder';
 import '../routes/route-simulation.css';
 export function RouteSimulationLayer({map,simulation,locale}:{map:L.Map|null;simulation:RouteSimulation|null;locale:Locale}) {

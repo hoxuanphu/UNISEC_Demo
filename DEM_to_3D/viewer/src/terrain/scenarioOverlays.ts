@@ -20,7 +20,7 @@ import { defaultLayerAppearance, showRoad, type LayerAppearance } from '../featu
 
 import type { OverlayHit } from '../features/map/mapContracts';
 import { contextRoadStyle } from '../features/map/contextRoadStyle';
-import { roadCondition } from '../features/routes/roadConditions';
+import { roadCondition } from '../domain/roads/roadConditions';
 
 type ScenarioOverlayOptions = {
   surfaceFrames?: TerrainMetadata[];

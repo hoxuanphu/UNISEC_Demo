@@ -7,14 +7,15 @@ Phạm vi: `DEM_to_3D/viewer`. Công nghệ ở [kiến trúc GIS](../../../vsp-
 | Phần | Trách nhiệm |
 |---|---|
 | `app/` | Khởi động, cấu hình, preferences, điều hướng/công cụ và ghép panel/map/dialog. Không đặt thuật toán mới tại shell |
-| `features/incident`, `features/routes` | Snapshot và quy tắc ưu tiên/tiếp cận. Hàm tính độc lập React |
+| `domain/roads`, `domain/response`, `domain/landslides` | Quy tắc tình trạng đường, tìm tuyến, tiếp cận, ưu tiên, công việc, nhật ký sửa và vùng sạt lở. Không dùng React, storage hoặc engine map |
+| `features/incident`, `features/routes` | Hook, panel và thao tác trên kết quả của domain |
 | `features/map` | Contract chung cho renderer, lớp, chọn đối tượng và điều khiển map |
 | `features/measurement`, `comparison`, `briefing`, `geodata` | State và thao tác của từng công cụ; CSS nằm cạnh feature |
 | `features/catalog` | Repository metadata prepared, tìm theo AOI, kiểm cặp và bộ chọn. Phép tính/validation độc lập React; không sở hữu lớp ứng phó hoặc job raster |
-| `geo/vector` | Kiểu hình học, validation và độ phủ; không phụ thuộc DOM/React/Leaflet |
+| `geo/` | CRS dữ liệu (`projection.ts`), chiều dài, diện tích, kiểu hình học và validation; không phụ thuộc DOM/React/Leaflet |
 | `terrain/`, `components/TerrainViewer.tsx` | Địa hình và renderer cũ, đang chuyển dần sang ranh giới geo/adapter |
 | `data/`, `types/` | Manifest, schema, loader và contract hiện tại; kiểm payload/checksum trước khi hiển thị |
-| `shared/`, `styles/` | UI/hook không hiểu nghiệp vụ; token và điều khiển dùng chung |
+| `shared/`, `styles/` | UI/hook không hiểu nghiệp vụ, kho bản ghi `storage/recordStore.ts`; token và điều khiển dùng chung |
 
 `components/dear/` còn chứa panel của nhiều feature. Khi sửa lớn, chuyển về feature sở hữu thay vì tạo thêm wrapper. Không chia file theo một giới hạn dòng tùy ý.
 
@@ -62,7 +63,11 @@ flowchart TD
 | Kết quả dẫn về dữ liệu và phương pháp | Có input revision, method version, nguồn, thời gian và giới hạn. Không tính lại từ câu mô tả UI |
 | Giao diện shared không mang ngữ nghĩa incident | Feature chọn mức cảnh báo và hành động. Shared chỉ hiển thị trạng thái được truyền vào |
 
-Các quy tắc này là đích refactor. Source hiện tại vẫn có phụ thuộc cũ trong `data/cheTaoScenario.ts`, kiểu dữ liệu và renderer, cần chuyển theo từng đợt có kiểm thử.
+`src/architecture.test.ts` kiểm hướng phụ thuộc của domain, geo, data và shared, và không cho import vòng. Phụ thuộc giữa các feature và `terrain/` với `features/map` còn cần chuyển theo từng đợt có kiểm thử.
+
+### Bản ghi nghiệp vụ và backend
+
+Công việc, lần cập nhật đánh giá, lệnh điều đội và hướng dẫn người dân đọc/ghi qua `RecordStore`. Hiện mỗi bản ghi nằm trong localStorage; API thay phần cài đặt của kho, không thay feature. Bản GIS đã xuất bản và nhật ký sửa vẫn đi qua `features/geodata/publishedGis.ts` vì cần gộp theo ID. Phiên vai trò và tùy chọn giao diện là của từng máy, không chuyển lên backend.
 
 ## Quy tắc bảo trì
 
@@ -71,6 +76,7 @@ Các quy tắc này là đích refactor. Source hiện tại vẫn có phụ thu
 | Màu/font/kích thước dùng chung | `styles/tokens.css` |
 | Bố cục thành phần | CSS feature; không thêm override vào cuối stylesheet chung |
 | Công cụ/panel | Feature và composition `app/`; dùng lại focus/floating panel, nhận pointer qua reducer tương tác |
+| Nguy cơ sạt trên đường | Trường `landslide` của đoạn đường. `hazardIds` chỉ giữ mã sự cố, đọc qua `roadHazardIds` |
 | Thuật toán/dữ liệu | Hàm domain/geo và repository/contracts; không tính từ câu chữ trong JSX |
 
 Phần còn cần tách: phân tích địa hình khỏi shell, toán địa lý khỏi renderer và vòng đời scene/camera. Kiểm phụ thuộc chưa được lint toàn bộ; mỗi đợt cần giữ kiểm tra tương tác, fallback và tài nguyên.
@@ -88,6 +94,6 @@ Không duy trì danh sách từng file, số dòng hoặc nhật ký refactor �
 
 ### Vai trò và tiếp nhận thực địa
 
-`features/access/` sở hữu phiên vai trò demo, màn người dân, tiếp nhận/kiểm tra và tên hiển thị của tình huống. `features/observations/` sở hữu ảnh, EXIF, ghi nhận và vùng gắn điểm. `features/routes/selectedRoadJourney.ts` tính đường giữa hai vị trí trên mạng prepared; panel chỉ nhận kết quả. `features/map/imagerySource.ts` giữ cấu hình nguồn ảnh và attribution dùng chung cho 2D, GIS và nền ngữ cảnh 3D. Chữ mới của phần vai trò/hành trình có catalog Việt/Anh cạnh feature. Chưa có backend auth hoặc API ghi.
+`features/access/` sở hữu phiên vai trò demo, màn người dân, tiếp nhận/kiểm tra và tên hiển thị của tình huống. `features/observations/` sở hữu ảnh, EXIF, ghi nhận và vùng gắn điểm. `domain/roads/selectedRoadJourney.ts` tính đường giữa hai vị trí trên mạng prepared; panel chỉ nhận kết quả. `features/map/imagerySource.ts` giữ cấu hình nguồn ảnh và attribution dùng chung cho 2D, GIS và nền ngữ cảnh 3D. Chữ mới của phần vai trò/hành trình có catalog Việt/Anh cạnh feature. Chưa có backend auth hoặc API ghi.
 
 Ranh giới Workbench/DEAR được ghi tại [nền tảng EO và DEAR](../../../vsp-eo-platform/docs/architecture/platform-and-dear.md). Hiện demo chưa dùng package EO hoặc adapter `reference-handoff/v1`; không coi Reference Viewer là app DEAR. Inbox chỉ sở hữu lựa chọn; `ReportReviewForm` giữ bản nháp kiểm tra. `photoSummary` so sánh metadata ảnh với thông tin đã trình bày, giữ sai khác và thời gian thiếu múi giờ để đối chiếu.

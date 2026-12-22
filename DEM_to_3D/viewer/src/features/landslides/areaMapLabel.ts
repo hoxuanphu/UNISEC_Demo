@@ -4,7 +4,7 @@ import { areaNameIncludesState } from './areaLabels';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { formatArea } from '../geodata/geometryPresentation';
-import { landslideAreaOf } from './landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 
 /** A mapped extent has an area; a source/capture point never inherits an invented footprint. */
 export function areaMapLabel(record: GeometryRecord, locale: Locale): HTMLSpanElement {

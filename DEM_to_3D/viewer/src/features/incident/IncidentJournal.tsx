@@ -5,8 +5,8 @@ import { UiIcon } from '../../shared/ui/UiIcon';
 import { downloadBlob } from '../../shared/downloadBlob';
 import { localClock } from './sourceTime';
 import { journalRecords } from './journalRecords';
-import { type WorkEntry } from './responseWork';
-import type { ScenarioEdit } from '../access/scenarioEdits';
+import { type WorkEntry } from '../../domain/response/responseWork';
+import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import { EvidenceMetadata } from './EvidenceMetadata';
 import './response-operations.css';
 

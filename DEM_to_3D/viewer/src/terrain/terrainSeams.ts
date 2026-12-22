@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crsDefinition } from '../geo/projection';
 import proj4 from 'proj4';
 import type { TerrainMetadata } from '../types/terrain';
 import type { ElevationSurface } from './regionalElevation';
@@ -37,7 +38,7 @@ export function terrainBoundaryEdges(surfaces:ElevationSurface[]):TerrainEdge[] 
  * analysis coverage or bridge missing regional data. UVs retain their XY position. */
 export function closeTerrainSeams(geometry:THREE.BufferGeometry,metadata:TerrainMetadata,tile:MapTile,steps:number,edges:readonly TerrainEdge[]){
   const pos=geometry.getAttribute('position'),uv=geometry.getAttribute('uv');
-  const convert=proj4(metadata.crs.proj4||`${metadata.crs.authority}:${metadata.crs.code}`,'EPSG:4326'),n=2**tile.z;
+  const convert=proj4(crsDefinition(metadata.crs),'EPSG:4326'),n=2**tile.z;
   const tileUv=(p:Vertex)=>{const [lon,lat]=convert.forward([p.x,p.y]);return new THREE.Vector2((lon+180)/360*n-tile.x,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n-tile.y);};
   const minX=Math.min(...[0,steps,steps*(steps+1),(steps+1)**2-1].map(i=>pos.getX(i)))+metadata.world_origin.x;
   const maxX=Math.max(...[0,steps,steps*(steps+1),(steps+1)**2-1].map(i=>pos.getX(i)))+metadata.world_origin.x;

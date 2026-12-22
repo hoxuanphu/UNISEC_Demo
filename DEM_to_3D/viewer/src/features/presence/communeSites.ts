@@ -1,6 +1,6 @@
-import type { LocalNetwork, NetworkPlace } from '../route-film/localNetwork';
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
-import { routeCondition } from '../routes/roadConditions';
+import type { LocalNetwork, NetworkPlace } from '../../data/localNetwork';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
+import { routeCondition } from '../../domain/roads/roadConditions';
 import { householdStatusOrder, type HouseholdView } from './householdStatus';
 
 type Point = { x: number; y: number };

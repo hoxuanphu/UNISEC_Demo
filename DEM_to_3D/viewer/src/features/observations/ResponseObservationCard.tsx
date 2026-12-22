@@ -2,7 +2,7 @@ import { areaDisplayName, areaPhotoEvidence } from '../landslides/areaEvidence';
 import { FieldPhotoStrip } from '../fieldPhotos/FieldPhotoStrip';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import { reportReviewLabel } from '../access/reportReviewLabel';
-import { landslideAreaOf } from '../landslides/landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { LandslideAreaSummary, landslideAreaHead } from '../landslides/LandslideAreaSummary';
 import { StatusText } from '../../shared/ui/StatusText';
 import type { RoadSegment } from '../../types/dear';

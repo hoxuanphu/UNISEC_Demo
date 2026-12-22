@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { TerrainMetadata } from '../types/terrain';
-import type { ProjectedPoint, ScenePoint } from './coordinate';
+import type { ProjectedPoint } from '../geo/projection';
+import type { ScenePoint } from './coordinate';
 import { projectedToPixel, sceneToProjected } from './coordinate';
 
 export type ProjectedVertex = {

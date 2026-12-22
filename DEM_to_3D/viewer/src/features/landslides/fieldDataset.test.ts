@@ -3,7 +3,7 @@ import {parseSpatialInput} from '../geodata/parseSpatialInput';
 import {referenceRecords} from '../geodata/referenceDataset';
 import {fieldRecords} from './fieldDataset';
 import {installPreparedRecords,publishGisDraft,readPublishedGis,publishedGisKey} from '../geodata/publishedGis';
-import {landslideAreaOf} from './landslideAreas';
+import {landslideAreaOf} from '../../domain/landslides/landslideAreas';
 import type {VectorFeature} from '../../geo/vector/types';
 const id='a'.repeat(64),time='2026-10-19T00:00:00Z';
 const features:VectorFeature[]=[

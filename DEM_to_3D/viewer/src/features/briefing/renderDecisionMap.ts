@@ -1,4 +1,5 @@
 import proj4 from 'proj4';
+import { dataCrsProj4 } from '../../geo/projection';
 import type { Locale } from '../../types/dear';
 import type { TerrainData } from '../../types/terrain';
 import { createRaster2d } from '../map/raster2d';
@@ -34,7 +35,7 @@ export async function renderDecisionMap(snapshot: DecisionSnapshot, terrain: Ter
     if (line) text(line, x, y, size, color);
     return y + size * 1.5;
   };
-  const mercator = (p: Point): Point => { const [x, y] = proj4('+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs', 'EPSG:3857', [p.x, p.y]); return { x, y }; };
+  const mercator = (p: Point): Point => { const [x, y] = proj4(dataCrsProj4, 'EPSG:3857', [p.x, p.y]); return { x, y }; };
   const points = [...snapshot.aoi.points, ...snapshot.communities.map(c => c.projected), ...snapshot.roads.flatMap(r => r.points), ...snapshot.responseSites.map(s => s.projected)].map(mercator);
   const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x));
   const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));

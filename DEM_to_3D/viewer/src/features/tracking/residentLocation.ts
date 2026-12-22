@@ -1,7 +1,7 @@
 import type { RescueBase } from './rescueBase';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import type { RoadSegment, ScenarioRoute } from '../../types/dear';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
 import type { ResidentGuidance } from './residentGuidance';
 import { simulationPoint } from '../routes/routeSimulation';
 import { buildDevicePlans, measure, deviceSpeeds, deviceTimeLapse, type DevicePosition, type LocationFeed } from './deviceFeed';

@@ -1,6 +1,6 @@
 import { GeometryNameEditor } from './GeometryNameEditor';
 import { LandslideAreaEditor, type PickedRoadInterval } from '../landslides/LandslideAreaEditor';
-import { landslideAreaOf, newLandslideArea, type LandslideArea } from '../landslides/landslideAreas';
+import { landslideAreaOf, newLandslideArea, type LandslideArea } from '../../domain/landslides/landslideAreas';
 import type { RoadSegment } from '../../types/dear';
 import { PointCoordinatesDialog } from './PointCoordinatesDialog';
 import { ObservationEditor } from '../observations/ObservationEditor';

@@ -1,14 +1,14 @@
 import data from '../../../public/scenarios/che-tao/local-network.json';
 import incidentData from '../../../public/scenarios/che-tao/v0.3/incident.json';
 import { validateIncidentPacket } from '../../data/incidentPacket';
-import { validateLocalNetwork } from '../route-film/localNetwork';
-import { withLocalRoadConditions } from '../route-film/localRoadConditions';
+import { validateLocalNetwork } from '../../data/localNetwork';
+import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
 import { rescueBases } from './rescueBase';
 import {createResidentLocation} from './residentLocation';
 import {describe,expect,it} from 'vitest';
-import {initialGuidance,guidanceRoute,plannedGuidance,validGuidance,routeProposalOf} from './residentGuidance';
+import {startedGuidance,pausedGuidance,unstartedGuidance,initialGuidance,guidanceRoute,plannedGuidance,validGuidance,routeProposalOf} from './residentGuidance';
 import type {RoadSegment} from '../../types/dear';
-import type {LocalNetwork} from '../route-film/localNetwork';
+import type {LocalNetwork} from '../../data/localNetwork';
 const road:RoadSegment={id:'r',name:['r','r'],status:'open',cls:'track',len:1,points:[{x:0,y:0},{x:1000,y:0}]};
 const target={id:'GPS-AP01',name:['A Phủ','A Phủ'] as [string,string],point:{x:100,y:0}};
 const base={id:'base',name:['Tập kết','Assembly point'] as [string,string],projected:{x:900,y:0}};
@@ -42,6 +42,13 @@ describe('coordinator travel guidance',()=>{
   const hold=plannedGuidance(network.roads,{...target,point:position},null,'Coordinator')!;
   const stopped=createResidentLocation(network.roads,[],0,9000,[],{entry:hold,route:null})!;
   expect(stopped.getSnapshot()[0].point).toEqual(position);stopped.update(90000);expect(stopped.getSnapshot()[0].point).toEqual(position);
+ });
+ it('resumes a paused trip where it stopped, and restarts it only on request',()=>{
+  const entry=plannedGuidance(network.roads,target,base,'Coordinator')!;
+  const started=startedGuidance(entry,1000),paused=pausedGuidance(started,6000),resumed=startedGuidance(paused,20000);
+  expect(resumed).toMatchObject({startedAt:15000,pausedAt:undefined});
+  expect(startedGuidance(started,9000)).toBe(started);expect(pausedGuidance(entry,9000)).toBe(entry);
+  expect(unstartedGuidance(entry)).toBe(entry);expect(unstartedGuidance(paused)).toMatchObject({id:entry.id,startedAt:undefined,pausedAt:undefined});
  });
  it('can issue a hold instruction without falsely publishing a route',()=>{
   const entry=plannedGuidance(network.roads,target,null,'Coordinator')!;expect(entry.mode).toBe('hold');expect(guidanceRoute(network,entry)).toBeNull();

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { areaLabel } from './areaLabels';
-import { landslideAreaOf, type LandslideArea } from './landslideAreas';
+import { landslideAreaOf, type LandslideArea } from '../../domain/landslides/landslideAreas';
 import './landslide-areas.css';
 export function LandslideAreaList({ records, selectedId, locale, disabled, onCreate, onSelect, onVisible }: {
   records: GeometryRecord[]; selectedId: string | null; locale: Locale; disabled: boolean;

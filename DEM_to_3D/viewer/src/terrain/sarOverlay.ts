@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crsDefinition } from '../geo/projection';
 import proj4 from 'proj4';
 import { fromBlob, type GeoTIFFImage } from 'geotiff';
 import type { TerrainMetadata } from '../types/terrain';
@@ -83,7 +84,7 @@ export function sarPixels(values: ArrayLike<number>, nodata?: number): { data: U
 
 function sarProjector(raster: SarRaster, metadata: TerrainMetadata): (point: THREE.Vector3) => [number, number] {
   if (!raster.crs) throw new Error('SAR GeoTIFF requires a supported CRS.');
-  const target = metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`;
+  const target = crsDefinition(metadata.crs);
   registerCrs(target); registerCrs(raster.crs);
   const projection = proj4(target, raster.crs);
   const [minX, minY, maxX, maxY] = raster.bbox;

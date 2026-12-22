@@ -1,11 +1,11 @@
-import proj4 from 'proj4';
+import { roadProjected } from '../../geo/projection';
 import type { MapContextGeometry } from '../map/contextGeometry';
 import { geometryPositions, type GeometryRecord } from '../../geo/vector/types';
-import { landslideAreaOf } from '../landslides/landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import type { Community, Hazard, ResponseSite, ScenarioRoutePair } from '../../types/dear';
 import type { PreparedPhoto, PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import { selectedRasters, acquisitionLabel, type AnalysisLayer, type AnalysisSelection, type ImageryRaster } from '../imagery/analysisImagery';
-import { roadHazardIds } from '../incident/roadHazards';
+import { roadHazardIds } from '../../domain/roads/roadHazards';
 
 type Localized = [vi: string, en: string];
 export type FlyoverInput = {
@@ -71,9 +71,9 @@ export function buildFlyoverInput(options: {
   });
   const areas = (options.mappedAreas ?? []).flatMap(record => {
     if (!record.visible || !landslideAreaOf(record)) return [];
-    const points = geometryPositions(record.feature.geometry).map(p => proj4('EPSG:4326','EPSG:32648',p.slice(0,2)));
-    const left=Math.min(...points.map(p=>p[0])), right=Math.max(...points.map(p=>p[0]));
-    const bottom=Math.min(...points.map(p=>p[1])), top=Math.max(...points.map(p=>p[1]));
+    const points = geometryPositions(record.feature.geometry).map(([longitude, latitude]) => roadProjected(latitude, longitude));
+    const left=Math.min(...points.map(p=>p.x)), right=Math.max(...points.map(p=>p.x));
+    const bottom=Math.min(...points.map(p=>p.y)), top=Math.max(...points.map(p=>p.y));
     return [{id:record.id, center:{x:(left+right)/2,y:(bottom+top)/2},radius:Math.hypot(right-left,top-bottom)/2}];
   });
   return {

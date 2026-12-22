@@ -1,5 +1,5 @@
 import type { Community, IncidentEvidence, Locale } from '../../types/dear';
-import type { ResponseAssessment } from './responseAssessment';
+import type { ResponseAssessment } from '../../domain/response/responseAssessment';
 import { CommunityFindings } from './CommunityFindings';
 import { UiIcon } from '../../shared/ui/UiIcon';
 

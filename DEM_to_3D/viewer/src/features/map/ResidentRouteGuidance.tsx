@@ -4,7 +4,7 @@ import type { ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
 import { addResidentRoutePins } from './residentRoutePins';
-import { routeStatus } from '../routes/roadConditions';
+import { routeStatus } from '../../domain/roads/roadConditions';
 
 /** Add endpoint symbols only when the caller has no explicit selected locations. */
 export function ResidentRouteGuidance({mapRef, route, metadata, endpoints}: {

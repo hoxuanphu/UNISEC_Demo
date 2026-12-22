@@ -4,7 +4,7 @@ import proj4 from 'proj4';
 import * as THREE from 'three';
 import type { TerrainMetadata } from '../../types/terrain';
 import type { RoadSegment } from '../../types/dear';
-import { createLandslideArea, landslideAreaKey, newLandslideArea } from './landslideAreas';
+import { createLandslideArea, landslideAreaKey, newLandslideArea } from '../../domain/landslides/landslideAreas';
 import { disposeTerrainAreas, terrainLandslideAreas } from './terrainAreas';
 
 const metadata = {

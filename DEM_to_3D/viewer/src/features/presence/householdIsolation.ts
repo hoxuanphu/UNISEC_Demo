@@ -1,6 +1,7 @@
 import type { RoadSegment } from '../../types/dear';
-import type { LocalNetwork } from '../route-film/localNetwork';
-import { roadProjected } from '../routes/selectedRoadJourney';
+import type { LocalNetwork } from '../../data/localNetwork';
+import { roadProjected } from '../../geo/projection';
+import { isRoadCutOff } from '../../domain/roads/roadConditions';
 import type { PresenceCluster } from './residentPresence';
 
 type Point = { x: number; y: number };
@@ -26,7 +27,6 @@ export const householdAccessMaxM = 600;
 const reportOnRoadM = 60;
 
 const key = (p: Point) => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
-const cut = (road: RoadSegment) => road.status === 'blocked' || Boolean(road.landslideAreaId);
 
 function nearestOnRoad(road: RoadSegment, p: Point): { point: Point; distanceM: number; station: number } {
   let best = { point: road.points[0], distanceM: Infinity, station: 0 }, travelled = 0;
@@ -67,7 +67,7 @@ export function assessHouseholdAccess(network: LocalNetwork, clusters: PresenceC
   const targets = new Set<string>();
   for (const place of network.places) {
     const hit = nearestRoad(roads, place.projected);
-    if (hit && hit.distanceM <= householdAccessMaxM && !cut(hit.road)) { targets.add(key(hit.road.points[0])); targets.add(key(hit.road.points.at(-1)!)); }
+    if (hit && hit.distanceM <= householdAccessMaxM && !isRoadCutOff(hit.road)) { targets.add(key(hit.road.points[0])); targets.add(key(hit.road.points.at(-1)!)); }
   }
   return clusters.map(cluster => {
     const projected = roadProjected(cluster.latitude, cluster.longitude);
@@ -92,13 +92,13 @@ export function assessHouseholdAccess(network: LocalNetwork, clusters: PresenceC
     // Leave the huts' road towards each end that no cut lies before.
     const own = hit.road, length = nearestOnRoad(own, own.points.at(-1)!).station, ownReports = reports.get(own.id) ?? [];
     const start: string[] = [];
-    if (cut(own)) block(reasons(own).filter(item => item.kind !== 'report'), 0);
+    if (isRoadCutOff(own)) block(reasons(own).filter(item => item.kind !== 'report'), 0);
     for (const [end, from, to] of [[own.points[0], 0, hit.station], [own.points.at(-1)!, hit.station, length]] as const) {
       const before = ownReports.filter(report => report.station >= from && report.station <= to);
       block(before.map(report => report.item), 0);
       // Huts beside a cut section reach only its nearer end.
       const nearer = Math.abs(hit.station - (end === own.points[0] ? 0 : length)) <= length / 2;
-      if (!before.length && (!cut(own) || nearer)) start.push(key(end));
+      if (!before.length && (!isRoadCutOff(own) || nearer)) start.push(key(end));
     }
     // Breadth first, never through a cut section.
     const depth = new Map(start.map(node => [node, 1]));
@@ -107,7 +107,7 @@ export function assessHouseholdAccess(network: LocalNetwork, clusters: PresenceC
     while (queue.length && !reached) {
       const node = queue.shift()!;
       for (const edge of edges.get(node) ?? []) {
-        if (cut(edge.road) || reports.has(edge.road.id)) { block(reasons(edge.road), depth.get(node)!); continue; }
+        if (isRoadCutOff(edge.road) || reports.has(edge.road.id)) { block(reasons(edge.road), depth.get(node)!); continue; }
         if (depth.has(edge.to)) continue;
         depth.set(edge.to, depth.get(node)! + 1); queue.push(edge.to);
         if (targets.has(edge.to)) { reached = true; break; }

@@ -4,7 +4,7 @@ import type { MutableRefObject } from 'react';
 import type { AnalysisArea, Community, Hazard, Locale, ResponseSite, RoadSegment, ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import type { LayerAppearance } from './layerAppearance';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
 
 /** Shared display contract. It contains no Leaflet or Three.js objects. */
 export type MapScene = {

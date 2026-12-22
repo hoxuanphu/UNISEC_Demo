@@ -2,7 +2,7 @@ import * as L from 'leaflet';
 import type { RoadSegment } from '../../types/dear';
 import { guidedRouteStyle, roadColors, roadStroke } from '../../terrain/roadStyle';
 import { mapPane } from './mapLayerOrder';
-import { roadCondition } from '../routes/roadConditions';
+import { roadCondition } from '../../domain/roads/roadConditions';
 import { contextRoadStyle } from './contextRoadStyle';
 
 type Props = {

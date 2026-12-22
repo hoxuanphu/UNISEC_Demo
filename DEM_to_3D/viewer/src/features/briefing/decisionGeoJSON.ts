@@ -1,4 +1,5 @@
-import {roadHazardIds} from '../incident/roadHazards';
+import {roadHazardIds} from '../../domain/roads/roadHazards';
+import { dataCrsProj4, dataCrs } from '../../geo/projection';
 import proj4 from 'proj4';
 import type { DecisionSnapshot } from './decisionSnapshot';
 
@@ -8,8 +9,8 @@ type Feature = { type: 'Feature'; id: string; geometry: Geometry; properties: Re
 
 /** RFC 7946 coordinates are WGS84 longitude/latitude, regardless of source CRS. */
 export function decisionGeoJSON(snapshot: DecisionSnapshot) {
-  if (snapshot.crs !== 'EPSG:32648') throw new Error('Unsupported snapshot CRS');
-  const project = proj4('+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs', 'EPSG:4326');
+  if (snapshot.crs !== dataCrs) throw new Error('Unsupported snapshot CRS');
+  const project = proj4(dataCrsProj4, 'EPSG:4326');
   const point = ({ x, y }: { x: number; y: number }): Position => {
     const position = project.forward([x, y]) as Position;
     if (!position.every(Number.isFinite) || Math.abs(position[0]) > 180 || Math.abs(position[1]) > 90) throw new Error('Invalid export position');

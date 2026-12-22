@@ -1,4 +1,5 @@
 import proj4 from 'proj4';
+import { crsDefinition } from '../../geo/projection';
 import type { TerrainData } from '../../types/terrain';
 import { pixelToProjected, projectedToPixel } from '../../terrain/coordinate';
 import { sampleDisplayPixel } from './rasterSampling';
@@ -9,7 +10,7 @@ type Point = { x: number; y: number };
 export function rasterPosition(data: TerrainData, column: number, row: number): Point {
   const p = pixelToProjected(data.metadata, column, row);
   const crs = data.metadata.crs;
-  const [x, y] = proj4(crs.proj4 || `${crs.authority}:${crs.code}`, 'EPSG:3857', [p.x, p.y]);
+  const [x, y] = proj4(crsDefinition(crs), 'EPSG:3857', [p.x, p.y]);
   return { x, y };
 }
 
@@ -60,7 +61,7 @@ export async function createRaster2d(data: TerrainData, imageUrl: string | undef
   const target = output.getContext('2d')!;
   const warped = target.createImageData(output.width, output.height);
   const crs = data.metadata.crs;
-  const inverse = proj4('EPSG:3857', crs.proj4 || `${crs.authority}:${crs.code}`);
+  const inverse = proj4('EPSG:3857', crsDefinition(crs));
   for (let row = 0; row < output.height; row++) {
     if (row % 32 === 0) {
       await new Promise<void>(resolve => setTimeout(resolve, 0));

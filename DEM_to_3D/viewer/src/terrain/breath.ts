@@ -1,4 +1,4 @@
-import type {ResponsePriority} from '../features/landslides/responsePriority';
+import type {ResponsePriority} from '../domain/landslides/responsePriority';
 import type * as THREE from 'three';
 
 /** Roads to verify and landslide areas breathe in one rhythm on both maps; the 2D CSS uses the

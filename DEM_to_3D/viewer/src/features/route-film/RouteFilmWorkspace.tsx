@@ -8,7 +8,7 @@ import { usePreparedPhotos } from '../fieldPhotos/preparedPhotos';
 import { Map3DBoundary } from '../map/Map3DBoundary';
 import { FlyoverBar } from '../flyover/FlyoverBar';
 import type { FlyoverState } from '../../terrain/flyover/flyoverController';
-import { useLocalNetwork } from './networkContext';
+import { useLocalNetwork } from '../routes/networkContext';
 import { buildLocalFlyover, localRouteStops } from './localFlyover';
 import { LocalAreaCard } from './LocalAreaCard';
 import './route-film.css';

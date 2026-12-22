@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { landslideAreaStyle } from './landslideAreas';
+import { landslideAreaStyle } from './landslideAppearance';
 import { defaultLandslideFillOpacity, landslideFillOpacity } from './landslideAppearance';
 
 describe('landslide fill appearance', () => {

@@ -66,8 +66,11 @@ export type RoadSegment = {
   cls: 'primary' | 'secondary' | 'track';
   len: number;
   status: RoadStatus;
+  /** Single hazard ID of early packets. Read links with `roadHazardIds`. */
   hz?: string;
   hazardIds?: string[];
+  /** Derived from mapped landslide extents: the section is closed by one, or one may reach it. */
+  landslide?: 'closure' | 'risk';
   /** Linked mapped extent; independent from incident observation IDs. */
   landslideAreaId?: string;
   /** Several mapped extents may affect the same continuous road section. */

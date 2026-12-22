@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { responseOverviewPoints } from './responseOverview';
-import { createLandslideArea } from '../landslides/landslideAreas';
+import { createLandslideArea } from '../../domain/landslides/landslideAreas';
 import type { MapScene } from './mapContracts';
 import type { TerrainMetadata } from '../../types/terrain';
 

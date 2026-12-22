@@ -1,34 +1,24 @@
-import {areaResponsePriority} from '../features/landslides/responsePriority';
+import {areaResponsePriority} from '../domain/landslides/responsePriority';
 import type { GeometryRecord } from '../geo/vector/types';
-import { latestOperationalReports } from '../features/observations/operationalReports';
-import { routeProposalOf, useResidentGuidance } from '../features/tracking/residentGuidance';
+import { routeProposalOf } from '../features/tracking/residentGuidance';
 import { GuidanceDialog } from '../features/tracking/GuidanceDialog';
-import { useRescueDispatch } from '../features/tracking/useRescueDispatch';
 import { planDispatch, type DispatchTarget } from '../features/tracking/dispatchOrders';
 import { MapOverview } from '../features/map/MapOverview';
-import {useResidentLocation} from '../features/tracking/useResidentLocation';
-import {residentDeviceId,mergeLocationFeeds} from '../features/tracking/residentLocation';
 import {ResidentDeviceList,ResidentDeviceDetail} from '../features/tracking/ResidentDevices';
-import { useDeviceFeed } from '../features/tracking/useDeviceFeed';
-import { useLocalNetwork } from '../features/route-film/networkContext';
 import { LocalAreaCard } from '../features/route-film/LocalAreaCard';
-import { useResidentPresence } from '../features/presence/residentPresence';
-import { assessHouseholdAccess } from '../features/presence/householdIsolation';
 import { HouseholdCard } from '../features/presence/HouseholdCard';
-import { householdWork } from '../features/presence/householdWork';
-import { householdRescues } from '../features/presence/householdRescue';
-import { householdStatuses, postEventCoverage } from '../features/presence/householdStatus';
-import { defaultCoverageLayers, coverageSpots, createRescueTrail } from '../features/presence/rescueCoverage';
+import { defaultCoverageLayers, coverageSpots } from '../features/presence/rescueCoverage';
 import { openMapSurface } from '../features/map/mapSurfaces';
-import { rescueBases } from '../features/tracking/rescueBase';
-import { communeVillages } from '../features/presence/communeSites';
 import { CommuneVillages } from '../features/presence/CommuneVillages';
 import { RescueTeamDetail, RescueTeamList, RescueView } from '../features/tracking/RescueTeams';
-import { surveyConditionAreas } from '../features/routes/surveyRoadConditions';
+import { uncutRoadId } from '../domain/roads/roadSections';
+import { surveyConditionAreas } from '../domain/roads/surveyRoadConditions';
 import { LocalRoadCard } from '../features/route-film/LocalRoadCard';
 import { supportsBasemapTone } from '../features/imagery/basemapTone';
 import { analysisSourceInfo, type AnalysisSelection } from '../features/imagery/analysisImagery';
 import proj4 from 'proj4';
+import { useCommuneResponse } from './useCommuneResponse';
+import { mapCaseId, mapCaseReducer, noMapCase } from './mapCase';
 import { mapSelectionFrame } from './mapSelectionFrame';
 import { geometryPositions } from '../geo/vector/types';
 import { AssessmentTimeline } from '../features/incident/AssessmentTimeline';
@@ -37,11 +27,11 @@ import { visibleMapRecords } from '../features/map/visibleMapRecords';
 import { detailInset } from '../features/map/detailInset';
 import { representedHazard } from '../features/map/sourceRepresentation';
 import { useMapPreview } from '../features/map/useMapPreview';
-import { landslideAreaOf } from '../features/landslides/landslideAreas';
+import { landslideAreaOf } from '../domain/landslides/landslideAreas';
 import type { ScenarioTarget } from '../features/geodata/scenarioOverlay';
-import type { ScenarioEdits } from '../features/access/scenarioEdits';
-import { deriveIncidentWorkspace } from '../features/incident/deriveIncidentWorkspace';
-import { scenarioProperties } from '../features/access/scenarioProperties';
+import type { ScenarioEdits } from '../features/access/useScenarioEdits';
+import { deriveIncidentWorkspace } from '../domain/response/deriveIncidentWorkspace';
+import { scenarioProperties } from '../domain/response/scenarioProperties';
 import { UiIcon } from '../shared/ui/UiIcon';
 import type { ScenarioRevision } from '../features/access/useScenarioRevision';
 import {
@@ -57,6 +47,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState
 } from 'react';
@@ -104,7 +95,7 @@ import {
   type ContextMenuItem,
   type ContextMenuRequest
 } from '../shared/ui/ContextMenu';
-import { roadProjected } from '../features/routes/selectedRoadJourney';
+import { roadProjected, crsDefinition } from '../geo/projection';
 import { measurementPoint, useMeasurementSession } from '../features/measurement';
 import { useDrawSession } from '../features/drawing';
 import { drawingMessages } from '../features/drawing/locales';
@@ -120,13 +111,12 @@ import type { IncidentPacket } from '../data/incidentPacket';
 import type { useWorkspacePreferences } from './useWorkspacePreferences';
 import { Map3DBoundary } from '../features/map/Map3DBoundary';
 import { useRouteTerrainAnalysis } from '../features/routes/useRouteTerrainAnalysis';
-import { selectAccessRoute } from '../features/routes/routeReview';
+import { selectAccessRoute } from '../domain/response/routeReview';
 import { useModalFocus } from '../shared/hooks/useModalFocus';
 import { useIncidentWorkspace } from '../features/incident/useIncidentWorkspace';
 import { effectiveRevision } from '../features/incident/workspaceRevision';
 import { RevisionNotice } from '../features/incident/RevisionNotice';
-import { useResponseWork } from '../features/incident/useResponseWork';
-import { responseWork, workState } from '../features/incident/responseWork';
+import { workState } from '../domain/response/responseWork';
 import type { ComparisonPair } from '../features/comparison/comparison';
 import { defaultLayerAppearance } from '../features/map/layerAppearance';
 import { MapSearch } from '../features/search/MapSearch';
@@ -200,9 +190,13 @@ export function ResponseWorkspace({
   const [cameraIntent,setCameraIntent] = useState<{kind:'selection'|'route';version:number}>({kind:'selection',version:0});
   const gis = useGeometrySession({prepared: runtime.fieldDataset});
   const [gisScenarioRequest, setGisScenarioRequest] = useState<ScenarioTarget | null>(null);
-  const [gisCardId, setGisCardId] = useState<string | null>(() =>
-    new URLSearchParams(location.search).get('gisPoint')
-  );
+  const [mapCase, dispatchMapCase] = useReducer(mapCaseReducer, noMapCase, initial => {
+    const id = new URLSearchParams(location.search).get('gisPoint');
+    return id ? mapCaseReducer(initial, { type: 'show', kind: 'gis', id }) : initial;
+  });
+  const gisCardId = mapCaseId(mapCase, 'gis'), localAreaId = mapCaseId(mapCase, 'area'),
+    localRoadId = mapCaseId(mapCase, 'road'), householdId = mapCaseId(mapCase, 'household'), gisGroupIds = mapCase.group;
+  const closeMapCase = () => dispatchMapCase({ type: 'close' });
   const [gisResponseView, setGisResponseView] = useState({
     version: 0,
     id: null as string | null
@@ -210,7 +204,6 @@ export function ResponseWorkspace({
   const gisCard = gis.records.find(
     (record) => record.id === gisCardId && record.visible
   );
-  const [gisGroupIds, setGisGroupIds] = useState<string[]>([]);
   const gisGroup = gis.records.filter(
     (record) => record.visible && gisGroupIds.includes(record.id)
   );
@@ -218,12 +211,9 @@ export function ResponseWorkspace({
     journey.setOpen(false);
     const record=gis.records.find(item=>item.id===id),submission=record&&submissionOf(record);
     if(record&&(observationOf(record)?.kind==='help'||record.feature.properties.dearRouteProposal)&&submission?.locationSource==='device'&&submission.deviceId&&deviceFeed?.getSnapshot().some(device=>device.id===submission.deviceId)){selectDevice(submission.deviceId);return;}
-    setLocalAreaId(null);setHouseholdId(null);
-    setLocalRoadId(null);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
     gis.select(id);
-    setGisCardId(id);
-    if (!keepGroup) setGisGroupIds([]);
+    dispatchMapCase({ type: 'show', kind: 'gis', id, keepGroup });
     setPanelCollapsed(false);
     setMobileView('info');
     resetTools();
@@ -232,15 +222,13 @@ export function ResponseWorkspace({
     journey.setOpen(false);
     const record=gis.records.find(item=>item.id===id),submission=record&&submissionOf(record);
     if(record&&(observationOf(record)?.kind==='help'||record.feature.properties.dearRouteProposal)&&submission?.locationSource==='device'&&submission.deviceId&&deviceFeed?.getSnapshot().some(device=>device.id===submission.deviceId)){selectDevice(submission.deviceId);return;}
-    setLocalAreaId(null);setHouseholdId(null);setLocalRoadId(null);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
     gis.select(id);
-    setGisCardId(id);
+    dispatchMapCase({ type: 'show', kind: 'gis', id });
     setGisResponseView((previous) => ({ version: previous.version + 1, id }));
     const area = gis.records.find(record => record.id === id);
     setLayers((previous) => ({ ...previous, gis: true, ...(area && (landslideAreaOf(area) || area.feature.properties.sourceDatasetId && area.feature.geometry.type === 'Point') ? {landslide: true} : {}) }));
     setPanelCollapsed(false);
-    setGisGroupIds([]);
     setMapMode('2d');
     setMobileView('info');
     resetTools();
@@ -271,7 +259,6 @@ export function ResponseWorkspace({
     appliedAt = revision.at,
     setReportApplied = onReportRevision;
   const [workTaskId, setWorkTaskId] = useState<string | null>(null);
-  const work = useResponseWork(runtime.packet.datasetVersion);
   const [historical, setHistorical] = useState(false);
   const updated = effectiveRevision({ applied: reportApplied, historical });
   const surveyAreas = useMemo(() => surveyConditionAreas(gis.records), [gis.records]);
@@ -324,8 +311,7 @@ export function ResponseWorkspace({
   const displayedGis = useMemo(() => historical ? [] : visibleMapRecords(gis.records, layers, runtime.packet.datasetVersion, incidentSnapshot.hazards, gisCardId), [gis.records, layers, historical, runtime.packet.datasetVersion, incidentSnapshot.hazards, gisCardId]);
 
   useEffect(() => {
-    if (gisCardId && !displayedGis.some(record => record.id === gisCardId)) setGisCardId(null);
-    setGisGroupIds(ids => ids.every(id => displayedGis.some(record => record.id === id)) ? ids : ids.filter(id => displayedGis.some(record => record.id === id)));
+    dispatchMapCase({ type: 'keep-gis', ids: new Set(displayedGis.map(record => record.id)) });
   }, [displayedGis, gisCardId]);
 
   const map2DViewport = useRef<{
@@ -337,9 +323,9 @@ export function ResponseWorkspace({
   const showMappedAreas = () => {
     const points = gis.records.filter(record => record.visible && landslideAreaOf(record))
       .flatMap(record => geometryPositions(record.feature.geometry))
-      .map(([lon, lat]) => { const [x, y] = proj4('EPSG:4326', 'EPSG:32648', [lon, lat]); return { x, y }; });
+      .map(([lon, lat]) => roadProjected(lat, lon));
     if (!points.length) return;
-    resetTools(); navigation.dispatch({type:'reset'}); setGisCardId(null); setGisGroupIds([]);
+    resetTools(); navigation.dispatch({type:'reset'}); closeMapCase();
     setMobileView('map'); setMapMode('2d');
     setLayers(previous => ({...previous, landslide:true}));
     requestAnimationFrame(() => viewControlRef.current?.frameProjected?.(points));
@@ -351,7 +337,7 @@ export function ResponseWorkspace({
     if (!gisCard || !models[0]?.metadata) return;
     const metadata = models[0].metadata;
     const points = geometryPositions(gisCard.feature.geometry).map(([lon,lat]) => {
-      const [x,y] = proj4('EPSG:4326', metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`, [lon,lat]);return {x,y};
+      const [x,y] = proj4('EPSG:4326', crsDefinition(metadata.crs), [lon,lat]);return {x,y};
     });
     const frame = points.length === 1 ? [
       {x:points[0].x - 250, y:points[0].y - 250},
@@ -418,16 +404,6 @@ export function ResponseWorkspace({
     return edits.record({ target: edit.target, change: { kind: 'status', from: current, to: previous },
       note: locale === 'vi' ? 'Hoàn tác thay đổi trước' : 'Undo previous change', reverts: id });
   };
-  // Published landslide areas drawn on this road network; their road links can raise checks.
-  const areaLinks = useMemo(() => gis.records.flatMap(record => {
-    const area = landslideAreaOf(record);
-    return area && area.networkVersion === packet.datasetVersion
-      ? area.roadLinks.map(link => ({ areaId: record.id, areaName: record.name, roadId: link.roadId, relation: link.relation })) : [];
-  }), [gis.records, packet.datasetVersion]);
-  const evidenceWork = useMemo(
-    () => responseWork(packet, incidentSnapshot, reportApplied, areaLinks),
-    [packet, incidentSnapshot, reportApplied, areaLinks]
-  );
   const {
     roads,
     hazards,
@@ -451,54 +427,20 @@ export function ResponseWorkspace({
     analysisImagery.setSelection(selection);
   }};
   const fieldPhotos = usePreparedPhotos(scenarioManifest?.fieldPhotos);
-  const localNetwork=useLocalNetwork(packet.datasetVersion.startsWith('che-tao'),gis.records);
-  const [localAreaId,setLocalAreaId]=useState<string|null>(null);
-  // People the resident app still places at field huts, and whether any road out remains.
-  const presence=useResidentPresence(scenarioManifest?.residentPresence);
-  const households=useMemo(()=>!historical&&localNetwork.network&&presence?assessHouseholdAccess(localNetwork.network,presence.clusters):[],[historical,localNetwork.network,presence]);
-  const [householdId,setHouseholdId]=useState<string|null>(null);
-  const [localRoadId,setLocalRoadId]=useState<string|null>(null);
+  const commune = useCommuneResponse({ packet, snapshot: incidentSnapshot, manifest: scenarioManifest, gisRecords: gis.records,
+    imageryLayers: analysisImagery.layers, ready: snapshotReady, historical, reportApplied });
+  const { work, workTasks, localNetwork, roadAreaLinks, journeyRoads, bases, guidance, rescueDispatch, presence, householdTeams,
+    householdViews, villages, deviceFeed, rescueTrail, currentReports, liveAlerts } = commune;
   const localRoad=localNetwork.network?.roads.find(road=>road.id===localRoadId);
   const showLocalRoads=()=>{
     navigation.dispatch({type:'view',view:navigation.view,list:true});
-    setGisCardId(null);setGisGroupIds([]);
     setLayers(previous=>({...previous,roads:true,localRoads:true}));
-    setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);resetTools();setMobileView('map');
+    closeMapCase();resetTools();setMobileView('map');
     requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(localNetwork.network?.roads.flatMap(road=>road.points)??[]));
   };
-  // Condition signs sit where a mapped extent touches the road, on the main road and the commune roads alike.
-  const roadAreaLinks=useMemo(()=>[...incidentSnapshot.surveyLinks,...(localNetwork.network?.conditions?.areaLinks??[])],[incidentSnapshot.surveyLinks,localNetwork.network]);
-  const journeyRoads=useMemo(()=>[...roads,...(localNetwork.network?.roads??[])],[roads,localNetwork.network]);
-  // Teams muster at the scenario's assembly points on the commune roads.
-  const bases=useMemo(()=>localNetwork.network?rescueBases(responseSites,localNetwork.network.roads):[],[localNetwork.network,responseSites]);
   const [guidanceProposal,setGuidanceProposal]=useState<{destination:{id:string;name:[string,string];projected:{x:number;y:number}};roadIds:string[]}|null>(null);
   const [guidanceTarget,setGuidanceTarget]=useState<DispatchTarget|null>(null);
-  const guidance=useResidentGuidance(localNetwork.network,residentDeviceId,bases);
-  const rescueDispatch=useRescueDispatch(localNetwork.network,bases);
-  // Teams sent to the isolated huts move in the same feed as the other rescue and resident dots.
-  const householdTeams=useMemo(()=>localNetwork.network?householdRescues(localNetwork.network,households,bases):[],[localNetwork.network,households,bases]);
-  const householdMissions=useMemo(()=>householdTeams.map(team=>team.plan),[householdTeams]);
-  // Where each hut cluster stands: cut off, unverified, awaiting a team, or rescued.
-  const imageryCoverage=useMemo(()=>postEventCoverage(analysisImagery.layers,incident.triggeredAt,incident.asOf),[analysisImagery.layers,incident.triggeredAt,incident.asOf]);
-  const householdTeamIds=useMemo(()=>new Set([...householdTeams.map(team=>team.householdId),...(!rescueDispatch.order?.recalledAt&&rescueDispatch.order?.target.id.startsWith('household:')?[rescueDispatch.order.target.id.slice(10)]:[])]),[householdTeams,rescueDispatch.order]);
-  const householdBase=useMemo(()=>householdStatuses(households,imageryCoverage,householdTeamIds,new Set()),[households,imageryCoverage,householdTeamIds]);
-  // People at field huts are relief or verification work alongside the evidence checks.
-  const workTasks=useMemo(()=>[...householdWork(historical?[]:householdBase),...evidenceWork].sort((a,b)=>a.priority-b.priority||a.id.localeCompare(b.id)),[householdBase,evidenceWork,historical]);
-  const assistedHouseholds=useMemo(()=>new Set(workTasks.filter(task=>task.id.startsWith('household:')&&workState(task,work.entries).status==='done').map(task=>task.id.slice(10))),[workTasks,work.entries]);
-  const householdViews=useMemo(()=>historical?[]:householdStatuses(households,imageryCoverage,householdTeamIds,assistedHouseholds),[historical,households,imageryCoverage,householdTeamIds,assistedHouseholds]);
   const household=householdViews.find(item=>item.cluster.id===householdId&&item.status!=='clear');
-  // Villages as reached from the commune's first assembly point, with the huts around each.
-  const villages=useMemo(()=>localNetwork.network?communeVillages(localNetwork.network,householdViews,bases[0]):[],[localNetwork.network,householdViews,bases]);
-  const operationalDeviceFeed=useDeviceFeed(journeyRoads,snapshotReady && !historical && !!localNetwork.network,localNetwork.network?.conditions?.areaLinks,householdMissions,bases);
-  const residentLocation=useResidentLocation(historical?null:localNetwork.network,bases,guidance);
-  const deviceFeed=useMemo(()=>historical?null:mergeLocationFeeds(mergeLocationFeeds(operationalDeviceFeed,residentLocation),rescueDispatch.feed),[operationalDeviceFeed,residentLocation,rescueDispatch.feed,historical]);
-  // The ground rescue teams have covered this session, for the overview's fog of war.
-  const [rescueTrail,setRescueTrail]=useState<ReturnType<typeof createRescueTrail>|null>(null);
-  const rescueTrailMemory=useRef<{dataset:string;trail:ReturnType<typeof createRescueTrail>}|null>(null);
-  useEffect(()=>{const previous=rescueTrailMemory.current;const trail=createRescueTrail(deviceFeed,previous?.dataset===packet.datasetVersion?previous.trail.points():[]);
-    rescueTrailMemory.current={dataset:packet.datasetVersion,trail};setRescueTrail(trail);return trail.dispose;
-  },[deviceFeed,packet.datasetVersion]);
-  const currentReports=useMemo(()=>latestOperationalReports(gis.records),[gis.records]);
   const responseMapRecords=useMemo(()=>{
     const current=new Set(currentReports.map(record=>record.id));
     const devices=new Set(deviceFeed?.getSnapshot().map(device=>device.id)??[]);
@@ -525,15 +467,11 @@ export function ResponseWorkspace({
     if(!order){showToast(['Chưa có tuyến tiếp cận liên thông.','No connected approach route.']);return;}
     journey.setPoint('start',order.points[0],'dispatch:base',locale==='vi'?'Điểm tập kết':'Assembly point',localJourneyRoadIds);
     journey.setPoint('end',order.points.at(-1)!,'dispatch:approach',locale==='vi'?'Điểm tiếp cận':'Approach point',localJourneyRoadIds);
-    setHouseholdId(null);resetTools();journey.setOpen(true);
+    closeMapCase();resetTools();journey.setOpen(true);
   };
   const selectedDeviceId=selectedObjectId?.startsWith('device:')?selectedObjectId.slice(7):selectedObjectId?.startsWith('team:')?selectedObjectId.slice(5):null;
   const [layerSection,setLayerSection]=useState<'map'|'rescue'>('map');
   const [coverageLayers,setCoverageLayers]=useState(defaultCoverageLayers);
-  const liveAlerts=useMemo(()=>historical?[]:latestOperationalReports(gis.records).map(record=>{
-    const submission=submissionOf(record)!;
-    return {id:record.id,name:submission.authorName,at:submission.submittedAt,kind:observationOf(record)?.kind==='help'?'help' as const:'proposal' as const};
-  }),[gis.records,historical]);
   const knownAlerts=useRef<Set<string>|null>(null);
   useEffect(()=>{if(historical)return;const previous=knownAlerts.current;knownAlerts.current=new Set(liveAlerts.map(alert=>alert.id));
     const incoming=previous?liveAlerts.find(alert=>alert.kind==='help'&&!previous.has(alert.id)):null;
@@ -566,7 +504,7 @@ export function ResponseWorkspace({
   const inspectLocalArea=(id:string)=>{
     journey.setOpen(false);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
-    setGisCardId(null);setGisGroupIds([]);setLocalRoadId(null);setLocalAreaId(id);setHouseholdId(null);resetTools();setMobileView('map');
+    dispatchMapCase({type:'show',kind:'area',id});resetTools();setMobileView('map');
     const area=localNetwork.context?.areas.find(item=>item.id===id);
     if(area)focusMapOn([{x:area.center.x-area.radius,y:area.center.y-area.radius},{x:area.center.x+area.radius,y:area.center.y+area.radius}]);
   };
@@ -574,7 +512,7 @@ export function ResponseWorkspace({
     journey.setOpen(false);
     const item=householdViews.find(entry=>entry.cluster.id===id&&entry.status!=='clear');if(!item)return;
     navigation.dispatch({type:'view',view:navigation.view,list:true});
-    setGisCardId(null);setGisGroupIds([]);setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(id);resetTools();setMobileView('map');
+    dispatchMapCase({type:'show',kind:'household',id});resetTools();setMobileView('map');
     focusMapOn([item.projected,...(item.access?[item.access.point]:[])]);
   };
   // A team opens in the detail panel and comes to the middle of the map.
@@ -591,7 +529,7 @@ export function ResponseWorkspace({
   };
   const showHouseholds=()=>{
     const isolated=householdViews.filter(entry=>entry.status!=='clear');if(!isolated.length)return;
-    setGisCardId(null);setGisGroupIds([]);setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);resetTools();setMobileView('map');setMapMode('2d');
+    closeMapCase();resetTools();setMobileView('map');setMapMode('2d');
     requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(isolated.flatMap(entry=>[entry.projected,...(entry.access?[entry.access.point]:[])])));
   };
   const householdAreaName=(id:string)=>localNetwork.context?.areas.find(area=>area.id===id)?.name[locale==='vi'?0:1]??gis.records.find(record=>record.id===id)?.name??id;
@@ -750,15 +688,13 @@ export function ResponseWorkspace({
   };
   const rememberDetailTrigger = () => {
     journey.setOpen(false);
-    setLocalAreaId(null);setHouseholdId(null);
+    closeMapCase();
     const active = document.activeElement;
     if (
       active instanceof HTMLElement &&
       active.closest('#response-panel, .map-toolbar, .workspace-nav')
     )
       detailReturnTarget.current = active;
-    setGisCardId(null);
-    setGisGroupIds([]);
   };
   const revealPanel = () => {
     setPanelCollapsed(false);
@@ -770,7 +706,6 @@ export function ResponseWorkspace({
     routeType?: 'candidate' | 'direct',
     sectionId?: string
   ) => {
-    setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);
     rememberDetailTrigger();
     setCameraIntent(previous=>({kind:'selection',version:previous.version+1}));
     setLayers(previous => ({...previous, communities:true}));
@@ -786,7 +721,6 @@ export function ResponseWorkspace({
   };
   const inspectObject = (id: string) => {
     if (id.startsWith('household:')) { setActiveDialog(null); inspectHousehold(id.slice(10)); return; }
-    setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);
     if (id.startsWith('community:')) {
       selectCommunity(id.slice(10));
       return;
@@ -836,11 +770,10 @@ export function ResponseWorkspace({
     if (hit.type==='road' && localNetwork.network?.roads.some(road=>road.id===hit.id)) {
       journey.setOpen(false);
       navigation.dispatch({type:'view',view:navigation.view,list:true});
-      setLocalAreaId(null);setHouseholdId(null);setGisCardId(null);setGisGroupIds([]);setLocalRoadId(hit.id);resetTools();setMobileView('map');
+      dispatchMapCase({type:'show',kind:'road',id:hit.id});resetTools();setMobileView('map');
       const road=localNetwork.network.roads.find(item=>item.id===hit.id);if(road)focusMapOn(road.points);
       return;
     }
-    setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);
     if (hit.type === 'community') selectCommunity(hit.id);
     else if (
       hit.type === 'road' &&
@@ -1055,7 +988,7 @@ export function ResponseWorkspace({
 
   const mapCaseAvailable=!otherMapTool&&!journey.open&&!activeDialog&&!guidanceTarget;
   const activateOverview=()=>{
-    setLocalAreaId(null);setLocalRoadId(null);setHouseholdId(null);setGisCardId(null);setGisGroupIds([]);
+    closeMapCase();
     navigation.dispatch({type:'view',view:navigation.view,list:true});journey.setOpen(false);resetTools();
   };
   const responseDetailSelected =
@@ -1260,7 +1193,7 @@ export function ResponseWorkspace({
 
         <ResponseDetails onDispatchReport={historical?undefined:dispatchReport}
           renderObject={(objectId,close)=>objectId.startsWith('device:')?<ResidentDeviceDetail onReviewProposal={record=>{const proposal=routeProposalOf(record.feature.properties.dearRouteProposal),device=deviceFeed?.getSnapshot().find(d=>d.id===selectedDeviceId);if(!proposal||!device||!localNetwork.network)return;
-            const roadIds=localNetwork.network.roads.filter(road=>proposal.roadIds.some(id=>id===road.id||id.startsWith(road.id+':part:'))).map(road=>road.id);
+            const roadIds=localNetwork.network.roads.filter(road=>proposal.roadIds.some(id=>id===road.id||uncutRoadId(id)===road.id)).map(road=>road.id);
             setGuidanceProposal({destination:{id:'proposal:'+record.id,name:proposal.name,projected:proposal.end},roadIds});setGuidanceTarget({id:device.id,name:device.name,point:device.point});}}
             onGuidance={()=>{setGuidanceProposal(null);const device=deviceFeed?.getSnapshot().find(d=>d.id===selectedDeviceId);if(device)setGuidanceTarget({id:device.id,name:device.name,point:device.point});}} onDispatch={()=>{const device=deviceFeed?.getSnapshot().find(d=>d.id===selectedDeviceId);if(device)dispatchTo({id:device.id,name:device.name,point:device.point});}}
                   onApproach={()=>{const device=deviceFeed?.getSnapshot().find(d=>d.id===selectedDeviceId);if(device)inspectApproach({id:device.id,name:device.name,point:device.point});}}
@@ -1275,9 +1208,9 @@ export function ResponseWorkspace({
           gisRecord={gisCard}
           gisRecords={gis.records}
           gisRoads={gisCard && landslideAreaOf(gisCard)?.networkVersion === packet.datasetVersion ? roads : []}
-          onCloseGis={() => {setGisCardId(null);setGisGroupIds([]);}}
+          onCloseGis={closeMapCase}
           onEditGis={() => {if(gisCard){gis.select(gisCard.id);setActiveDialog('geodata');}}}
-          onBackToGisGroup={gisCard && gisGroup.length > 1 && gisGroupIds.includes(gisCard.id) ? () => {setGisCardId(null);setMobileView('map');} : undefined}
+          onBackToGisGroup={gisCard && gisGroup.length > 1 && gisGroupIds.includes(gisCard.id) ? () => {dispatchMapCase({type:'back-to-group'});setMobileView('map');} : undefined}
           fieldPhotos={fieldPhotos}
           locale={locale}
           mappedAreas={historical ? [] : gis.records.filter(record => landslideAreaOf(record))}
@@ -1362,9 +1295,8 @@ export function ResponseWorkspace({
                 onGisGroup={(ids) => {
                   navigation.dispatch({type:'view',view:navigation.view,list:true});
                   setPanelCollapsed(false);
-                  setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);resetTools();setMobileView('map');
-                  setGisGroupIds(ids);
-                  setGisCardId(null);
+                  resetTools();setMobileView('map');
+                  dispatchMapCase({ type: 'show-group', ids });
                 }}
                 terrain={mapTerrain}
                 profileOpen={showProfile}
@@ -1509,7 +1441,7 @@ export function ResponseWorkspace({
             enabled={activeDialog!=='layers' && !otherMapTool && !showProfile && !['playing','loading','paused','exporting'].includes(flyoverState.status)}
             onNavigate={point => { const host = workspaceRef.current?.querySelector<HTMLElement>('.map-area'); viewControlRef.current?.panProjected?.(point, host ? detailInset(host) : undefined); }}/>}
 
-          {mapCaseAvailable&&household&&presence&&!localArea&&!localRoad&&<HouseholdCard key={household.cluster.id} item={household} areaName={householdAreaName} locale={locale} onClose={()=>setHouseholdId(null)}
+          {mapCaseAvailable&&household&&presence&&<HouseholdCard key={household.cluster.id} item={household} areaName={householdAreaName} locale={locale} onClose={closeMapCase}
             workStatus={(()=>{const task=workTasks.find(item=>item.id===`household:${household.cluster.id}`);return task?workState(task,work.entries).status:undefined;})()}
             onDispatch={historical?undefined:()=>dispatchTo({id:`household:${household.cluster.id}`,name:household.cluster.name,point:household.projected})}
             onWork={historical?undefined:()=>{setWorkTaskId(`household:${household.cluster.id}`);setActiveDialog('responseWork');}}
@@ -1517,8 +1449,8 @@ export function ResponseWorkspace({
             helipad={(()=>{const pad=localNetwork.network?.places.filter(place=>place.kind==='hlz').map(place=>({place,d:Math.hypot(place.projected.x-household.projected.x,place.projected.y-household.projected.y)})).sort((a,b)=>a.d-b.d)[0];
               return pad?{name:[pad.place.name.replace(/^Helipad$/,'Bãi đáp'),pad.place.name] as [string,string],distanceKm:pad.d/1000}:undefined;})()}
             team={(()=>{const sent=householdTeams.find(entry=>entry.householdId===household.cluster.id);return sent&&deviceFeed?{feed:deviceFeed,id:sent.plan.id,onShow:point=>focusMapOn([point])}:undefined;})()}/>}
-          {mapCaseAvailable&&localArea&&<LocalAreaCard key={localArea.id} area={localArea} photos={fieldPhotos} locale={locale} onClose={()=>setLocalAreaId(null)} linkToJourney/>}
-          {mapCaseAvailable&&localRoad&&layers.roads&&layers.localRoads!==false&&<LocalRoadCard road={localRoad} locale={locale} onClose={()=>setLocalRoadId(null)} onDirections={()=>{setLocalRoadId(null);resetTools();journey.setOpen(true);}}/>}
+          {mapCaseAvailable&&localArea&&<LocalAreaCard key={localArea.id} area={localArea} photos={fieldPhotos} locale={locale} onClose={closeMapCase} linkToJourney/>}
+          {mapCaseAvailable&&localRoad&&layers.roads&&layers.localRoads!==false&&<LocalRoadCard road={localRoad} locale={locale} onClose={closeMapCase} onDirections={()=>{closeMapCase();resetTools();journey.setOpen(true);}}/>}
           {mapMode === '3d' && terrain3DBusy
             ? terrainLoading(progress3D)
             : !mapTerrain &&
@@ -1571,14 +1503,14 @@ export function ResponseWorkspace({
               aria-pressed={journey.open}
               onClick={() => {
                 resetTools();
-                setLocalAreaId(null);setHouseholdId(null);setLocalRoadId(null);setGisCardId(null);setGisGroupIds([]);
+                closeMapCase();
                 journey.setOpen(!journey.open);
               }}
             >
               <UiIcon name="route" /><span>{locale === 'vi' ? 'Tìm đường' : 'Directions'}</span>
             </button>}
             flyoverControl={snapshotReady && (flyoverInput || localNetwork.network) && !historical && <FlyoverBar locale={locale} state={flyoverState} mapMode={mapMode} disabled={!flyoverInput} networkJourney={!!localNetwork.network}
-            onOpen={()=>{resetTools();journey.setOpen(false);setActiveDialog(null);setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);setGisCardId(null);setGisGroupIds([]);}}
+            onOpen={()=>{resetTools();journey.setOpen(false);setActiveDialog(null);closeMapCase();}}
             title={flyoverInput ? locale === 'vi' ? `Từ ${flyoverInput.start[0]} đến ${flyoverInput.end[0]}` : `${flyoverInput.start[1]} to ${flyoverInput.end[1]}` : undefined}
             fileName={flyoverInput ? `hanh-trinh-${[flyoverInput.start[1], flyoverInput.end[1]].join('-').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mp4` : 'DEAR-route.mp4'}
             onRequest3D={() => setMapMode('3d')} controlRef={viewControlRef}/>}
@@ -1715,7 +1647,7 @@ export function ResponseWorkspace({
                 activeId={null}
                 openLabel={locale === 'vi' ? 'Xem chi tiết' : 'View details'}
                 onOpen={id => inspectGisRecord(id, true)}
-                onClose={() => setGisGroupIds([])}
+                onClose={closeMapCase}
               />
             )}
           {locationOpen && (

@@ -55,7 +55,7 @@ describe('local roads on the main map',()=>{
   });
   it('keeps road risk visible in 3D even before the passability status changes',()=>{
     const group=buildScenarioOverlays({metadata,grid:new Float32Array(metadata.grid.shape[0]*metadata.grid.shape[1]).fill(500),
-      elevationAt:()=>500,roads:[{...road,hz:'landslide-risk'}],communities:[],hazards:[],
+      elevationAt:()=>500,roads:[{...road,landslide:'risk'}],communities:[],hazards:[],
       layers:{roads:true,status:true},appearance:{imageryOpacity:1,networkOpacity:.65,labels:'auto',roads:'affected'},
       selectedRoute:null,selectedCommunityId:null,selectedObjectId:null,screenMarkers:true});
     const visible=lines(group).filter(line=>!line.userData.casing);

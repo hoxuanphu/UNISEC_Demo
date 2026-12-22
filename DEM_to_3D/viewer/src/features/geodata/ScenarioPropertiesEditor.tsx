@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
-import type { ScenarioChange, ScenarioTargetType } from '../access/scenarioEdits';
-import type { ScenarioProperties } from '../access/scenarioProperties';
+import type { ScenarioChange, ScenarioTargetType } from '../../domain/response/scenarioEdits';
+import type { ScenarioProperties } from '../../domain/response/scenarioProperties';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 export function ScenarioPropertiesEditor({ value, type, locale, onSave, landingSite }: {
   value: ScenarioProperties; type: ScenarioTargetType; locale: Locale; landingSite?: boolean;

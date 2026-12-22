@@ -3,7 +3,7 @@ import {
   validateGeometryStorageBudget,
 } from "./geometrySession";
 import type { GeometryRecord } from "../../geo/vector/types";
-import type { ScenarioEdit } from "../access/scenarioEdits";
+import type { ScenarioEdit } from "../../domain/response/scenarioEdits";
 export const publishedGisKey = "dear.gis.v2";
 /** JSON object field order is not a data change; feature/edit array order still is. */
 export function gisValueKey(value: unknown): string {

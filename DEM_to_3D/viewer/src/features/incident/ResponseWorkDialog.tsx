@@ -9,7 +9,7 @@ import {
   type ResponseWork,
   type WorkEntry,
   type WorkStatus
-} from './responseWork';
+} from '../../domain/response/responseWork';
 import './response-operations.css';
 import '../geodata/scenario-card.css';
 

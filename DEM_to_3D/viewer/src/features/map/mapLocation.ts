@@ -1,4 +1,5 @@
 import proj4 from 'proj4';
+import { crsDefinition } from '../../geo/projection';
 import type { TerrainData, TerrainMetadata, TerrainPoint } from '../../types/terrain';
 import { projectedToScene, projectedToWgs84 } from '../../terrain/coordinate';
 import { bilinearElevation } from '../../terrain/elevationGrid';
@@ -15,7 +16,7 @@ export function readMapLocation(latitude: number, longitude: number, terrain: Te
   const metadata = terrain.metadata;
   const crs = `${metadata.crs.authority}:${metadata.crs.code}`;
   try {
-    const [x, y] = proj4('EPSG:4326', metadata.crs.proj4 || crs, [longitude, latitude]);
+    const [x, y] = proj4('EPSG:4326', crsDefinition(metadata.crs), [longitude, latitude]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return location;
     location.projected = { x, y }; location.crs = crs;
     location.elevation = bilinearElevation(terrain.grid, metadata, x, y).elevation;

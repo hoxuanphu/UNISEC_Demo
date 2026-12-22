@@ -1,11 +1,11 @@
-import {roadHazardIds} from '../features/incident/roadHazards';
+import {roadHazardIds} from '../domain/roads/roadHazards';
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import schema from './incident-v1.schema.json';
 import type { AnalysisArea, Community, Hazard, IncidentEvidence, IncidentModel, ResponseSite, RoadSegment, RoutingAssumptions } from '../types/dear';
-import type { CommunitySignal } from '../features/incident/responseAssessment';
-import { projectedPathLength } from '../terrain/pathGeometry';
-import { areaM2 } from '../terrain/areaGeometry';
+import type { CommunitySignal } from '../domain/response/responseAssessment';
+import { projectedPathLength } from '../geo/pathGeometry';
+import { areaM2 } from '../geo/areaGeometry';
 
 export type IncidentPacket = {
   schemaVersion: 1;

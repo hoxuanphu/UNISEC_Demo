@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Locale } from '../../types/dear';
 import type { LocationFeed } from '../tracking/deviceFeed';
 import { deviceStatusText } from '../tracking/trackingOverlay';
-import { workStatusText, type WorkStatus } from '../incident/responseWork';
+import { workStatusText, type WorkStatus } from '../../domain/response/responseWork';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import type { HouseholdCut } from './householdIsolation';
 import { householdStatusText, unverifiedText, type HouseholdView } from './householdStatus';

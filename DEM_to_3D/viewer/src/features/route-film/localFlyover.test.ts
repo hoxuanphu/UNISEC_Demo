@@ -2,10 +2,10 @@
 import data from '../../../public/scenarios/che-tao/local-network.json';
 import catalog from '../../../public/scenarios/che-tao/field-photos/photos.json';
 import { validatePhotoCatalog } from '../fieldPhotos/preparedPhotos';
-import { validateLocalNetwork } from './localNetwork';
-import { networkContext } from './networkContext';
+import { validateLocalNetwork } from '../../data/localNetwork';
+import { networkContext } from '../routes/networkContext';
 import { buildLocalFlyover, FILM_STOP_EDGE_M, illustrativePhotoForArea, localRouteStops } from './localFlyover';
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
 const network=validateLocalNetwork(data),context=networkContext(network);
 const points=validatePhotoCatalog(catalog,'/scenarios/che-tao/field-photos/photos.json');
 const photos=new Map(points.map(point=>[point.hazardId,point]));

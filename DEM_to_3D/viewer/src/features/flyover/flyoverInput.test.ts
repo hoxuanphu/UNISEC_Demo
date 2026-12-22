@@ -1,4 +1,4 @@
-import { createLandslideArea } from '../landslides/landslideAreas';
+import { createLandslideArea } from '../../domain/landslides/landslideAreas';
 import { describe, expect, it } from 'vitest';
 import catalog from '../../../public/scenarios/che-tao/imagery/imagery.json';
 import {validateImageryCatalog} from '../imagery/analysisImagery';

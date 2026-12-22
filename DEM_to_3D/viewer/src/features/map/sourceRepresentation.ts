@@ -1,4 +1,4 @@
-import proj4 from 'proj4';
+import { roadProjected } from '../../geo/projection';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Hazard } from '../../types/dear';
 import { observationOf } from '../observations/model';
@@ -6,7 +6,8 @@ import { observationOf } from '../observations/model';
 /** Only source survey stations can share an incident symbol. Nearby reports remain separate evidence. */
 export function representedHazard(record: GeometryRecord, hazards: Hazard[]): Hazard | undefined {
   if (!record.feature.properties.sourceDatasetId || record.feature.geometry.type !== 'Point' || observationOf(record)) return;
-  const [x, y] = proj4('EPSG:4326', 'EPSG:32648', record.feature.geometry.coordinates.slice(0, 2));
+  const [longitude, latitude] = record.feature.geometry.coordinates;
+  const { x, y } = roadProjected(latitude, longitude);
   // Prepared incident coordinates were rounded to metres; survey coordinates retain their precision.
   return hazards.find(hazard => hazard.kind === 'landslide' && Math.hypot(hazard.projected.x - x, hazard.projected.y - y) < 1);
 }

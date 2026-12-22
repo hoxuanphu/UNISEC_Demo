@@ -1,5 +1,7 @@
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
+import { isRoadCutOff } from '../../domain/roads/roadConditions';
+import { journeyRoadIds } from '../../domain/roads/roadSections';
 import { measure, deviceSpeeds, deviceTimeLapse, type DevicePosition } from './deviceFeed';
 import { simulationPoint } from '../routes/routeSimulation';
 import type { RoadSegment } from '../../types/dear';
@@ -9,7 +11,7 @@ export type DispatchTarget = {id:string;name:[string,string];point:Point};
 export type DispatchOrder = {schema:1;id:string;at:number;target:DispatchTarget;teamId:string;baseId:string;points:Point[];roadIds:string[];gapM:number;recalledAt?:number};
 export const dispatchTeamId='CH-05';
 const gap=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
-const allowed=(roads:RoadSegment[])=>roads.filter(road=>road.status!=='blocked'&&!road.landslideAreaId);
+const allowed=(roads:RoadSegment[])=>roads.filter(road=>!isRoadCutOff(road));
 
 /** A dispatch ends on an actual connected road. The remaining offset is never drawn as a path. */
 export function planDispatch(roads:RoadSegment[],bases:readonly RescueBase[],target:DispatchTarget,at:number):DispatchOrder|null {
@@ -32,7 +34,7 @@ export function planDispatch(roads:RoadSegment[],bases:readonly RescueBase[],tar
   }).sort((a,b)=>a.offset-b.offset||a.path.total-b.path.total);
   const best=options[0];if(!best)return null;
   return {schema:1,id:crypto.randomUUID(),at,target,teamId:dispatchTeamId,baseId:best.base.id,points:best.path.points,
-    roadIds:[...new Set(best.route.segs.map(seg=>roads.find(road=>road.id===seg.id)?.id??[...roads].sort((a,b)=>b.id.length-a.id.length).find(road=>seg.id.startsWith(road.id+':part:'))?.id??seg.id))],gapM:gap(best.path.points.at(-1)!,target.point)};
+    roadIds:journeyRoadIds(roads,best.route.segs),gapM:gap(best.path.points.at(-1)!,target.point)};
 }
 /** Stored routes are rechecked against the current road assessment before any movement resumes. */
 export function restoreDispatch(raw:unknown,roads:RoadSegment[],bases:readonly RescueBase[]):DispatchOrder|null {

@@ -1,5 +1,5 @@
 import type { ScenarioRoute } from '../../types/dear';
-import { routeStatus } from './roadConditions';
+import { routeStatus } from '../../domain/roads/roadConditions';
 type Point = {x: number; y: number};
 export type SimulationSnapshot = {
   status: 'idle' | 'playing' | 'paused' | 'finished';

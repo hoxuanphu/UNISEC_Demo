@@ -1,4 +1,5 @@
 import {localMapSource,tileUrl} from '../features/map/localMapSource';
+import { crsDefinition } from '../geo/projection';
 import proj4 from 'proj4';
 import type { TerrainMetadata } from '../types/terrain';
 import type { MapTile } from './regionalBasemap';
@@ -43,7 +44,7 @@ export function createRegionalElevation(metadata: TerrainMetadata, surfaces: Ele
   const local=localMapSource();
   if(local)tiles=local.elevation.tiles;
   const grids = new Map<string, ElevationTile>();
-  const toWgs84 = proj4(metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`, 'EPSG:4326');
+  const toWgs84 = proj4(crsDefinition(metadata.crs), 'EPSG:4326');
   let disposed = false, controller: AbortController | null = null;
   let status: ContextReliefStatus = 'loading';
   const sample = (x: number, y: number): number | undefined => {

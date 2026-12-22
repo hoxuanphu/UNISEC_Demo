@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { preparedPacket, initialHazards, initialRoadSegments, buildScenarioRoutes } from '../../data/fixtures/networkScenario';
-import { assessCommunity } from '../incident/responseAssessment';
+import { assessCommunity } from '../../domain/response/responseAssessment';
 import { createDecisionSnapshot, snapshotFilename } from './decisionSnapshot';
 
 function capture(updated = false, direct = false) {

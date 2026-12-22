@@ -7,7 +7,7 @@ import { mapSymbolSvg, type MapSymbolName } from './mapSymbols';
 import { layoutMarkerGroups, layoutPlaceMarkers, markerPriority, overlaps, type ScreenRect } from './markerLayout';
 import { markerPresentation } from './markerPresentation';
 import type { RoadSegment } from '../types/dear';
-import { roadCondition } from '../features/routes/roadConditions';
+import { roadCondition } from '../domain/roads/roadConditions';
 import { roadConditionSvg } from '../features/map/roadConditionSvg';
 import { absorbedCondition, roadConditionSigns } from '../features/map/roadConditionSigns';
 
@@ -17,7 +17,7 @@ export type ScreenMarkerOptions = {
   roads?: RoadSegment[];
   /** Commune roads and extent links: their signs at a landslide merge into its pin. */
   contextRoads?: RoadSegment[];
-  roadAreaLinks?: import('../features/route-film/localNetwork').LocalRoadAreaLink[];
+  roadAreaLinks?: import('../data/localNetwork').LocalRoadAreaLink[];
   selectedCommunityId: string | null; selectedObjectId: string | null; locale: Locale;
   onSelect: (hit: OverlayHit) => void;
   interactive?: boolean;

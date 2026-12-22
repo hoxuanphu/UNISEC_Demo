@@ -1,4 +1,4 @@
-import type { ResponseWork } from '../incident/responseWork';
+import type { ResponseWork } from '../../domain/response/responseWork';
 import { unverifiedText, type HouseholdView } from './householdStatus';
 
 const lower = (name: string) => name.replace(/^./, c => c.toLocaleLowerCase());

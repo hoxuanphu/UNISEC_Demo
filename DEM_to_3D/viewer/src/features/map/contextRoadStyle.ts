@@ -1,6 +1,6 @@
 import type { RoadSegment } from '../../types/dear';
 import { roadColors, roadStroke } from '../../terrain/roadStyle';
-import { roadCondition } from '../routes/roadConditions';
+import { roadCondition } from '../../domain/roads/roadConditions';
 import { defaultLayerAppearance } from './layerAppearance';
 
 /** Pixel widths shared by map and terrain. Local roads stay subordinate to the

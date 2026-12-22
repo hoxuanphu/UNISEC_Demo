@@ -1,21 +1,20 @@
-import proj4 from 'proj4';
+import { roadProjected, roadGeographic } from '../../../geo/projection';
 
 export type MeasurePoint = { x: number; y: number; lat: number; lng: number };
 export type MeasureMode = 'distance' | 'area' | 'radius' | 'bearing' | 'angle' | 'location';
 /** Measurement modes plus shapes that only the drawing tool creates. */
 export type SketchMode = MeasureMode | 'rectangle';
-const utm48 = '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs';
 
 /** Horizontal grid measurements in the incident's UTM zone, never screen pixels. */
 export function measurementPoint(lat: number, lng: number): MeasurePoint | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 0 || lat > 84 || lng < 102 || lng > 108) return null;
-  const [x, y] = proj4('EPSG:4326', utm48, [lng, lat]);
+  const { x, y } = roadProjected(lat, lng);
   return { x, y, lat, lng };
 }
 
 export function projectedMeasurementPoint(x: number, y: number): MeasurePoint | null {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  const [lng, lat] = proj4(utm48, 'EPSG:4326', [x, y]);
+  const { latitude: lat, longitude: lng } = roadGeographic({ x, y });
   return measurementPoint(lat, lng) ? { x, y, lat, lng } : null;
 }
 

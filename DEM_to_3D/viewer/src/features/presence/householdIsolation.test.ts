@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import data from '../../../public/scenarios/che-tao/local-network.json';
 import presenceJson from '../../../public/scenarios/che-tao/resident-presence.json';
-import { validateLocalNetwork } from '../route-film/localNetwork';
-import { withLocalRoadConditions } from '../route-film/localRoadConditions';
-import { networkContext } from '../route-film/networkContext';
+import { validateLocalNetwork } from '../../data/localNetwork';
+import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
+import { networkContext } from '../routes/networkContext';
 import { assessHouseholdAccess } from './householdIsolation';
 import { validateResidentPresence } from './residentPresence';
 import { householdWork } from './householdWork';
@@ -12,7 +12,7 @@ import { householdRescues } from './householdRescue';
 import { rescueBases } from '../tracking/rescueBase';
 import { validateIncidentPacket } from '../../data/incidentPacket';
 import incident from '../../../public/scenarios/che-tao/v0.3/incident.json';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import { createDeviceFeed, deviceTimeLapse } from '../tracking/deviceFeed';
 
 const network = withLocalRoadConditions(validateLocalNetwork(data));

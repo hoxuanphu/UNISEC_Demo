@@ -1,8 +1,8 @@
 import {ScenarioLinksEditor} from './ScenarioLinksEditor';
 import type { GeometryRecord } from '../../geo/vector/types';
-import { landslideAreaOf } from '../landslides/landslideAreas';
+import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
-import { scenarioProperties } from '../access/scenarioProperties';
+import { scenarioProperties } from '../../domain/response/scenarioProperties';
 import { ScenarioPropertiesEditor } from './ScenarioPropertiesEditor';
 import { ScenarioCoordinatesDialog } from './ScenarioCoordinatesDialog';
 import { EditableTitle } from '../../shared/ui/EditableTitle';
@@ -12,12 +12,12 @@ import type { Locale, RoadStatus } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
 import { roadStatusIcon, roadStatusTone, roadStatusShortLabels } from '../routes/roadStatus';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import { roadGeographic } from '../routes/selectedRoadJourney';
+import { roadGeographic } from '../../geo/projection';
 import {
   editsFor,
   type ScenarioChange,
   type ScenarioEdit
-} from '../access/scenarioEdits';
+} from '../../domain/response/scenarioEdits';
 import {
   scenarioKindLabel,
   type ScenarioOverlay,

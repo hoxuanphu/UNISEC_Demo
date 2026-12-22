@@ -2,7 +2,7 @@ import { useEffect,useRef } from 'react';
 import type * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
 import type { LocationFeed } from './deviceFeed';
-import { roadGeographic } from '../routes/selectedRoadJourney';
+import { roadGeographic } from '../../geo/projection';
 import { createTrackingOverlay } from './trackingOverlay';
 import { POINT_ZOOM } from '../map/selectionScale';
 import './tracked-devices.css';

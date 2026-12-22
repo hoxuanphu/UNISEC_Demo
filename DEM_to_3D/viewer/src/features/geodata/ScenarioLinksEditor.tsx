@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
-import { roadHazardIds, roadsForHazard, sameLinks } from '../incident/roadHazards';
-import type { ScenarioChange } from '../access/scenarioEdits';
+import { roadHazardIds, roadsForHazard, sameLinks } from '../../domain/roads/roadHazards';
+import type { ScenarioChange } from '../../domain/response/scenarioEdits';
 import type { ScenarioOverlay, ScenarioTarget } from './scenarioOverlay';
 import type { Locale } from '../../types/dear';
 

@@ -1,5 +1,5 @@
 import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
-import { roadCondition, routeCondition, type RoadCondition } from './roadConditions';
+import { roadCondition, routeCondition, type RoadCondition } from '../../domain/roads/roadConditions';
 
 /** This label belongs to the local network's difficult/passable class.
  * Unverified incident roads retain their separate "needs checking" wording. */
@@ -17,7 +17,7 @@ export function roadConditionLabel(condition: RoadCondition, locale: Locale, loc
 export function roadConditionMessage(value: RoadSegment | ScenarioRoute, locale: Locale, local = false): string {
   const vi = locale === 'vi', route = 'segs' in value;
   const condition = route ? routeCondition(value) : roadCondition(value);
-  const landslide = route ? value.segs.some(road => road.status === 'blocked' && road.hz === 'landslide') : value.hz === 'landslide';
+  const landslide = route ? value.segs.some(road => road.status === 'blocked' && road.landslide === 'closure') : value.landslide === 'closure';
   return condition === 'blocked' ? landslide
     ? vi ? 'Bị chặn do sạt lở. Không đi qua.' : 'Blocked by a landslide. Do not cross.'
     : vi ? 'Đường bị chặn. Không đi qua.' : 'Road blocked. Do not cross.'

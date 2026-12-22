@@ -1,9 +1,10 @@
 import type { RoadSegment } from '../../types/dear';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
-import { projectedPathLength } from '../../terrain/pathGeometry';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
+import { projectedPathLength } from '../../geo/pathGeometry';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import { simulationPoint } from '../routes/routeSimulation';
-import { analyseRoadJourney } from '../routes/journeyAnalysis';
+import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
+import { isCutSection, uncutRoadId } from '../../domain/roads/roadSections';
 import type { RescueBase } from './rescueBase';
 export type DeviceRole = 'resident' | 'rescue';
 export type DeviceState = 'moving' | 'approaching' | 'waiting' | 'stopped' | 'dispatching' | 'responding' | 'assisting' | 'escorting' | 'arrived'
@@ -52,7 +53,7 @@ const gap=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function routeSegments(segs:readonly RoadSegment[],roads:readonly RoadSegment[]):NonNullable<DevicePlan['segments']> {
   let at=0;
   return segs.map(seg=>{
-    const length=projectedPathLength(seg.points),road=roads.find(r=>r.id===seg.id)??roads.find(r=>r.id===seg.id.split(':part:')[0])??seg;
+    const length=projectedPathLength(seg.points),road=roads.find(r=>r.id===seg.id)??roads.find(r=>r.id===uncutRoadId(seg.id))??seg;
     const part={fromM:at,toM:at+length,road};at+=length;return part;
   });
 }
@@ -120,10 +121,10 @@ export function scheduleSorties(plans:DevicePlan[]):DevicePlan[] {
  * With assembly points (`bases`), a team sets out from the nearest on open roads; without, from
  * half a kilometre back. */
 export function buildDevicePlans(roads:RoadSegment[],links:readonly LocalRoadAreaLink[]=[],bases:readonly RescueBase[]=[]):DevicePlan[] {
-  const candidates=[...new Map(roads.map(road=>[road.id,road])).values()].filter(road=>!road.id.includes(':part:')&&measure(road))
+  const candidates=[...new Map(roads.map(road=>[road.id,road])).values()].filter(road=>!isCutSection(road.id)&&measure(road))
     .sort((a,b)=>projectedPathLength(b.points)-projectedPathLength(a.points)||a.id.localeCompare(b.id));
   const available=candidates.filter(road=>road.status!=='blocked');
-  const clear=available.filter(road=>road.hz!=='landslide-risk');
+  const clear=available.filter(road=>road.landslide!=='risk');
   const local=clear.filter(road=>road.id.startsWith('local-'));
   const corridor=clear.filter(road=>!road.id.startsWith('local-'));
   const cruising=[...new Map([corridor[0],...local,...clear].filter((road):road is RoadSegment=>!!road).map(road=>[road.id,road])).values()].slice(0,4);
@@ -142,7 +143,7 @@ export function buildDevicePlans(roads:RoadSegment[],links:readonly LocalRoadAre
       const oriented={...road,points:first?[...road.points].reverse():road.points},path=measure(oriented);
       if(!path||path.total<35)return[];
       return[{road,path}];
-    })).sort((a,b)=>Number(a.road.hz==='landslide-risk')-Number(b.road.hz==='landslide-risk')||b.path.total-a.path.total||a.road.id.localeCompare(b.road.id));
+    })).sort((a,b)=>Number(a.road.landslide==='risk')-Number(b.road.landslide==='risk')||b.path.total-a.path.total||a.road.id.localeCompare(b.road.id));
     // From the nearest assembly point on open roads, to the side of the closure it can reach; the
     // resident and the team share that path, so the escort is one movement. Without a base,
     // the team waits half a kilometre back on the approach. A supplied, unreachable base does not spawn a team here.

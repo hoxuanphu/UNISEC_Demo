@@ -14,7 +14,7 @@ import { roadColors } from './roadStyle';
 import { buildScenarioOverlays } from './scenarioOverlays';
 import type { TerrainMetadata } from '../types/terrain';
 import type { Line2 } from 'three/examples/jsm/lines/Line2.js';
-import { projectedPathLength } from './pathGeometry';
+import { projectedPathLength } from '../geo/pathGeometry';
 
 describe('DEAR Scenario & Overlays', () => {
   it('validates Che Tao incident metadata and timeline', () => {

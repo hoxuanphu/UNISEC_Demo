@@ -1,9 +1,9 @@
 import { useRef } from 'react';
 import type { Community, Hazard, IncidentModel, Locale, RoadSegment } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import type { ResponseAssessment } from '../../features/incident/responseAssessment';
+import type { ResponseAssessment } from '../../domain/response/responseAssessment';
 import type { ScenarioRoutePair } from '../../types/dear';
-import { roadHazardIds } from '../../features/incident/roadHazards';
+import { roadHazardIds } from '../../domain/roads/roadHazards';
 import { PhotoThumb } from '../../features/fieldPhotos/PhotoThumb';
 import type { PreparedPhotoPoint } from '../../features/fieldPhotos/preparedPhotos';
 import '../../features/incident/incident-panel.css';
@@ -12,7 +12,7 @@ import {
   workState,
   type ResponseWork,
   type WorkEntry
-} from '../../features/incident/responseWork';
+} from '../../domain/response/responseWork';
 
 type Props = {
   incident: IncidentModel;

@@ -8,9 +8,9 @@ import { CommunityDetailView } from '../components/dear/CommunityDetailView';
 import { ObjectDetailView } from '../components/dear/ObjectDetailView';
 import { usePanelScroll } from '../shared/hooks/usePanelScroll';
 import { selectedMapObject } from './workspaceNavigation';
-import { workState } from '../features/incident/responseWork';
+import { workState } from '../domain/response/responseWork';
 import type { ResponsePanelProps } from './responsePanelTypes';
-import type { CommunitySignal } from '../features/incident/responseAssessment';
+import type { CommunitySignal } from '../domain/response/responseAssessment';
 import './response-details.css';
 
 type Props = Pick<

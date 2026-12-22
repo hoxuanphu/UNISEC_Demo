@@ -4,7 +4,7 @@ import { StatusText } from '../../shared/ui/StatusText';
 import { RouteOption } from './RouteOption';
 import { formatRoadLength, roadStatusLabels, roadStatusTone } from './roadStatus';
 import { RouteSections } from './RouteSections';
-import { routeNextAction, selectAccessRoute } from './routeReview';
+import { routeNextAction, selectAccessRoute } from '../../domain/response/routeReview';
 import './access-panel.css';
 
 type Props = {

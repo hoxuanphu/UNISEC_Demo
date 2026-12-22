@@ -1,4 +1,4 @@
-import {roadHazardIds} from '../../features/incident/roadHazards';
+import {roadHazardIds} from '../../domain/roads/roadHazards';
 import { UiIcon } from './UiIcon';
 import React from 'react';
 import type {

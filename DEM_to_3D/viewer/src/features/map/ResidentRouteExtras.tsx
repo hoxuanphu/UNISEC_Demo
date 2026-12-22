@@ -4,10 +4,11 @@ import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
 import { mapPane } from './mapLayerOrder';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
 import { roadConditionSvg } from './roadConditionSvg';
 import { roadColors } from '../../terrain/roadStyle';
-import { routeStatus } from '../routes/roadConditions';
+import { routeStatus } from '../../domain/roads/roadConditions';
+import { uncutRoadId } from '../../domain/roads/roadSections';
 import './resident-route-extras.css';
 import { roadConditionSigns, roadConditionSignLabel } from './roadConditionSigns';
 
@@ -54,7 +55,7 @@ export function ResidentRouteExtras({ mapRef, metadata, alternatives, alerts, co
     // Between the road network and the advised route, so the chosen line always stays on top.
     if (!map.getPane(ALTERNATIVE_PANE)) map.createPane(ALTERNATIVE_PANE).style.zIndex = '305';
     const group = L.layerGroup().addTo(map);
-    const roadId = (id: string) => id.split(':part:')[0];
+    const roadId = uncutRoadId;
     const selectedIds = new Set(selected?.segs.map(road => roadId(road.id)));
     // Shared sections belong to the blue route. A quiet route and its hit target
     // cover only its distinct sections; tapping blue must not select another way.
@@ -98,7 +99,7 @@ export function ResidentRouteExtras({ mapRef, metadata, alternatives, alerts, co
     for (const {road, point, condition} of signs) {
       const at = latLngs([point], metadata)[0];
       if (!at) continue;
-      const landslide = road.hz === 'landslide';
+      const landslide = road.landslide === 'closure';
       const label = roadConditionSignLabel(condition, locale);
       const marker = L.marker(at, { pane: mapPane('selection'), title: label, keyboard: true, bubblingMouseEvents: false, icon: L.divIcon({
         className: `road-condition-sign ${condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${landslide ? ' is-landslide' : ''}${road.id.startsWith('local-') ? ' is-local-road' : ''}`, iconSize: [44, 44], iconAnchor: [22, 22],

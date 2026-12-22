@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { shorelineWeight, createContextAreaOverlay } from './contextAreas';
 import data from '../../public/scenarios/che-tao/local-network.json';
-import { validateLocalNetwork } from '../features/route-film/localNetwork';
-import { networkContext } from '../features/route-film/networkContext';
+import { validateLocalNetwork } from '../data/localNetwork';
+import { networkContext } from '../features/routes/networkContext';
 const context=networkContext(validateLocalNetwork(data));
 afterEach(()=>vi.unstubAllGlobals());
 describe('draped reference polygons',()=>{
