@@ -111,17 +111,37 @@ export function createRegionalBasemap(metadata: TerrainMetadata, transform: THRE
   let imageryStatus: BasemapState['status'] = 'off';
   const cached = new Map<string, { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>; bitmap: ImageBitmap; style: BasemapStyle; tile: MapTile; setDetail: ReturnType<typeof imageryDrape> }>();
   let viewAtlas: ImageryDetailAtlas|null = null, baseAtlas:ImageryDetailAtlas|null=null;
+  // Reproject only once the relief samples are available. One tile can contain
+  // 16k samples and seam vertices, so yield between batches and during gestures.
+  const pending = new Set<THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>>();
+  let batch: ReturnType<typeof setTimeout> | undefined;
+  let moving = false;
+  function refine() {
+    batch = undefined;
+    if (disposed || moving || !enabled || !relief || relief.status === 'loading') return;
+    const deadline = performance.now()+7;
+    for (const mesh of pending) {
+      pending.delete(mesh);
+      const tile: MapTile = mesh.userData.regionalTile;
+      const geometry = tileGeometry(metadata,tile,relief.sample,edges);
+      mesh.geometry.dispose();
+      mesh.geometry = geometry;
+      mesh.visible = mesh.userData.regionalStyle === style;
+      if (performance.now() >= deadline) break;
+    }
+    if (pending.size) batch = setTimeout(refine, 8);
+    publish(imageryStatus);
+  }
   const relief = elevationSurfaces?.length && tiles.length ? createRegionalElevation(metadata, elevationSurfaces,
     planRegionalTiles(metadata, { padding: 1.2, maxZoom: 11, budget: 48 }), () => {
       if (disposed) return;
-      cached.forEach(item => {
-        const geometry = tileGeometry(metadata, item.tile, relief!.sample,edges);
-        item.mesh.geometry.dispose(); item.mesh.geometry = geometry;
-      });
-      publish(imageryStatus);
+      cached.forEach(item => pending.add(item.mesh));
+      clearTimeout(batch);
+      if (pending.size) batch = setTimeout(refine,0);
+      else publish(imageryStatus);
     }) : null;
   const key = (tile: MapTile, nextStyle = style) => `${nextStyle}/${tile.z}/${tile.x}/${tile.y}`;
-  const publish = (status: BasemapState['status']) => { imageryStatus = status; if (!disposed) onState({ status, style, ...(relief ? {relief:relief.status} : {}), provider: style === 'satellite' ? 'configured' : 'eox', loaded: tiles.filter(t => cached.has(key(t))).length, total: tiles.length }); };
+  const publish = (status: BasemapState['status']) => { imageryStatus = status; if (!disposed) onState({ status, style, ...(relief ? {relief:pending.size ? 'loading' : relief.status} : {}), provider: style === 'satellite' ? 'configured' : 'eox', loaded: tiles.filter(t => cached.has(key(t))).length, total: tiles.length }); };
   const load = async (): Promise<void> => {
     controller?.abort(); const run = ++generation;
     if (!enabled || disposed) { publish('off'); return; }
@@ -149,7 +169,14 @@ export function createRegionalBasemap(metadata: TerrainMetadata, transform: THRE
           bitmap = await createImageBitmap(await response.blob(), { imageOrientation: 'flipY' });
           if (disposed || run !== generation) { bitmap.close(); continue; }
           const texture = new THREE.Texture(bitmap); texture.flipY = false; texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = anisotropy; texture.needsUpdate = true;
-          const mesh = new THREE.Mesh(tileGeometry(metadata, tile, relief?.sample,edges), new THREE.MeshLambertMaterial({ map: texture, depthWrite: false, side:THREE.DoubleSide }));
+          const mesh = new THREE.Mesh(relief ? new THREE.BufferGeometry() : tileGeometry(metadata,tile), new THREE.MeshLambertMaterial({ map: texture, depthWrite: false, side:THREE.DoubleSide }));
+          if (relief) {
+            mesh.visible = false;
+            mesh.userData.regionalTile = tile;
+            mesh.userData.regionalStyle = runStyle;
+            pending.add(mesh);
+            if (!moving && batch === undefined && relief.status !== 'loading') batch = setTimeout(refine,0);
+          }
           // The DEM writes depth first. Tiles test against it, but do not occlude
           // finer tiles in the same flat context plane.
           mesh.renderOrder = mapLayerOrder.imagery * 2 + tile.z / 32;
@@ -186,15 +213,21 @@ export function createRegionalBasemap(metadata: TerrainMetadata, transform: THRE
     },
     setBase(atlas:ImageryDetailAtlas|null){baseAtlas=atlas;cached.forEach(item=>item.setDetail.setBase(item.style==='satellite'?atlas:null));},
     setDetail(atlas:ImageryDetailAtlas|null){viewAtlas=atlas;cached.forEach(item=>item.setDetail(item.style==='satellite'?atlas:null));},
+    setMoving(value: boolean) {
+      moving = value;
+      if (!moving && pending.size && batch === undefined) batch = setTimeout(refine,0);
+    },
     setOptions(nextEnabled: boolean, nextStyle: BasemapStyle): void {
       if (enabled === nextEnabled && style === nextStyle) return;
       enabled = nextEnabled; style = nextStyle; tiles = tilesFor(style); group.visible = enabled;
-      cached.forEach(item => { item.mesh.visible = item.style === style; });
+      cached.forEach(item => { item.mesh.visible = item.style === style && item.mesh.geometry.hasAttribute('position'); });
+      if (enabled && pending.size && batch === undefined) batch = setTimeout(refine,0);
       if (enabled) void relief?.load();
       void load();
     },
     retry: () => { if (enabled) void relief?.load(); void load(); },
     dispose(): void {
+      clearTimeout(batch); pending.clear();
       disposed = true; generation++; controller?.abort(); relief?.dispose(); coverage.dispose();
       cached.forEach(({ mesh, bitmap }) => { mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); bitmap.close(); });
       cached.clear(); group.removeFromParent();

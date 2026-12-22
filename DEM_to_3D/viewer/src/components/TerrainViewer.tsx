@@ -36,9 +36,11 @@ import type { GeometryRecord } from '../geo/vector/types';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { MapControls as ThreeMapControls } from 'three/examples/jsm/controls/MapControls.js';
-import type { LoadedModel, TerrainPoint, TerrainMetadata } from '../types/terrain';
+import { showTerrainPreview } from '../terrain/terrainPreview';
+import type { LoadedModel, TerrainData, TerrainPoint, TerrainMetadata } from '../types/terrain';
 import { bilinearElevation } from '../terrain/elevationGrid';
 import { projectedToWgs84, projectedToScene, projectedToPixel, sceneToProjected } from '../terrain/coordinate';
+import { createTerrainLod } from '../terrain/terrainLod';
 import { buildBvh, disposeBvh, disposeObjectResources } from '../terrain/raycast';
 import type { SurfaceProfile } from '../terrain/profile';
 import type { GeographicPlacement } from '../terrain/geographic';
@@ -62,6 +64,7 @@ export type TerrainViewerProps = MapDisplayProps & {
   terrainOverlays?: TerrainOverlayOptions;
   onTerrainOverlayStatus?: (kind: 'contours' | 'sar', message: string | null) => void;
   models: LoadedModel[];
+  previewTerrain?: TerrainData;
   routeEndpoints?: RouteEndpoint[];
   geographicPlacements?: GeographicPlacement[];
   measureMode?: boolean;
@@ -110,7 +113,7 @@ function sampleModel(model: LoadedModel, localPoint: THREE.Vector3): { projected
 }
 
 export function TerrainViewer({
-  models, surfaceLayers, terrainOverlays, onTerrainOverlayStatus, analysisImagery,
+  models, previewTerrain, surfaceLayers, terrainOverlays, onTerrainOverlayStatus, analysisImagery,
   geographicPlacements,
   measureMode = false,
   onPick,
@@ -189,7 +192,7 @@ export function TerrainViewer({
   // down before React detaches the host, while that root is still the document.
   useLayoutEffect(() => {
     const host = hostRef.current;
-    if (!host) return undefined;
+    if (!host || (!models.length && !previewTerrain)) return undefined;
     let invalidate = () => {};
     let balanceBasemapMaterials=()=>{};
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -213,11 +216,23 @@ export function TerrainViewer({
     renderer.setSize(host.clientWidth, host.clientHeight, false);
     renderer.domElement.className = 'terrain-canvas';
     host.appendChild(renderer.domElement);
+    if (!models.length && previewTerrain) {
+      renderer.domElement.className = 'terrain-preview';
+      const release = showTerrainPreview(renderer,host,previewTerrain);
+      return () => {
+        release();
+        renderer.domElement.removeEventListener('webglcontextlost',onContextLost);
+        renderer.dispose();
+        renderer.forceContextLoss();
+        renderer.domElement.remove();
+      };
+    }
     const mapReference = createMapReference(host);
 
     const controls = new ThreeMapControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.18;
+    controls.dampingFactor = 0.28;
+    controls.zoomToCursor = true;
     controls.panSpeed = 1;
     controls.rotateSpeed = 0.7;
     controls.zoomSpeed = 0.85;
@@ -225,12 +240,44 @@ export function TerrainViewer({
     const stopOrbit = () => {if (controls.autoRotate) {controls.autoRotate = false;orbitChangeRef.current?.(false);}};
     controls.target.set(0, 0, 0);
     let markerLayoutDirty = true;
+    let interacting = false, lastLayout = -Infinity;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const finishInteraction = () => {
+      clearTimeout(settleTimer);
+      if (!interacting) return;
+      interacting = false;
+      basemap?.setMoving(false);
+      viewImagery?.setMoving(false);
+      localImagery.setMoving(false);
+      markerLayoutDirty = true;
+      scheduleViewImagery();
+      invalidate();
+    };
+    const trackInteraction = () => {
+      if (flyoverActive || measureModeRef.current) return;
+      if (!interacting) {
+        basemap?.setMoving(true);
+        viewImagery?.setMoving(true);
+        localImagery.setMoving(true);
+      }
+      interacting = true;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(finishInteraction,180);
+      invalidate();
+    };
+    // Clicks also emit "start". Only reduce quality once the camera actually moves.
+    let gesture = false;
+    const startGesture = () => { gesture = true; };
+    const endGesture = () => { gesture = false; };
+    controls.addEventListener('start',startGesture);
+    controls.addEventListener('end',endGesture);
     let scheduleLocalImagery = () => {};
     let scheduleViewImagery = () => {};
     const onControlsChange = (): void => {
       markerLayoutDirty = true;
       invalidate();
-      scheduleViewImagery();
+      if (gesture || interacting) trackInteraction();
+      else scheduleViewImagery();
       host.parentElement?.style.setProperty('--map-bearing', `${THREE.MathUtils.radToDeg(controls.getAzimuthalAngle())}deg`);
     };
     controls.addEventListener('change', onControlsChange);
@@ -259,6 +306,7 @@ export function TerrainViewer({
       return { model, root, group, meshes };
     });
     scene.updateMatrixWorld(true);
+    const terrainLod = createTerrainLod(entries, () => invalidate());
     const primary = entries[0];
     const located = entries.filter(entry => entry.model.metadata);
     const frame = primary?.model.metadata ? basemapFrame(geographicPlacements ? located.map(entry => entry.model.metadata!) : [primary.model.metadata]) : null;
@@ -279,7 +327,7 @@ export function TerrainViewer({
       : null;
     if (basemap) scene.add(basemap.group); else settleRelief();
     const viewImagery = frame && primary ? createViewImagery(() => {
-      const context = (basemap?.group.children ?? []).filter((child): child is THREE.Mesh => (child as THREE.Mesh).isMesh);
+      const context = (basemap?.group.children ?? []).filter((child): child is THREE.Mesh => child.visible && (child as THREE.Mesh).isMesh);
       const points = visibleImageryPoints(frame,primary.group.matrixWorld,camera,[...located.flatMap(entry=>entry.meshes),...context], Math.max(5000,camera.position.distanceTo(controls.target)*2.5));
       return viewImageryTiles(frame,points,detailMaxZoom(),window.matchMedia('(pointer: coarse)').matches?64:256,Math.min(window.matchMedia('(pointer: coarse)').matches?8:32,Math.floor(renderer.capabilities.maxTextureSize/256)));
     }, Math.min(16,renderer.capabilities.getMaxAnisotropy()), atlas => {
@@ -292,7 +340,7 @@ export function TerrainViewer({
     }) : null;
     if(viewImagery)host.append(viewImagery.status);
     // A flyover keeps the imagery it started with: a moving camera would only abort tile requests.
-    scheduleViewImagery=()=>{if(flyoverActive)return;viewImagery?.schedule();scheduleLocalImagery();};
+    scheduleViewImagery=()=>{if(flyoverActive || interacting)return;viewImagery?.schedule();scheduleLocalImagery();};
 
 
     // Use the same neutral illumination for prepared imagery, online draping and context.
@@ -730,6 +778,8 @@ export function TerrainViewer({
       enter: () => {
         interruptCameraTransition(); stopOrbit();
         flyoverActive = true; controls.enabled = false;
+        finishInteraction();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
         if(contextLayer)contextLayer.group.visible=Boolean(flyoverInputRef.current?.context);
         if(flyoverInputRef.current?.retainContext){
           rebuildScenarioOverlays();
@@ -993,9 +1043,20 @@ export function TerrainViewer({
         }
       }
       const moved = controls.update(delta);
-      optionalOverlays.render(() => renderer.render(scene, camera));
+      const moving = interacting || !!cameraTransition || controls.autoRotate;
+      const ratio = moving ? Math.min(window.devicePixelRatio * .8,1) : Math.min(window.devicePixelRatio,2);
+      if (renderer.getPixelRatio() !== ratio) {
+        renderer.setPixelRatio(ratio);
+        flyoverController.resize(renderer.domElement.width,renderer.domElement.height);
+      }
+      const draw = () => renderer.render(scene,camera);
+      optionalOverlays.render(() => {
+        if (measureModeRef.current || pointPickRef.current.active) draw();
+        else terrainLod.render(camera,host.clientHeight,moving,draw);
+      });
       updateFocusMarker();
-      if (markerLayoutDirty) {
+      if (markerLayoutDirty && (!moving || time-lastLayout >= 80)) {
+        lastLayout = time;
         mapReference.update(camera, controls.target, controls.getAzimuthalAngle(), mapModeRef.current, localeRef.current, entries[0]?.model.metadata, entries[0]?.group.matrixWorld);
         referencePoints?.update(camera);contextLayer?.update(camera);endpointLayer?.update(camera);devices?.update();householdLayer.update();
         scenarioMarkers?.update(camera);
@@ -1028,6 +1089,10 @@ export function TerrainViewer({
     onViewReadyRef.current?.();
 
     return () => {
+      clearTimeout(settleTimer);
+      controls.removeEventListener('start',startGesture);
+      controls.removeEventListener('end',endGesture);
+      terrainLod.dispose();
       flyoverRef.current = null;
       flyoverController.dispose();contextLayer?.dispose();endpointLayer?.dispose();devices?.dispose();householdLayer.dispose();stopCoverage();coverageMask?.dispose();window.clearInterval(declutterTimer);window.clearInterval(warningTimer);
       runtimeRef.current = null;
@@ -1088,7 +1153,7 @@ export function TerrainViewer({
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [geographicPlacements, models]);
+  }, [geographicPlacements, models, previewTerrain]);
 
   useEffect(() => { runtimeRef.current?.updateDevices(); }, [deviceFeed,locale,selectedDeviceId]);
   useEffect(() => { runtimeRef.current?.updateCoverage(); }, [rescueCoverage,rescueCoverageOnMap]);

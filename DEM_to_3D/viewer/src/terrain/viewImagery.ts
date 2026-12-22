@@ -42,7 +42,7 @@ export function visibleImageryPoints(metadata: TerrainMetadata, reference: THREE
     };
     // Surface BVH leaves have tight height ranges. A model-wide box includes
     // empty air above valleys and would select a much coarser image than needed.
-    const tree=mesh.geometry.boundsTree??(mesh.geometry.boundsTree=new MeshBVH(mesh.geometry));
+    const tree=mesh.geometry.boundsTree??(mesh.geometry.boundsTree=new MeshBVH(mesh.geometry,mesh.userData.regionalTile ? {maxLeafTris:96} : {}));
     tree.shapecast({
       intersectsBounds:(bounds,isLeaf)=>{
         if(!frustum.intersectsBox(bounds))return false;
@@ -91,7 +91,7 @@ export function createViewImagery(plan: () => MapTile[], anisotropy: number, pub
   let scheduledAt:number|null=null;
   let pendingRequest:Promise<void>|null=null;
   const cancel = () => {clearTimeout(timer);scheduledAt=null;controller?.abort();controller=null;loadingKey='';status.hidden=true;};
-  let held=false;
+  let held=false, moving=false;
   let filmController:AbortController|null=null, filmKey='';
   let pages:Array<{tiles:MapTile[];atlas:ImageryDetailAtlas}>=[];
   const clearFilm=()=>{filmController?.abort();filmController=null;publishBase(null);primeDetail(null);pages.forEach(page=>page.atlas.dispose());pages=[];filmKey='';};
@@ -140,7 +140,7 @@ export function createViewImagery(plan: () => MapTile[], anisotropy: number, pub
     pendingRequest=task;return task;
   };
   const schedule=()=>{
-    if(!enabled||disposed||held)return;
+    if(!enabled||disposed||held||moving)return;
     const now=performance.now();scheduledAt??=now;clearTimeout(timer);
     // Debounce short gestures, but keep refining during a continuous orbit/drag.
     const delay=Math.min(250,Math.max(0,1000-(now-scheduledAt)));
@@ -149,6 +149,10 @@ export function createViewImagery(plan: () => MapTile[], anisotropy: number, pub
   const online=()=>{reconnectInternetDetail();schedule();};
   if(typeof window!=='undefined'){window.addEventListener('online',online);window.addEventListener('offline',schedule);}
   return {status,schedule,
+    setMoving(value:boolean) {
+      moving=value;
+      if (moving && !held) cancel();
+    },
     /** Hold a completed image of the entire film corridor, not the launch view.
      * Releasing it resumes normal camera-based refinement. Failure keeps the last
      * complete image; no partially loaded atlas is ever published. */

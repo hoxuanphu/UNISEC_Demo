@@ -56,7 +56,11 @@ it('cancels stale views, retains the complete image through failure, and retries
  try{
   view.setEnabled(true);await vi.advanceTimersByTimeAsync(250);expect(publish).toHaveBeenLastCalledWith(first);
   view.schedule();await vi.advanceTimersByTimeAsync(250);expect(load).toHaveBeenCalledTimes(1);
-  x=1;view.schedule();await vi.advanceTimersByTimeAsync(250);
+  x=1;view.schedule();
+  view.setMoving(true);view.schedule();await vi.advanceTimersByTimeAsync(1500);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(first.dispose).not.toHaveBeenCalled();
+  view.setMoving(false);view.schedule();await vi.advanceTimersByTimeAsync(250);
   expect(publish).toHaveBeenCalledTimes(1);expect(view.status.hidden).toBe(false);
   x=2;view.schedule();await vi.advanceTimersByTimeAsync(250);expect(signal.aborted).toBe(true);
   expect(first.dispose).not.toHaveBeenCalled();expect(view.status.hidden).toBe(true);

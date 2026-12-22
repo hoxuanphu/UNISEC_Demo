@@ -80,6 +80,7 @@ export function createTerrainOverlays(host: HTMLElement, entries: Entry[], inval
     updateLabels(camera: THREE.Camera) {
       camera.updateMatrixWorld();
       const width = host.clientWidth, height = host.clientHeight;
+      if (!labels.length) return;
       // Respect already visible scenario and imported-data labels as well.
       const hostBox = host.getBoundingClientRect();
       const area = host.closest('.map-area') ?? host;

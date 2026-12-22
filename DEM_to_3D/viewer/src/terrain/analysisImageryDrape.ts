@@ -63,6 +63,7 @@ export function createAnalysisDrape(entries: Entry[], maxTextureSize: number, in
         transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, toneMapped: false
       });
+      material.forceSinglePass = true;
       material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, { analysisMap: uniforms.map, analysisOpacity: uniforms.opacity, analysisRelief: uniforms.relief,
           analysisNormalMatrix: {value: new THREE.Matrix3().getNormalMatrix(source.matrixWorld)},

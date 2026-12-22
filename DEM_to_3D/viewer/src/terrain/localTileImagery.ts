@@ -35,7 +35,7 @@ export function createLocalTileImagery(entries: Entry[], camera: THREE.Camera, m
   const supported = entries.filter(entry => entry.model.tilePyramid && entry.model.metadata && entry.model.tileFiles);
   // Two complete atlas images per model during a swap; total GPU allocation <=64 MiB.
   const size = 2 ** Math.floor(Math.log2(Math.min(2048, maxTextureSize, Math.sqrt(64 * 1024 * 1024 / Math.max(1, supported.length) / 8))));
-  let disposed = false, enabled = true, timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false, enabled = true, moving = false, timer: ReturnType<typeof setTimeout> | undefined;
   const states = supported.map(entry => {
     const metadata = entry.model.tilePyramid!;
     const uniforms = { map: { value: null as THREE.CanvasTexture | null }, window: { value: new THREE.Vector4(0, 0, 1, 1) }, ready: { value: 0 } };
@@ -115,10 +115,17 @@ if (localTileReady > 0.5 && all(greaterThanEqual(localTileUv, vec2(0.0))) && all
     }
   };
   const schedule = () => {
-    if (disposed || !enabled || !states.length) return;
+    if (disposed || moving || !enabled || !states.length) return;
     clearTimeout(timer); timer = setTimeout(() => { for (const state of states) void load(state); }, 250);
   };
   return { schedule,
+    setMoving(value: boolean) {
+      moving = value;
+      if (moving) {
+        clearTimeout(timer);
+        states.forEach(state => state.run?.abort());
+      }
+    },
     setEnabled(value: boolean) { enabled = value; states.forEach(state => { state.uniforms.ready.value = value && state.texture ? 1 : 0; if (!value) state.run?.abort(); }); if (value) schedule(); },
     dispose() { disposed = true; clearTimeout(timer); states.forEach(state => { state.run?.abort(); state.uniforms.ready.value = 0; state.uniforms.map.value = null; state.restores.forEach(restore => restore()); releaseTexture(state.texture); state.texture = null; }); }
   };

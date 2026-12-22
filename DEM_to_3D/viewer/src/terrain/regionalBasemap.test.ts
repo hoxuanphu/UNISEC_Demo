@@ -162,6 +162,12 @@ describe('Regional basemap placement', () => {
       imagery.setVisible(true);imagery.setDetail({...bounds,texture,dispose:()=>texture.dispose()});
       const detail=root.getObjectByName('terrain-detail-imagery')!;
       expect(detail.visible).toBe(true);
+      const patch = detail.children[0].children[0] as THREE.Mesh;
+      const online = imagery.group.children[0] as THREE.Mesh;
+      expect(patch.geometry).toBe(online.geometry);
+      expect(online.geometry.getAttribute('position')).toBe(source.geometry.getAttribute('position'));
+      expect(online.geometry.getAttribute('uv')).not.toBe(source.geometry.getAttribute('uv'));
+      expect((patch.material as THREE.Material).forceSinglePass).toBe(true);
       imagery.setVisible(false);expect(detail.visible).toBe(false);
       imagery.setVisible(true);expect(detail.visible).toBe(true);
       imagery.setDetail(null);expect(detail.visible).toBe(false);expect(dispose).not.toHaveBeenCalled();

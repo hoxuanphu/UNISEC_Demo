@@ -62,7 +62,10 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
   const point = new THREE.Vector3();
   const columns = reference.maxX - reference.minX, rows = reference.maxY - reference.minY;
   for (const source of meshes) {
-    const geometry = source.geometry.clone();
+    // Share immutable vertex data with the DEM and its per-frame LOD selection.
+    const geometry = new THREE.BufferGeometry().setIndex(source.geometry.index);
+    for (const [key,attribute] of Object.entries(source.geometry.attributes)) geometry.setAttribute(key,attribute);
+    geometry.boundingSphere = source.geometry.boundingSphere;
     const relative = inverse.clone().multiply(source.matrixWorld);
     const positions = geometry.getAttribute('position'), uv = new Float32Array(positions.count * 2);
     for (let i = 0; i < positions.count; i++) {
@@ -86,6 +89,7 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
     polygonOffsetUnits: -4, side: THREE.DoubleSide,
   });
+  focusMaterial.forceSinglePass = true;
   focusMaterial.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
       'if(any(lessThan(vMapUv,vec2(0.0))) || any(greaterThan(vMapUv,vec2(1.0)))) discard;\n#include <map_fragment>\nvec2 edge=min(vMapUv,1.0-vMapUv); diffuseColor.a*=smoothstep(0.0,0.015,min(edge.x,edge.y));');
@@ -101,6 +105,7 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
   const clearPatch = (target:THREE.Group) => {
     for (const child of [...target.children]) {
       const mesh = child as THREE.Mesh;
+      if (mesh.userData.sharedTerrain) { target.remove(child); continue; }
       // Attributes belong to the complete terrain mesh; dispose only the patch index.
       for (const key of Object.keys(mesh.geometry.attributes)) mesh.geometry.deleteAttribute(key);
       mesh.geometry.dispose();
@@ -133,12 +138,22 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
   type Detail={texture:THREE.Texture;group:THREE.Group};
   const preparedDetails=new Map<ImageryDetailAtlas,Detail>();
   let activeDetail:Detail|null=null;
-  const createDetail=(atlas:ImageryDetailAtlas):Detail=>{
+  const createDetail=(atlas:ImageryDetailAtlas, film = false):Detail=>{
     const width=atlas.maxX-atlas.minX,height=atlas.maxY-atlas.minY,ratio=2**(atlas.zoom-reference.zoom);
     const texture=atlas.texture.clone(),patch=new THREE.Group();
     texture.repeat.set(columns*ratio/width,rows*ratio/height);
     texture.offset.set((reference.minX*ratio-atlas.minX)/width,(atlas.maxY-reference.maxY*ratio)/height);
-    buildPatch(texture,patch,focusMaterial,mapLayerOrder.imagery*2+.5);
+    if (film) buildPatch(texture,patch,focusMaterial,mapLayerOrder.imagery*2+.5);
+    else for (const source of group.children) {
+      // The shader clips the atlas. Reuse the visible indices instead of scanning
+      // every GLB face on the main thread after each interaction.
+      const mesh = new THREE.Mesh((source as THREE.Mesh).geometry,focusMaterial);
+      mesh.userData.sharedTerrain = true;
+      mesh.matrix.copy(source.matrix);
+      mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = mapLayerOrder.imagery*2+.5;
+      patch.add(mesh);
+    }
     return {texture,group:patch};
   };
   const releaseDetail=(detail:Detail)=>{detail.group.removeFromParent();clearPatch(detail.group);detail.texture.dispose();};
@@ -164,7 +179,7 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
       if(activeDetail&&[...preparedDetails.values()].includes(activeDetail))setDetail(null);
       preparedDetails.forEach(releaseDetail);preparedDetails.clear();return null;
     }
-    if(!preparedDetails.has(atlas))preparedDetails.set(atlas,createDetail(atlas));
+    if(!preparedDetails.has(atlas))preparedDetails.set(atlas,createDetail(atlas,true));
     return preparedDetails.get(atlas)!.texture;
   };
   return {
@@ -212,7 +227,13 @@ export function createTerrainImagery(metadata: TerrainMetadata, terrain: THREE.G
       focusMaterial.dispose();
       focusGroup.removeFromParent();
       group.removeFromParent();
-      group.children.forEach(child => (child as THREE.Mesh).geometry.dispose()); material.dispose();
+      group.children.forEach(child => {
+        const geometry = (child as THREE.Mesh).geometry;
+        geometry.setIndex(null);
+        for (const key of Object.keys(geometry.attributes)) if (key !== 'uv') geometry.deleteAttribute(key);
+        geometry.dispose();
+      });
+      material.dispose();
       atlases.forEach(atlas => { atlas.texture.dispose(); atlas.canvas.width = atlas.canvas.height = 1; });
     }
   };

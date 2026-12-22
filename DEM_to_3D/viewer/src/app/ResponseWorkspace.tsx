@@ -1450,6 +1450,7 @@ export function ResponseWorkspace({
                     surfaceLayers={layers}
                     terrainOverlays={terrainOverlays.options}
                     onTerrainOverlayStatus={(kind, message) => kind === 'sar' ? terrainOverlays.setError(message) : terrainOverlays.setStatus(message)}
+                    previewTerrain={models.length ? undefined : defaultTerrainData ?? undefined}
                     models={models}
                     onOrbitChange={setOrbiting}
                     gisRecords={responseMapRecords}
