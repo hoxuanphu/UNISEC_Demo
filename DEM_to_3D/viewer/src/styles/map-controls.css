@@ -173,6 +173,12 @@
 .workspace .map-area[data-controls-layout] > .map-canvas { top:var(--map-controls-bottom); }
 .workspace .map-area[data-controls-layout] :is(.layers-panel,.map-location-panel,.map-tool-panel,.road-journey-panel,.local-area-card,.field-map-card,.basemap-status,.revision-notice) { top:calc(var(--map-controls-bottom) + 12px); }
 .workspace .map-area[data-controls-layout] :is(.layers-panel,.map-location-panel,.map-tool-panel,.road-journey-panel,.local-area-card,.field-map-card) { max-height:min(calc(100% - var(--map-controls-bottom) - 32px),var(--floating-panel-height,100%)); }
+@media (max-width:900px) {
+  /* Measuring and drawing need the map: on phones their panel is a short bottom sheet. */
+  .workspace .map-area[data-controls-layout] .map-tool-panel { top:auto; max-height:min(360px,48%); }
+  .map-area .map-measure-type .choice-group { display:flex; overflow-x:auto; scrollbar-width:none; }
+  .map-area .map-measure-type .choice-group-option { flex:none; min-width:92px; }
+}
 .workspace .map-area[data-controls-layout] .household-card { max-height:calc(var(--map-controls-space) - 12px); }
 .workspace .map-area[data-controls-layout][data-profile="true"] :is(.road-journey-panel,.local-area-card) { max-height:calc(100% - var(--map-controls-bottom) - var(--map-profile-height,320px) - 24px); }
 

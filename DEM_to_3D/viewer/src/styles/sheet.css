@@ -147,10 +147,12 @@
 .workspace-shell .response-detail-dock .decision-route .route-origin { margin: 0; }
 .workspace-shell .response-detail-dock .route-summary > h2 { margin: 2px 0 0; font-size: 16px; line-height: 1.4; }
 .workspace-shell .response-detail-dock .route-summary .next-action { margin-top: 10px; background: var(--fill); border-radius: 8px; }
+.workspace-shell .response-detail-dock .route-summary .next-action:first-child { margin: 0; padding: 0; background: none; }
 .workspace-shell .response-detail-dock .route-summary .route-metrics { padding: 14px 0 2px; }
 .workspace-shell .response-detail-dock .route-sections { padding-block: 4px 8px; }
 .workspace-shell .response-detail-dock .route-sections-toggle { min-height: 40px; }
 .workspace-shell .response-detail-dock .access-route-choice .route-options { margin-inline: -6px; }
+.workspace-shell .response-detail-dock .access-route-choice .route-card { padding-block: 8px; }
 .workspace-shell .response-detail-dock .access-secondary-tools { margin-top: 12px; }
 .workspace-shell .response-detail-edit { background: var(--sheet-bg); border-top-color: var(--card-line); }
 
