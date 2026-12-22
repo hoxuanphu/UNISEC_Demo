@@ -62,7 +62,7 @@ export function LayersDialog({ coverage, locale, layers, appearance, mapMode, on
   const localRaster=terrainOverlays?.options.sarVisible ? terrainOverlays.options.sar : null;
   const externalRasterActive=!!localRaster || !!terrainOverlays?.busy;
   const imageName=activeImage ? t(...activeImage.name) : terrainOverlays?.busy ? t('Đang đọc GeoTIFF','Reading GeoTIFF') : localRaster ? `${localRaster.name} (3D)` : t('Đã tắt','Off');
-  // Listed top to bottom as drawn: points over lines over areas, then rasters (GIS convention).
+  // Vector groups are listed top to bottom as drawn: points over lines over areas.
   const tiers = [
     { id: 'points', name: t('Ứng phó', 'Response'), rows: [
       hasLocalRoads && row('households', t('Hộ dân cần hỗ trợ', 'Households needing support')),

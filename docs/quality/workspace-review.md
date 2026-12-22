@@ -37,7 +37,7 @@ Chi tiết bền vững nằm ở [bản đồ](../product/cartography.md), [GIS
 
 `check_map_performance.py` kiểm tra vị trí vẫn cập nhật khi camera đứng yên nhưng không tính lại nhãn hoặc dựng terrain liên tục; sau đó kéo và zoom để xác nhận map vẫn cập nhật. Chạy cùng bản production và gói offline. Không dùng ngưỡng FPS theo máy làm điều kiện CI. `coverageFeather.test.ts` so sánh từng pixel giữa xử lý liên tục và chia đợt, kiểm tra nhường luồng và hủy ảnh cũ; kiểm thử terrain giữ tọa độ, UV, vùng NoData và ngân sách tile.
 
-Kiểm tra nhóm lớp đọc từ trên xuống như thứ tự vẽ, độ rõ ảnh phủ độc lập với độ rõ nền, đổi nền không đổi raster và bộ chọn GIS giữ đúng nguồn/ngày/kênh. `check_terrain_overlays.py` giữ FileReader đang chờ, chọn nguồn mới hoặc tắt ảnh rồi mới cho đọc tiếp để xác nhận kết quả cũ không bật lại raster; tắt ảnh cũng phải tắt GeoTIFF riêng đã đọc. Raster riêng được quản lý trong nhóm ảnh phủ, đường đồng mức nằm riêng trong phân tích địa hình.
+Kiểm tra nhóm lớp vector đọc từ trên xuống như thứ tự vẽ, độ rõ ảnh phủ độc lập với độ rõ nền, đổi nền không đổi raster và bộ chọn GIS giữ đúng nguồn/ngày/kênh. `check_terrain_overlays.py` giữ FileReader đang chờ, chọn nguồn mới hoặc tắt ảnh rồi mới cho đọc tiếp để xác nhận kết quả cũ không bật lại raster; tắt ảnh cũng phải tắt GeoTIFF riêng đã đọc. Raster riêng được quản lý trong nhóm ảnh phủ, đường đồng mức nằm riêng trong phân tích địa hình.
 
 `check_strix_imagery.py` kiểm tra ảnh STRIX VV thật, pixel NoData trong suốt, chọn lớp theo nhóm/ngày, đổi từ VH về VV khi nguồn chỉ có VV, attribution, căn vùng phủ, chuyển 2D/3D, nền sáng/tối và bố cục 320 px. Bộ kiểm tra portable chạy cùng luồng này khi chặn Internet. `analysisImagery.test.ts` và `preparedComparison.test.ts` giữ cặp Sentinel-1 riêng với STRIX, không tạo VH/RGB khi thiếu kênh nguồn. `tests/test_strix_sar.py` chạy bằng Python có GDAL/NumPy để kiểm tra công thức công suất sang dB, loại NoData khỏi trung bình, georeferencing và giữ nguyên byte TIFF nguồn.
 
@@ -48,7 +48,7 @@ Kiểm tra nhóm lớp đọc từ trên xuống như thứ tự vẽ, độ rõ
 `test_local_network.py` kiểm tra gắn đầu đường, chia cạnh đích, giữ nguồn gốc và không nối giao cắt nội bộ. Vitest kiểm tra ba cặp làng, tuyến vòng tránh đường đỏ, giới hạn nối điểm, khung 3D, bờ nước mềm và liên kết polygon với ảnh minh họa. `check_local_route_film.py` kiểm tra bản đồ/phim 3D, polygon vàng dùng chung không có icon tâm, timeline luôn hiện, tua/tốc độ, ảnh minh họa, cảnh cuối toàn mạng đường, Anh/Việt và 320–1440 px. Kiểm tra bàn giao dùng tile offline thật và chặn mọi yêu cầu ngoài localhost; tùy chọn xuất MP4 giải mã năm khung từ file 1920×1080 thực để kiểm địa hình, vùng vàng và đường đỏ. CI chỉ thay ảnh nền ngoài bằng tile fixture, không thay graph, DEM hay thuật toán tuyến.
 
 
-`check_map_layer_order.py` kiểm tra các nhóm lớp theo thứ tự Điểm → Đường → Vùng → Tham chiếu → Ảnh phủ → Nền; thứ tự pane thực, cảnh báo trên tuyến, chọn đường trực tiếp và bố cục chỉ đường 2D/3D ở 320–1440 px khi chặn Internet.
+`check_map_layer_order.py` kiểm tra các nhóm lớp theo thứ tự Vùng cứu hộ → Ảnh phủ → Điểm → Đường → Vùng → Tham chiếu → Nền; thứ tự pane thực, cảnh báo trên tuyến, chọn đường trực tiếp và bố cục chỉ đường 2D/3D ở 320–1440 px khi chặn Internet.
 
 
 `check_route_person.py` kiểm tra thiết bị dùng chung khi đổi tuyến hoặc chuyển 2D/3D, không sinh thêm người phát lại trong chế độ điều phối, giữ renderer, tách panel khỏi mặt cắt, mở ảnh/Escape và bố cục 320–1440 px.
