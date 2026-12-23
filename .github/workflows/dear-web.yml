@@ -43,7 +43,7 @@ jobs:
       - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_phase7.py'
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: DEM_to_3D/viewer
