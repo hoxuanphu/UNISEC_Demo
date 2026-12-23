@@ -1,4 +1,5 @@
 import { stopCamera } from './stopCamera';
+import { duplicateRoadIds } from './duplicateRoads';
 import { addCoverageFog } from './coverageFog';
 import { roadGeographic } from '../../geo/projection';
 import { hasRoutePlaceSymbol } from './routePlaceSymbol';
@@ -269,11 +270,13 @@ export function Map2D(props: Props): JSX.Element {
         const contextIds = new Set(scenario.contextRoads?.map(road=>road.id));
         routeRoadDisplay([...scenario.roads,...(scenario.contextRoads??[])], scenario.selectedRoute, Boolean(layers.route && (!propsRef.current.routeGuidance || passable))).forEach(({road, sourceId, routeSelected}) => {
           if (contextIds.has(sourceId) && layers.localRoads===false && !routeSelected) return;
+        const duplicates = duplicateRoadIds(scenario.roads.filter(road => layers.roads && showRoad(roadCondition(road), false, appearance.roads)), scenario.contextRoads ?? []);
           const inspected = scenario.selectedObjectId === `road:${sourceId}`;
           const selected = routeSelected || inspected;
           if (!layers.roads && !routeSelected) return;
           if (!showRoad(roadCondition(road), Boolean(selected), appearance.roads)) return;
           const points = road.points.map(ll).filter((p): p is L.LatLng => p !== null);
+          if (duplicates.has(road.id) && !selected) return;
           const warning = layers.status && roadCondition(road) !== 'open';
           addRoadLayers({ road, sourceId, points, layer: overlay!, selected: Boolean(routeSelected), inspected, warning: Boolean(warning), contextZoom:contextIds.has(sourceId)?map.getZoom():undefined,
             imagery: Boolean(layers.imagery), resident: propsRef.current.routeGuidance || contextIds.has(sourceId) && routeSelected,

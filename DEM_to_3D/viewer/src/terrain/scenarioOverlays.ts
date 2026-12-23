@@ -15,6 +15,7 @@ import { projectedToScene } from './coordinate';
 import { guidedRouteStyle, roadColors, roadStroke, roadSurfaceOffsetM } from './roadStyle';
 import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
 import { routeRoadDisplay } from './routeRoadDisplay';
+import { duplicateRoadIds } from '../features/map/duplicateRoads';
 import { setDrawingLayer, mapLayerOrder } from '../features/map/mapLayerOrder';
 import { defaultLayerAppearance, showRoad, type LayerAppearance } from '../features/map/layerAppearance';
 
@@ -117,6 +118,7 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
     roadGroup.name = 'scenario-roads';
 
     const contextIds = new Set(options.contextRoads?.map(road=>road.id));
+    const duplicates = duplicateRoadIds(roads.filter(road => layers.roads && showRoad(roadCondition(road), false, (options.appearance ?? defaultLayerAppearance).roads)), options.contextRoads ?? []);
     routeRoadDisplay([...roads,...(options.contextRoads??[])], selectedRoute, Boolean(layers.route)).forEach(({road, sourceId, routeSelected}) => {
       if (contextIds.has(sourceId) && layers.localRoads===false && !routeSelected) return;
       if (road.points.length < 2) return;
@@ -127,6 +129,7 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
       const isPartOfSelectedRoute = routeSelected;
       const routeVisible = Boolean(isPartOfSelectedRoute && layers.route);
       if (!layers.roads && !routeVisible) return;
+      if (duplicates.has(road.id) && !routeVisible && !isRoadSelected) return;
       const appearance = options.appearance ?? defaultLayerAppearance;
       const condition = roadCondition(road);
       const hasWarning = !!layers.status && condition !== 'open';
