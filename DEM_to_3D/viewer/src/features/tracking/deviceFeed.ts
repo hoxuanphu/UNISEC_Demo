@@ -1,3 +1,5 @@
+import { isCommuneRoad } from '../../domain/roads/communeRoads';
+import { walkMetresPerSecond } from '../../domain/roads/travelSpeed';
 import type { RoadSegment } from '../../types/dear';
 import type { LocalRoadAreaLink } from '../../data/localNetwork';
 import { projectedPathLength } from '../../geo/pathGeometry';
@@ -80,7 +82,7 @@ export type DevicePlan = {
   };
 };
 /** Field speeds in m/s: walking, a rescue motorbike on a mountain road, and the slower escort back. */
-export const deviceSpeeds = { walk: 1.3, rescue: 7, escort: 2.5 } as const;
+export const deviceSpeeds = { walk: walkMetresPerSecond, rescue: 7, escort: 2.5 } as const;
 /** The scenario runs as a time-lapse: one screen second is this many field seconds, so walking
  * reads as movement at commune scale while the walk-to-motorbike ratio stays true. */
 export const deviceTimeLapse = 8;
@@ -242,8 +244,8 @@ function planDevices(
     .sort((a, b) => projectedPathLength(b.points) - projectedPathLength(a.points) || a.id.localeCompare(b.id));
   const available = candidates.filter((road) => road.status !== 'blocked');
   const clear = available.filter((road) => road.landslide !== 'risk');
-  const local = clear.filter((road) => road.id.startsWith('local-'));
-  const corridor = clear.filter((road) => !road.id.startsWith('local-'));
+  const local = clear.filter((road) => isCommuneRoad(road));
+  const corridor = clear.filter((road) => !isCommuneRoad(road));
   const cruising = [
     ...new Map(
       [corridor[0], ...local, ...clear].filter((road): road is RoadSegment => !!road).map((road) => [road.id, road])
@@ -267,7 +269,7 @@ function planDevices(
   const rendezvous: Point[] = [];
   const closures = candidates
     .filter((road) => road.status === 'blocked')
-    .sort((a, b) => Number(b.id.startsWith('local-')) - Number(a.id.startsWith('local-')) || a.id.localeCompare(b.id));
+    .sort((a, b) => Number(isCommuneRoad(b)) - Number(isCommuneRoad(a)) || a.id.localeCompare(b.id));
   let missions = 0;
   for (const closed of closures) {
     if (missions === 2) break;
@@ -296,7 +298,7 @@ function planDevices(
       const meeting = simulationPoint(approach, Math.max(0, approach.total - 8));
       // The commune roads and the corridor roads are separate datasets with no shared junctions:
       // route on the one the closure belongs to, or the base snaps to a road that leads nowhere.
-      const network = roads.filter((candidate) => candidate.id.startsWith('local-') === road.id.startsWith('local-'));
+      const network = roads.filter((candidate) => isCommuneRoad(candidate) === isCommuneRoad(road));
       return (
         bases
           .flatMap((base) => {

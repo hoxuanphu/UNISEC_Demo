@@ -20,8 +20,6 @@ export type NavigationState = {
 export const OFF_ROUTE_M = 60;
 /** Within this of the end, the resident has arrived. */
 export const ARRIVED_M = 30;
-/** Walking on mountain roads and tracks, in metres a minute (about 3 km/h). */
-export const WALK_M_PER_MIN = 50;
 
 const length = (points: readonly Point[]) =>
   points.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0), 0);

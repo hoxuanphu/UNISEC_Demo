@@ -2,7 +2,8 @@ import { localeTag, translator } from '../../shared/i18n/translate';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Locale, ScenarioRoute } from '../../types/dear';
 import type { LocationFeed } from '../tracking/deviceFeed';
-import { navigationState, routeSteps, OFF_ROUTE_M, WALK_M_PER_MIN, type Turn } from './navigation';
+import { walkMetresPerMinute } from '../../domain/roads/travelSpeed';
+import { navigationState, routeSteps, OFF_ROUTE_M, type Turn } from './navigation';
 
 type Point = { x: number; y: number };
 const noSubscription = () => () => undefined;
@@ -87,7 +88,7 @@ export function CitizenNavigation({
       : turn === 'right'
         ? t('Rẽ phải', 'Turn right')
         : t('Đi thẳng', 'Continue');
-  const minutes = state ? Math.max(1, Math.round(state.remainingM / WALK_M_PER_MIN)) : 0;
+  const minutes = state ? Math.max(1, Math.round(state.remainingM / walkMetresPerMinute)) : 0;
   return (
     <>
       <div
