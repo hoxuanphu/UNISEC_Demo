@@ -1,5 +1,4 @@
 import {describe,expect,it} from 'vitest';
-import * as THREE from 'three';
 import proj4 from 'proj4';
 import {terrainBoundaryEdges,closeTerrainSeams} from './terrainSeams';
 import {validateMetadata} from './validation';

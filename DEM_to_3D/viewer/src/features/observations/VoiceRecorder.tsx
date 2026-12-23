@@ -152,7 +152,7 @@ export function VoiceRecorder({
       deadline.current = setTimeout(() => {
         if (r.state !== "inactive") r.stop();
       }, voiceLimit.seconds * 1000);
-    } catch (e) {
+    } catch {
       clear();
       if (alive.current && id === version.current) {
         setState("idle");

@@ -29,7 +29,6 @@ type Props = Pick<
   | 'onSelectCommunity'
   | 'onInspectObject'
   | 'onRevealPanel'
-  | 'onOpenDialog'
 > & {
   /** Prepared survey photos by hazard ID. */
   fieldPhotos?: Map<string, PreparedPhotoPoint>;
@@ -63,7 +62,7 @@ export function ResponsePanel({
   onSelectCommunity,
   onInspectObject,
   onRevealPanel,
-  onOpenDialog, fieldPhotos, households, onSelectHousehold, onShowHouseholds, rescueView, residentDevices, communityExtra
+  fieldPhotos, households, onSelectHousehold, onShowHouseholds, rescueView, residentDevices, communityExtra
 }: Props): JSX.Element {
   const {
     view,

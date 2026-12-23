@@ -1,4 +1,4 @@
-import * as L from 'leaflet';
+import type * as L from 'leaflet';
 import type { CoverageLayers, CoverageSpot } from '../presence/rescueCoverage';
 type Point = { x: number; y: number };
 const colour = { need: '#e53935', unverified: '#f29900', team: '#26a65b', rescued: '#9aa3ad' } as const;

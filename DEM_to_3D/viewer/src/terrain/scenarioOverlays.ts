@@ -19,7 +19,6 @@ import { duplicateRoadIds } from '../features/map/duplicateRoads';
 import { setDrawingLayer, mapLayerOrder } from '../features/map/mapLayerOrder';
 import { defaultLayerAppearance, showRoad, type LayerAppearance } from '../features/map/layerAppearance';
 
-import type { OverlayHit } from '../features/map/mapContracts';
 import { contextRoadStyle } from '../features/map/contextRoadStyle';
 import { roadCondition } from '../domain/roads/roadConditions';
 

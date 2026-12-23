@@ -1,5 +1,5 @@
 import {LineGeometry} from 'three/examples/jsm/lines/LineGeometry.js';
-import {LineMaterial} from 'three/examples/jsm/lines/LineMaterial.js';
+import type {LineMaterial} from 'three/examples/jsm/lines/LineMaterial.js';
 
 /** Drape intersections can differ by less than GPU float precision. Drop consecutive
  * coincident vertices before a screen-space extrusion normalises their direction. */

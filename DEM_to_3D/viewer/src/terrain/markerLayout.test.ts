@@ -1,4 +1,3 @@
-import {poiMetrics,markerSize} from './poiFrame';
 import {placeMapLabel} from './markerLayout';
 import { describe, expect, it } from 'vitest';
 import { layoutMarkerGroups, layoutPlaceMarkers, markerPriority, overlaps } from './markerLayout';

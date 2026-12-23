@@ -191,7 +191,7 @@ export function buildDevicePlans(roads:RoadSegment[],links:readonly LocalRoadAre
   return scheduleSorties(plans).sort((a,b)=>a.role.localeCompare(b.role)||a.id.localeCompare(b.id));
 }
 function locate(plan:DevicePlan,clock:number,updatedAt:number,repeat=true):DevicePosition {
-  let stationM=plan.path.total*plan.from,state:DeviceState='stopped';
+  let stationM:number,state:DeviceState;
   if(plan.script){
     const {legs,cycle,end}=plan.script;
     const safeStop=plan.holdAtAccess?legs.find(leg=>leg.state==='waiting')?.until:plan.role==='resident'?legs.find(leg=>leg.state==='arrived')?.until:undefined;

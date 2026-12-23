@@ -1,7 +1,7 @@
 export type TileLevelMetadata = { zoom: number; width_px: number; height_px: number; columns: number; rows: number; pixel_size_x: number; pixel_size_y: number };
 export type TilePyramidMetadata = { schema_version: 1; asset_id: string; format: 'webp'; quality: number; tile_size: number; gutter_px: number; min_zoom: number; max_zoom: number; bounds_projected: { min_x: number; min_y: number; max_x: number; max_y: number }; crs: { authority: string; code: number; linear_unit: string }; orientation: { origin: 'top_left'; x: 'east'; y: 'north_to_south' }; levels: TileLevelMetadata[]; source: string };
 const rootKeys = new Set(['schema_version','asset_id','format','quality','tile_size','gutter_px','min_zoom','max_zoom','bounds_projected','crs','orientation','levels','source']);
-const safeText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\/\0]/.test(value);
+const safeText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[/\0]/.test(value);
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const fail = (message: string): never => { throw new Error('Invalid tile metadata: ' + message); };
 export function validateTilePyramidMetadata(value: unknown): TilePyramidMetadata {

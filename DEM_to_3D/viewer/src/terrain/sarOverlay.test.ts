@@ -58,8 +58,8 @@ it('shades existing triangles for all models and restores arrays, geometry and t
     expect(mesh.geometry.getAttribute('position').array).toEqual(geometry.getAttribute('position').array);
     expect(mesh.geometry.getAttribute('sarUv').getX(0)).toBeCloseTo(0.375);
     expect(other.material).not.toBe(original[1]);
-    const shader = { uniforms: {} as Record<string, { value: any }>, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <color_fragment>\n#include <map_fragment>\n#include <alphamap_fragment>' };
-    (mesh.material as THREE.Material[])[0].onBeforeCompile(shader as any, {} as any);
+    const shader = { uniforms: {} as Record<string, { value: THREE.Texture & number }>, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <color_fragment>\n#include <map_fragment>\n#include <alphamap_fragment>' };
+    (mesh.material as THREE.Material[])[0].onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     expect(hook).toHaveBeenCalled();
     expect(shader.fragmentShader.indexOf('tile-detail')).toBeLessThan(shader.fragmentShader.indexOf('sarSample'));
     expect(shader.uniforms.sarOpacity.value).toBe(0.65);
@@ -69,7 +69,7 @@ it('shades existing triangles for all models and restores arrays, geometry and t
   expect(() => surface.render(false, false, 1, () => {
     expect((mesh.material as THREE.MeshStandardMaterial[])[0].map).toBeNull();
     const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <alphamap_fragment>' };
-    (mesh.material as THREE.Material[])[0].onBeforeCompile(shader as any, {} as any);
+    (mesh.material as THREE.Material[])[0].onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     expect(shader.uniforms.sarOpacity.value).toBe(0);
     expect(shader.fragmentShader).toContain('sarSample.a * sarOpacity');
     expect(shader.fragmentShader).toContain('vSarUv.x >= 0.0');

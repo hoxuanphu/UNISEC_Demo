@@ -124,7 +124,8 @@ export function voiceFileDuration(
       audio.removeAttribute("src");
       audio.load();
       URL.revokeObjectURL(url);
-      error ? reject(error) : resolve(duration);
+      if (error) reject(error);
+      else resolve(duration);
     };
     const check = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0)

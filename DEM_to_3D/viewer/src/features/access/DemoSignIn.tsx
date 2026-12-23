@@ -3,7 +3,6 @@ import { accessMessages } from './locales';
 import { useState } from 'react';
 import type { Community, Locale } from '../../types/dear';
 import { managerName, type DemoRole } from './demoSession';
-import { UiIcon } from '../../shared/ui/UiIcon';
 import './access.css';
 export function DemoSignIn({
   locale,

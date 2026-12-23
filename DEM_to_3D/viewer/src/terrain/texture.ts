@@ -1,4 +1,5 @@
-import { Texture, SRGBColorSpace, Mesh, MeshStandardMaterial } from 'three';
+import type { Mesh} from 'three';
+import { Texture, SRGBColorSpace, MeshStandardMaterial } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { LoadedModel } from '../types/terrain';
 import { TerrainAssetError } from './validation';

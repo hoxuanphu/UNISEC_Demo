@@ -4,6 +4,8 @@ import { GeometryError, isPolygon, type GeometryRecord, type VectorGeometry } fr
 import { coverageMethod, polygonCoverage } from '../../geo/vector/polygonCoverage';
 import { kmlAltitudeMode, kmlAltitudeModeKey, type KmlAltitudeMode } from './kmlMetadata';
 
+// Control characters are not allowed in XML 1.0.
+// eslint-disable-next-line no-control-regex
 const escape = (value: string) => value.replace(/[<>&"']/g,char=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[char]!)).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
 function orientRing(ring: Position[], outer: boolean): Position[] {
   const signed=ring.slice(0,-1).reduce((sum,p,i)=>sum+p[0]*ring[i+1][1]-ring[i+1][0]*p[1],0);

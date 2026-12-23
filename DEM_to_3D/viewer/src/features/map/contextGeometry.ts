@@ -1,5 +1,5 @@
 import type {ResponsePriority} from '../../domain/landslides/responsePriority';
-﻿/** Read-only reference geometry, separate from incident findings and routing state. */
+/** Read-only reference geometry, separate from incident findings and routing state. */
 export type ContextArea = {
   id: string;
   name: [vi: string, en: string];

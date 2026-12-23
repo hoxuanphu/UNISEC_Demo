@@ -18,7 +18,7 @@ const noSubscription=()=>()=>undefined;
 type ResidentRow=Omit<DevicePosition,'point'|'stationM'>;
 const stranded=(device:Pick<DevicePosition,'role'|'state'|'closureRoadId'>)=>device.role==='resident'&&!!device.closureRoadId&&['waiting','approaching','assisting'].includes(device.state);
 function useResidentRows(feed:LocationFeed|null) {
-  const value=useSyncExternalStore(feed?.subscribe??noSubscription,()=>JSON.stringify(feed?.getSnapshot().filter(device=>device.role==='resident').map(({point,stationM,...device})=>device)??[]));
+  const value=useSyncExternalStore(feed?.subscribe??noSubscription,()=>JSON.stringify(feed?.getSnapshot().filter(device=>device.role==='resident').map(({point:_point,stationM:_stationM,...device})=>device)??[]));
   return JSON.parse(value) as ResidentRow[];
 }
 /** When this phone's owner last asked for rescue from the app, if they have. */

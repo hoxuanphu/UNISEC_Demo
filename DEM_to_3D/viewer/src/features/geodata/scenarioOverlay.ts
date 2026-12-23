@@ -1,4 +1,3 @@
-import {poiGeometry} from '../map/poiGeometry';
 import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { SELECTED_PIN, selectedPinSvg } from '../../terrain/poiFrame';
 import * as L from 'leaflet';

@@ -1183,7 +1183,6 @@ export function ResponseWorkspace({
           onSelectCommunity={selectCommunity}
           onInspectObject={inspectObject}
           onRevealPanel={revealPanel}
-          onOpenDialog={setActiveDialog}
           households={householdViews}
           onSelectHousehold={inspectHousehold}
           onShowHouseholds={showHouseholds}
