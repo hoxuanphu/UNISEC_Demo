@@ -13,10 +13,39 @@ export type RoadAnchor = {
   station: number;
   distance: number;
 };
+type Extent = { left: number; bottom: number; right: number; top: number };
+/** Road points never change in place, so each path is measured once; null marks unusable points. */
+const extents = new WeakMap<readonly Point[], Extent | null>();
+function roadExtent(points: readonly Point[]): Extent | null {
+  let extent = extents.get(points);
+  if (extent !== undefined) return extent;
+  extent = { left: Infinity, bottom: Infinity, right: -Infinity, top: -Infinity };
+  for (const { x, y } of points) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      extent = null;
+      break;
+    }
+    extent.left = Math.min(extent.left, x);
+    extent.right = Math.max(extent.right, x);
+    extent.bottom = Math.min(extent.bottom, y);
+    extent.top = Math.max(extent.top, y);
+  }
+  extents.set(points, extent);
+  return extent;
+}
+
+/** Nearest point on any road; the lower road ID wins between equally near roads. */
 export function nearestRoadAnchor(roads: RoadSegment[], point: Point, maxDistance = 100): RoadAnchor | null {
   let best: RoadAnchor | null = null;
-  for (const road of [...roads].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (road.points.length < 2 || road.points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) continue;
+  for (const road of roads) {
+    const extent = road.points.length < 2 ? null : roadExtent(road.points);
+    if (!extent) continue;
+    const away = Math.hypot(
+      Math.max(extent.left - point.x, 0, point.x - extent.right),
+      Math.max(extent.bottom - point.y, 0, point.y - extent.top)
+    );
+    if (away > (best?.distance ?? maxDistance)) continue;
+    const earlier = best !== null && road.id.localeCompare(best.roadId) < 0;
     let station = 0;
     for (let i = 1; i < road.points.length; i++) {
       const a = road.points[i - 1],
@@ -28,7 +57,7 @@ export function nearestRoadAnchor(roads: RoadSegment[], point: Point, maxDistanc
       const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (length * length))),
         p = t * length < 0.001 ? a : (1 - t) * length < 0.001 ? b : { x: a.x + t * dx, y: a.y + t * dy },
         distance = Math.hypot(point.x - p.x, point.y - p.y);
-      if (!best || distance < best.distance)
+      if (!best || distance < best.distance || (earlier && best.roadId !== road.id && distance === best.distance))
         best = {
           point: p,
           roadId: road.id,

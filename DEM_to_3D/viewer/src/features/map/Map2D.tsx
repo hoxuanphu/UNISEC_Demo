@@ -108,9 +108,11 @@ export function Map2D(props: Props): JSX.Element {
       ? scene.hazards.filter((hazard) => hazardLayerVisible(hazard, scene.layers)).map((hazard) => hazard.projected)
       : [];
   }, [props.scenarioProps?.hazards, props.scenarioProps?.layers]);
+  // Snapping converts every road to geographic points; only the measuring and drawing tools need it.
+  const snapping = props.measurementOpen || Boolean(props.drawOpen);
   const geometry = useMemo(
-    () => measurementGeometry(props.scenarioProps, props.locale ?? 'vi'),
-    [props.scenarioProps, props.locale]
+    () => measurementGeometry(snapping ? props.scenarioProps : undefined, props.locale ?? 'vi'),
+    [snapping, props.scenarioProps, props.locale]
   );
   const [mapReady, setMapReady] = useState(false);
   const [overviewRaster, setOverviewRaster] = useState<Raster2D | null>(null);
