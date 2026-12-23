@@ -126,7 +126,7 @@ if (localTileReady > 0.5 && all(greaterThanEqual(localTileUv, vec2(0.0))) && all
         states.forEach(state => state.run?.abort());
       }
     },
-    setEnabled(value: boolean) { enabled = value; states.forEach(state => { state.uniforms.ready.value = value && state.texture ? 1 : 0; if (!value) state.run?.abort(); }); if (value) schedule(); },
+    setEnabled(value: boolean) { enabled = value; states.forEach(state => { state.uniforms.ready.value = value && state.texture ? 1 : 0; if (!value) state.run?.abort(); }); invalidate(); if (value) schedule(); },
     dispose() { disposed = true; clearTimeout(timer); states.forEach(state => { state.run?.abort(); state.uniforms.ready.value = 0; state.uniforms.map.value = null; state.restores.forEach(restore => restore()); releaseTexture(state.texture); state.texture = null; }); }
   };
 }

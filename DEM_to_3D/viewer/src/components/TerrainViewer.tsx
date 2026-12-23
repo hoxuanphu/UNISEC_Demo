@@ -196,6 +196,8 @@ export function TerrainViewer({
     if (!container || (!models.length && !previewTerrain)) return undefined;
     const host = container;
     let invalidate = () => {};
+    let forceRender = false;
+    const invalidateImmediate = () => { forceRender = true; invalidate(); };
     let balanceBasemapMaterials=()=>{};
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const scene = new THREE.Scene();
@@ -387,8 +389,8 @@ export function TerrainViewer({
         }
       });
     }));
-    const localImagery = createLocalTileImagery(entries, camera, renderer.capabilities.maxTextureSize, () => invalidate());
-    const analysisDrape = createAnalysisDrape(entries, renderer.capabilities.maxTextureSize, () => invalidate(), Math.min(16, renderer.capabilities.getMaxAnisotropy()), setImageryState);
+    const localImagery = createLocalTileImagery(entries, camera, renderer.capabilities.maxTextureSize, () => invalidateImmediate());
+    const analysisDrape = createAnalysisDrape(entries, renderer.capabilities.maxTextureSize, () => invalidateImmediate(), Math.min(16, renderer.capabilities.getMaxAnisotropy()), setImageryState);
     analysisRef.current = analysisDrape;
     analysisDrape.set(analysisPropsRef.current?.rasters ?? [], analysisPropsRef.current?.opacity ?? 1);
     scheduleLocalImagery = localImagery.schedule;
@@ -410,10 +412,10 @@ export function TerrainViewer({
       balanceBasemapMaterials();
       ambient.intensity = Math.PI * (layers?.hillshade === false ? 1 : .54);
       sun.intensity = Math.PI * (layers?.hillshade === false ? 0 : .60);
-      invalidate();
+      invalidateImmediate();
     };
     updateSurface();
-    const optionalOverlays = createTerrainOverlays(host, entries, () => { markerLayoutDirty = true; invalidate(); }, (kind, message) => overlayPropsRef.current.onTerrainOverlayStatus?.(kind, message));
+    const optionalOverlays = createTerrainOverlays(host, entries, () => { markerLayoutDirty = true; invalidateImmediate(); }, (kind, message) => overlayPropsRef.current.onTerrainOverlayStatus?.(kind, message));
     overlaysRef.current = optionalOverlays;
     if (overlayPropsRef.current.terrainOverlays) optionalOverlays.setOptions(overlayPropsRef.current.terrainOverlays);
 
@@ -1065,11 +1067,13 @@ export function TerrainViewer({
       // Export renders its own frames; playback drives the camera instead of the controls.
       if (flyoverController.exporting) { releaseMapFrame(); return false; }
       if (flyoverActive) { releaseMapFrame(); return flyoverController.frame(time); }
-      // Keep input and browser compositing responsive while a map frame is still on the GPU.
-      if (gl2 && mapFrame) {
+      // Throttle continuous animations while a frame is still on the GPU,
+      // while discrete state changes (layer/imagery toggles) render immediately.
+      if (!forceRender && gl2 && mapFrame) {
         if (gl2.clientWaitSync(mapFrame,0,0) === gl2.TIMEOUT_EXPIRED) return true;
         releaseMapFrame();
       }
+      forceRender = false;
       if (measureModeRef.current) stopOrbit();
       controls.enabled = !measureModeRef.current && !cameraTransition;
       updateProfileOverlay();
@@ -1099,6 +1103,7 @@ export function TerrainViewer({
         if (measureModeRef.current || pointPickRef.current.active) draw();
         else terrainLod.render(camera,host.clientHeight,moving,draw);
       });
+      releaseMapFrame();
       if (gl2 && !gl2.isContextLost()) {
         mapFrame = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE,0);
         if (mapFrame) gl2.flush();
@@ -1121,6 +1126,7 @@ export function TerrainViewer({
     // Warning roads and landslide areas breathe at 15 fps; camera, labels and layout remain demand-driven.
     const warningTimer=window.setInterval(()=>{
       if(document.hidden||flyoverActive||flyoverController.exporting)return;
+      if(gl2&&mapFrame&&gl2.clientWaitSync(mapFrame,0,0)===gl2.TIMEOUT_EXPIRED)return;
       const factor=reducedMotion.matches?1:breathFactor(performance.now());
       let changed=false;
       const materials=scenarioOverlayGroup?.visible?scenarioOverlayGroup.userData.warningMaterials as LineMaterial[]|undefined:undefined;
