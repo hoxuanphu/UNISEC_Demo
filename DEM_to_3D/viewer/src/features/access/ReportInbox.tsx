@@ -57,13 +57,32 @@ export function ReportInbox({
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const reveal = () => list.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    let frame = 0;
+    const align = () => {
+      const active = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!active) return;
+      const item = active.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      if (item.right > box.right) list.scrollLeft += item.right - box.right;
+      else if (item.left < box.left) list.scrollLeft -= box.left - item.left;
+      if (item.bottom > box.bottom) list.scrollTop += item.bottom - box.bottom;
+      else if (item.top < box.top) list.scrollTop -= box.top - item.top;
+    };
+    const reveal = () => {
+      align();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(align);
+    };
     reveal();
     if (articleRef.current) articleRef.current.scrollTop = 0;
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     window.addEventListener('resize', reveal);
-    return () => { observer.disconnect(); window.removeEventListener('resize', reveal); };
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('resize', reveal);
+    };
   }, [record?.id]);
   return (
     <div className="modal-overlay" onClick={onClose}>
