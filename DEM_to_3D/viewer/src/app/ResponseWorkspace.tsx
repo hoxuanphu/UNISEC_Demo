@@ -335,11 +335,19 @@ export function ResponseWorkspace({
   } | null>(null);
   const [orbiting, setOrbiting] = useState(false);
   const viewControlRef = useRef<ViewControls | null>(null);
+  const pendingFocusRef = useRef<Array<{ x: number; y: number }> | null>(null);
+  const focusFrameRef = useRef(0);
+  const clearPendingFocus = () => {
+    cancelAnimationFrame(focusFrameRef.current);
+    focusFrameRef.current = 0;
+    pendingFocusRef.current = null;
+  };
   const showMappedAreas = () => {
     const points = gis.records.filter(record => record.visible && landslideAreaOf(record))
       .flatMap(record => geometryPositions(record.feature.geometry))
       .map(([lon, lat]) => { const [x, y] = proj4('EPSG:4326', 'EPSG:32648', [lon, lat]); return { x, y }; });
     if (!points.length) return;
+    clearPendingFocus();
     resetTools(); navigation.dispatch({type:'reset'}); setGisCardId(null); setGisGroupIds([]);
     setMobileView('map'); setMapMode('2d');
     setLayers(previous => ({...previous, landslide:true}));
@@ -348,8 +356,21 @@ export function ResponseWorkspace({
   const [viewReadyVersion, setViewReadyVersion] = useState(0);
   const onViewReady = useCallback(() => setViewReadyVersion(version => version + 1), []);
   useEffect(() => {
+    if (!pendingFocusRef.current || !viewControlRef.current?.frameProjected) return;
+    cancelAnimationFrame(focusFrameRef.current);
+    focusFrameRef.current = requestAnimationFrame(() => {
+      focusFrameRef.current = 0;
+      const pending = pendingFocusRef.current;
+      if (!pending || !viewControlRef.current?.frameProjected) return;
+      pendingFocusRef.current = null;
+      viewControlRef.current.frameProjected(pending, matchMedia('(max-width: 600px)').matches ? { bottom: 400 } : undefined);
+    });
+    return () => { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = 0; };
+  }, [viewReadyVersion]);
+  useEffect(() => {
     if (window.matchMedia('(max-width:900px)').matches && mobileView !== 'map') return;
     if (!gisCard || !models[0]?.metadata) return;
+    clearPendingFocus();
     const metadata = models[0].metadata;
     const points = geometryPositions(gisCard.feature.geometry).map(([lon,lat]) => {
       const [x,y] = proj4('EPSG:4326', metadata.crs.proj4 || `${metadata.crs.authority}:${metadata.crs.code}`, [lon,lat]);return {x,y};
@@ -568,7 +589,18 @@ export function ResponseWorkspace({
   },[localNetwork.context,localNetwork.network,householdViews,layers.landslide]);
   const localArea=localContext?.areas.find(area=>area.id===localAreaId);
   // Whatever is chosen on the map comes into view; on phones its card covers the lower half, so keep it above.
-  const focusMapOn=(points:Array<{x:number;y:number}>)=>requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(points,matchMedia('(max-width: 600px)').matches?{bottom:400}:undefined));
+  const focusMapOn = (points: Array<{ x: number; y: number }>) => {
+    cancelAnimationFrame(focusFrameRef.current);
+    pendingFocusRef.current = points;
+    focusFrameRef.current = requestAnimationFrame(() => {
+      focusFrameRef.current = 0;
+      if (!viewControlRef.current?.frameProjected) return;
+      const pending = pendingFocusRef.current;
+      if (!pending) return;
+      pendingFocusRef.current = null;
+      viewControlRef.current.frameProjected(pending, matchMedia('(max-width: 600px)').matches ? { bottom: 400 } : undefined);
+    });
+  };
   const inspectLocalArea=(id:string)=>{
     journey.setPicking(null);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
@@ -597,6 +629,7 @@ export function ResponseWorkspace({
   };
   const showHouseholds=()=>{
     const isolated=householdViews.filter(entry=>entry.status!=='clear');if(!isolated.length)return;
+    clearPendingFocus();
     setGisCardId(null);setGisGroupIds([]);setLocalRoadId(null);setLocalAreaId(null);setHouseholdId(null);resetTools();setMobileView('map');setMapMode('2d');
     requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(isolated.flatMap(entry=>[entry.projected,...(entry.access?[entry.access.point]:[])])));
   };
@@ -1601,7 +1634,7 @@ export function ResponseWorkspace({
             onChangeMapMode={setMapMode}
             onZoomIn={() => viewControlRef.current?.zoomIn()}
             onZoomOut={() => viewControlRef.current?.zoomOut()}
-            onResetView={() => viewControlRef.current?.resetView()}
+            onResetView={() => { clearPendingFocus(); viewControlRef.current?.resetView(); }}
             onOpenGis={() => setActiveDialog('geodata')}
             onCompareImagery={() => setActiveDialog('comparison')}
             gisObservations={

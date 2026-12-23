@@ -469,10 +469,14 @@ export function TerrainViewer({
       updateSurface();
       if (scenarioOverlayGroup) {
         scene.remove(scenarioOverlayGroup);
+        const disposedGeometries = new Set<THREE.BufferGeometry>();
         scenarioOverlayGroup.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            mesh.geometry?.dispose();
+            if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+              disposedGeometries.add(mesh.geometry);
+              mesh.geometry.dispose();
+            }
             if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
             else mesh.material?.dispose();
           }
@@ -1061,6 +1065,19 @@ export function TerrainViewer({
       if (gl2 && mapFrame) gl2.deleteSync(mapFrame);
       mapFrame = null;
     };
+    const syncBreath = (now: number): boolean => {
+      const factor = reducedMotion.matches ? 1 : breathFactor(now);
+      let changed = false;
+      const materials = scenarioOverlayGroup?.visible ? scenarioOverlayGroup.userData.warningMaterials as LineMaterial[] | undefined : undefined;
+      if (materials && applyWarningBreath(materials, factor, !reducedMotion.matches)) changed = true;
+      const approaches = scenarioOverlayGroup?.visible ? scenarioOverlayGroup.userData.approachMaterials as LineMaterial[] | undefined : undefined;
+      for (const material of approaches ?? []) {
+        if (Math.abs(material.opacity - factor) > .002) { material.opacity = factor; changed = true; }
+      }
+      if (applyBreath(mappedAreaGroup, factor)) changed = true;
+      if (contextLayer?.group.visible && applyBreath(contextLayer.group, factor)) changed = true;
+      return changed;
+    };
     let previousFrame = performance.now();
     const loop = renderOnDemand(time => {
       const delta = Math.min(.05, Math.max(0, (time - previousFrame) / 1000)); previousFrame = time;
@@ -1074,6 +1091,7 @@ export function TerrainViewer({
         releaseMapFrame();
       }
       forceRender = false;
+      syncBreath(performance.now());
       if (measureModeRef.current) stopOrbit();
       controls.enabled = !measureModeRef.current && !cameraTransition;
       updateProfileOverlay();
@@ -1127,22 +1145,17 @@ export function TerrainViewer({
     const warningTimer=window.setInterval(()=>{
       if(document.hidden||flyoverActive||flyoverController.exporting)return;
       if(gl2&&mapFrame&&gl2.clientWaitSync(mapFrame,0,0)===gl2.TIMEOUT_EXPIRED)return;
-      const factor=reducedMotion.matches?1:breathFactor(performance.now());
-      let changed=false;
-      const materials=scenarioOverlayGroup?.visible?scenarioOverlayGroup.userData.warningMaterials as LineMaterial[]|undefined:undefined;
-      if(materials&&applyWarningBreath(materials,factor,!reducedMotion.matches))changed=true;
-      const approaches = scenarioOverlayGroup?.visible ? scenarioOverlayGroup.userData.approachMaterials as LineMaterial[]|undefined : undefined;
-      for (const material of approaches ?? []) {
-        if (Math.abs(material.opacity-factor)>.002) {material.opacity=factor;changed=true;}
-      }
-      if(applyBreath(mappedAreaGroup,factor))changed=true;
-      if(contextLayer?.group.visible&&applyBreath(contextLayer.group,factor))changed=true;
-      if(changed)invalidate();
+      if(syncBreath(performance.now()))invalidate();
     },66);
 
     const onVisibility = () => {if (!document.hidden) {markerLayoutDirty = true;invalidate();}};
     document.addEventListener('visibilitychange',onVisibility);
-    const onReducedMotion = () => {if (reducedMotion.matches) stopOrbit();if (reducedMotion.matches && cameraTransition) {camera.position.copy(cameraTransition.toPosition);controls.target.copy(cameraTransition.toTarget);interruptCameraTransition();invalidate();}};
+    const onReducedMotion = () => {
+      if (reducedMotion.matches) stopOrbit();
+      if (reducedMotion.matches && cameraTransition) {camera.position.copy(cameraTransition.toPosition);controls.target.copy(cameraTransition.toTarget);interruptCameraTransition();}
+      syncBreath(performance.now());
+      invalidateImmediate();
+    };
     reducedMotion.addEventListener('change',onReducedMotion);
     invalidate();
     onViewReadyRef.current?.();
@@ -1189,7 +1202,16 @@ export function TerrainViewer({
       settleRelief();basemap?.dispose();
       if (scenarioOverlayGroup) {
         scene.remove(scenarioOverlayGroup);
-        scenarioOverlayGroup.traverse(object => { const mesh = object as THREE.Mesh; mesh.geometry?.dispose(); const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]; materials.forEach(material => material?.dispose()); });
+        const disposedGeometries = new Set<THREE.BufferGeometry>();
+        scenarioOverlayGroup.traverse(object => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+            disposedGeometries.add(mesh.geometry);
+            mesh.geometry.dispose();
+          }
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          materials.forEach(material => material?.dispose());
+        });
       }
       originalMaterials.forEach((original, material) => { material.map = original.map; material.color.copy(original.color); material.vertexColors = original.vertexColors; material.needsUpdate = true; });
       sourceMaterials.forEach((source, mesh) => {

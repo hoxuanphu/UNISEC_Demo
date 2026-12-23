@@ -34,7 +34,7 @@ function simplifyPolyline3d(points:number[],toleranceM:number):number[] {
 /** Drape intersections can differ by less than GPU float precision. Drop consecutive
  * coincident vertices and redundant collinear 3D intermediates (such as triangle
  * midpoints added for hole detection) before screen-space extrusion. */
-export function surfaceLineGeometry(positions:number[],toleranceM=0.2):LineGeometry {
+export function surfaceLineGeometry(positions:number[],toleranceM=0.4):LineGeometry {
   const clean:number[]=[];
   for(let i=0;i+2<positions.length;i+=3){
     const point=positions.slice(i,i+3).map(Math.fround);

@@ -60,6 +60,8 @@ export function ResponseGisLayer({
   const openGroup = useRef(onGroup);
   openGroup.current = onGroup;
   const groupKey = groupIds.join('|');
+  const sameRecord = (a: GeometryRecord, b: GeometryRecord) =>
+    a === b || (a.id === b.id && a.name === b.name && a.role === b.role && a.visible === b.visible && a.feature === b.feature);
   const prevPointsRef = useRef<Array<{ record: GeometryRecord; ownerId?: string }>>([]);
   const pointRecords = useMemo(() => {
     const next: Array<{ record: GeometryRecord; ownerId?: string }> = [];
@@ -70,7 +72,7 @@ export function ResponseGisLayer({
     const prev = prevPointsRef.current;
     if (
       prev.length === next.length &&
-      prev.every((entry, index) => entry.record === next[index].record && entry.ownerId === next[index].ownerId)
+      prev.every((entry, index) => sameRecord(entry.record, next[index].record) && entry.ownerId === next[index].ownerId)
     ) {
       return prev;
     }
@@ -81,7 +83,7 @@ export function ResponseGisLayer({
   const shapeRecords = useMemo(() => {
     const next = records.filter((r) => r.visible && r.feature.geometry.type !== 'Point');
     const prev = prevShapesRef.current;
-    if (prev.length === next.length && prev.every((record, index) => record === next[index])) {
+    if (prev.length === next.length && prev.every((record, index) => sameRecord(record, next[index]))) {
       return prev;
     }
     prevShapesRef.current = next;

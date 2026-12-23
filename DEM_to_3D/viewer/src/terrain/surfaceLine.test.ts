@@ -34,6 +34,13 @@ describe('terrain line GPU input',()=>{
     expect([ridgeEnd.getX(0),ridgeEnd.getY(0),ridgeEnd.getZ(0)]).toEqual([20,10.5,0]);
     expect([ridgeEnd.getX(1),ridgeEnd.getY(1),ridgeEnd.getZ(1)]).toEqual([40,10,0]);
     ridge.dispose();
+
+    const relaxed=surfaceLineGeometry([0,10,0, 10,10.25,0, 20,10.5,0, 30,10.25,0, 40,10,0],0.6);
+    const relaxedStart=relaxed.attributes.instanceStart,relaxedEnd=relaxed.attributes.instanceEnd;
+    expect(relaxedStart.count).toBe(1);
+    expect([relaxedStart.getX(0),relaxedStart.getY(0),relaxedStart.getZ(0)]).toEqual([0,10,0]);
+    expect([relaxedEnd.getX(0),relaxedEnd.getY(0),relaxedEnd.getZ(0)]).toEqual([40,10,0]);
+    relaxed.dispose();
   });
   it('keeps road width in screen units and depth-tests against the terrain',()=>{
     const material=stabiliseSurfaceLine(new LineMaterial({linewidth:1.8,depthTest:true}));
