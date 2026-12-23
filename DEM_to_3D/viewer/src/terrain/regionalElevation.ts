@@ -70,13 +70,14 @@ export function createRegionalElevation(
   let disposed = false,
     controller: AbortController | null = null;
   let status: ContextReliefStatus = 'loading';
-  const sample = (x: number, y: number): number | undefined => {
+  /** `lonLat` of the same point, when the caller has it, saves a projection per sample. */
+  const sample = (x: number, y: number, lonLat?: readonly [number, number]): number | undefined => {
     for (const surface of surfaces) {
       const value = bilinearElevation(surface.grid, surface.metadata, x, y).elevation;
       if (value !== undefined) return value - 8; // Underlay clearance; measured terrain is untouched.
     }
     if (!tiles.length) return undefined;
-    const [lon, lat] = toWgs84.forward([x, y]);
+    const [lon, lat] = lonLat ?? toWgs84.forward([x, y]);
     const value = sampleElevationTiles(grids, tiles[0].z, lon, lat);
     return value === undefined ? undefined : value - 8;
   };

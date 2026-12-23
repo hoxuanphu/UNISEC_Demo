@@ -91,23 +91,40 @@ export function tileScenePoint(metadata: TerrainMetadata, tile: MapTile, u: numb
   return new THREE.Vector3(point.x, point.y, point.z);
 }
 
+type TileGrid = { crs: string; steps: number; lonLat: Array<[number, number]>; projected: Array<[number, number]> };
+const tileGrids = new WeakMap<MapTile, TileGrid>();
+/** A tile is rebuilt once its elevations arrive; its vertices stay on the same places. */
+function tileGrid(metadata: TerrainMetadata, tile: MapTile, steps: number): TileGrid {
+  const crs = sourceCrs(metadata),
+    known = tileGrids.get(tile);
+  if (known && known.crs === crs && known.steps === steps) return known;
+  const projection = proj4('EPSG:4326', crs);
+  const lonLat: TileGrid['lonLat'] = [];
+  for (let row = 0; row <= steps; row++)
+    for (let col = 0; col <= steps; col++) lonLat.push(tileLonLat(tile.x + col / steps, tile.y + row / steps, tile.z));
+  const grid = { crs, steps, lonLat, projected: lonLat.map((point) => projection.forward(point)) };
+  tileGrids.set(tile, grid);
+  return grid;
+}
+
 export function tileGeometry(
   metadata: TerrainMetadata,
   tile: MapTile,
-  elevation?: (x: number, y: number) => number | undefined,
+  elevation?: (x: number, y: number, lonLat?: readonly [number, number]) => number | undefined,
   edges: readonly TerrainEdge[] = []
 ): THREE.BufferGeometry {
   const positions: number[] = [],
     uv: number[] = [],
     indices: number[] = [];
-  const projection = proj4('EPSG:4326', sourceCrs(metadata));
   const steps = elevation ? Math.max(4, Math.min(128, 2 ** (19 - tile.z))) : 4;
+  const { lonLat, projected } = tileGrid(metadata, tile, steps);
   const valid: boolean[] = [];
   for (let row = 0; row <= steps; row++)
     for (let col = 0; col <= steps; col++) {
-      const [x, y] = projection.forward(tileLonLat(tile.x + col / steps, tile.y + row / steps, tile.z));
+      const vertex = row * (steps + 1) + col;
+      const [x, y] = projected[vertex];
       const p = projectedToScene(metadata, { x, y }, metadata.elevation.base_elevation - 20);
-      const height = elevation?.(p.x + metadata.world_origin.x, metadata.world_origin.y - p.z);
+      const height = elevation?.(x, y, lonLat[vertex]);
       valid.push(!elevation || height !== undefined);
       if (height !== undefined) p.y = (height - metadata.elevation.base_elevation) * metadata.elevation.exaggeration;
       positions.push(p.x, p.y, p.z);
@@ -184,15 +201,28 @@ export function createRegionalBasemap(
           planRegionalTiles(metadata, { padding: 1.2, maxZoom: 11, budget: 48 }),
           () => {
             if (disposed) return;
-            cached.forEach((item) => {
-              const geometry = tileGeometry(metadata, item.tile, relief!.sample, edges);
-              item.mesh.geometry.dispose();
-              item.mesh.geometry = geometry;
-            });
-            publish(imageryStatus);
+            void rebuildTiles();
           }
         )
       : null;
+  let rebuilding = false;
+  /** Raise the shown tiles in short turns, so the map keeps answering while a hundred of them change. */
+  async function rebuildTiles() {
+    rebuilding = true;
+    let turn = performance.now();
+    for (const item of [...cached.values()]) {
+      if (performance.now() - turn > 12) {
+        await new Promise((resolve) => setTimeout(resolve));
+        turn = performance.now();
+      }
+      if (disposed) return;
+      const geometry = tileGeometry(metadata, item.tile, relief!.sample, edges);
+      item.mesh.geometry.dispose();
+      item.mesh.geometry = geometry;
+    }
+    rebuilding = false;
+    publish(imageryStatus);
+  }
   const key = (tile: MapTile, nextStyle = style) => `${nextStyle}/${tile.z}/${tile.x}/${tile.y}`;
   const publish = (status: BasemapState['status']) => {
     imageryStatus = status;
@@ -200,7 +230,7 @@ export function createRegionalBasemap(
       onState({
         status,
         style,
-        ...(relief ? { relief: relief.status } : {}),
+        ...(relief ? { relief: rebuilding ? ('loading' as const) : relief.status } : {}),
         provider: style === 'satellite' ? 'configured' : 'eox',
         loaded: tiles.filter((t) => cached.has(key(t))).length,
         total: tiles.length
