@@ -5,7 +5,7 @@ import { pixelToProjected, projectedToPixel } from './coordinate';
 import { createSurfaceProfile } from './profile';
 import { calculateSegmentSlopes } from './slope';
 import { validateGridBuffer, validateMetadata } from './validation';
-import { assetUrlMatchesFilename, loadTerrainData, validateGltfMeshCounts } from './loadTerrain';
+import { assetUrlMatchesFilename, loadTerrainMetadata, validateGltfMeshCounts } from './loadTerrain';
 import { disposeObjectResources } from './raycast';
 import type { TerrainMetadata } from '../types/terrain';
 
@@ -183,7 +183,7 @@ describe('Phase 7 asset and lifecycle hardening', () => {
       throw new Error(`unexpected sidecar fetch: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
-    await expect(loadTerrainData({ metadata: '/phase7.terrain.json', grid: '/wrong.grid.bin' })).rejects.toThrow(
+    await expect(loadTerrainMetadata({ metadata: '/phase7.terrain.json', grid: '/wrong.grid.bin' })).rejects.toThrow(
       /grid.file/
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);

@@ -810,6 +810,21 @@ h3 {
 .map-load-state strong {
   font-size: 14px;
 }
+/* The map stays usable; only heights and 3D are missing. */
+.map-load-state.is-notice {
+  top: auto;
+  bottom: 72px;
+  transform: translateX(-50%);
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: start;
+  align-items: center;
+  padding: 10px 12px;
+}
+.map-load-state.is-notice small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
 .map-load-state .button {
   min-width: 100px;
   justify-content: center;

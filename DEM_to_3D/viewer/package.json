@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "pretest": "npm run prepare:dataset",
     "test": "vitest run",
-    "lint": "eslint . --max-warnings 62",
+    "lint": "eslint . --max-warnings 60",
     "format": "prettier --write src *.config.ts eslint.config.js",
     "format:check": "prettier --check src *.config.ts eslint.config.js"
   },

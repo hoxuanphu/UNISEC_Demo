@@ -11,7 +11,7 @@ import * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { createRaster2d, type Raster2D } from './raster2d';
-import type { TerrainData } from '../../types/terrain';
+import { hasGrid, type MapTerrain } from '../../types/terrain';
 import type { ViewControls, RescueCoverage } from './mapContracts';
 import { addCoverageFog } from './coverageFog';
 import { defaultCoverageLayers, unreachedNeeds, type CoverageLayers } from '../presence/rescueCoverage';
@@ -21,7 +21,7 @@ import './map-overview.css';
 type Props = {
   mapRef?: MutableRefObject<L.Map | null>;
   raster?: Raster2D | null;
-  terrain?: TerrainData;
+  terrain?: MapTerrain;
   imageUrl?: string;
   onNavigate?: (point: { x: number; y: number }) => void;
   viewControlRef?: MutableRefObject<ViewControls | null>;
@@ -66,7 +66,7 @@ export function MapOverview({
   const [generatedRaster, setGeneratedRaster] = useState<Raster2D | null>(null);
   const [rasterError, setRasterError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const generatedSource = useRef<{ terrain: TerrainData; imageUrl?: string } | null>(null);
+  const generatedSource = useRef<{ terrain: MapTerrain; imageUrl?: string } | null>(null);
   const raster = providedRaster ?? generatedRaster;
   const navigateRef = useRef(onNavigate);
   navigateRef.current = onNavigate;
@@ -74,7 +74,7 @@ export function MapOverview({
   useEffect(() => {
     if (
       providedRaster ||
-      !terrain ||
+      !hasGrid(terrain) ||
       !enabled ||
       !expanded ||
       (generatedSource.current?.terrain === terrain && generatedSource.current.imageUrl === imageUrl)

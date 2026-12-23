@@ -89,6 +89,11 @@ export type TerrainData = {
   gridBuffer: ArrayBuffer;
 };
 
+/** Enough to place everything on a map; the elevation grid follows later. */
+export type MapTerrain = Pick<TerrainData, 'metadata'> & Partial<TerrainData>;
+export const hasGrid = (terrain: MapTerrain | null | undefined): terrain is TerrainData =>
+  Boolean(terrain?.grid && terrain.gridBuffer);
+
 /** An uploaded glTF, or the surface built from a prepared elevation grid. */
 export type TerrainScene = Pick<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF, 'scene'>;
 

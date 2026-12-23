@@ -41,7 +41,7 @@ import { addRoadLayers } from './addRoadLayers';
 import { routeRoadDisplay } from '../../terrain/routeRoadDisplay';
 import { roadCondition, routeStatus } from '../../domain/roads/roadConditions';
 import { mapLayerOrder, mapPane, type MapPane } from './mapLayerOrder';
-import type { TerrainData } from '../../types/terrain';
+import { hasGrid, type MapTerrain } from '../../types/terrain';
 import type { MapContextRequest, MapDisplayProps, OverlayHit, ViewControls } from './mapContracts';
 import { createRaster2d, type Raster2D } from './raster2d';
 import { ResponseGisLayer } from '../observations/ResponseGisLayer';
@@ -77,7 +77,7 @@ type Props = MapDisplayProps & {
   onGisSelect?: (id: string) => void;
   gisGroupIds?: string[];
   onGisGroup?: (ids: string[]) => void;
-  terrain: TerrainData | null;
+  terrain: MapTerrain | null;
   imageUrl?: string;
   viewportRef: React.MutableRefObject<{ center: [number, number]; zoom: number } | null>;
   profileOpen: boolean;
@@ -129,7 +129,7 @@ export function Map2D(props: Props): JSX.Element {
         : [[at.latitude, at.longitude] as [number, number]];
     });
   }, [
-    props.terrain,
+    props.terrain?.metadata,
     props.scenarioProps?.communities,
     props.scenarioProps?.hazards,
     props.scenarioProps?.responseSites,
@@ -148,13 +148,13 @@ export function Map2D(props: Props): JSX.Element {
           ? []
           : [[position.latitude, position.longitude] as [number, number]];
       }),
-    [props.scenarioProps?.aoi, props.terrain]
+    [props.scenarioProps?.aoi, props.terrain?.metadata]
   );
   const hostRef = useRef<HTMLDivElement>(null),
     mapRef = useRef<L.Map | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
-  const runtime = useRef<{ refresh: () => void } | null>(null);
+  const runtime = useRef<{ refresh: () => void; drawRaster: () => void } | null>(null);
   const focusLayer = useRef<L.CircleMarker | null>(null);
   const profileFollowing = useRef(true);
   const [imageryState, setImageryState] = useState<ImageryLoadState>('off');
@@ -274,14 +274,25 @@ export function Map2D(props: Props): JSX.Element {
       frame = 0,
       disposed = false,
       basemapGeneration = 0;
+    let framed = Boolean(saved);
     let hasFit = Boolean(saved),
-      localData: TerrainData | null = null;
+      localData: MapTerrain | null = null;
     let lastSelection = '';
     const ll = (point: { x: number; y: number }) => {
       const metadata = propsRef.current.terrain?.metadata;
       if (!metadata) return null;
       const p = projectedToWgs84(metadata, point);
       return p.latitude === undefined || p.longitude === undefined ? null : L.latLng(p.latitude, p.longitude);
+    };
+    // Every zoom redraws the roads; their geographic positions stay the same.
+    const roadPositions = new WeakMap<object, { metadata?: object; positions: L.LatLng[] }>();
+    const roadLatLngs = (points: Array<{ x: number; y: number }>) => {
+      const metadata = propsRef.current.terrain?.metadata;
+      const known = roadPositions.get(points);
+      if (known && known.metadata === metadata) return known.positions;
+      const positions = points.map(ll).filter((p): p is L.LatLng => p !== null);
+      roadPositions.set(points, { metadata, positions });
+      return positions;
     };
     const project = (point: { x: number; y: number }) => {
       const position = ll(point);
@@ -377,32 +388,12 @@ export function Map2D(props: Props): JSX.Element {
       tiles.addTo(map);
       if (imagery) internetDetail = addInternetDetail(map);
     };
-    const refresh = () => {
-      const { terrain, scenarioProps: scenario, locale = 'vi', onSelectOverlayHit } = propsRef.current;
-      const layers = scenario?.layers ?? { imagery: true, context: false, hillshade: true };
-      const appearance = scenario?.appearance ?? defaultLayerAppearance;
-      north.title = locale === 'vi' ? 'Bắc địa lý' : 'True north';
-      north.setAttribute('aria-label', north.title);
-      setTiles(layers.imagery !== false, layers.context !== false);
-      tileLayer?.setOpacity(layers.imagery !== false ? appearance.imageryOpacity : 1);
-      internetDetail?.setOpacity(appearance.imageryOpacity);
-      // A hidden map (the phone layout opens on the panel) has no size yet; it is fitted once shown.
-      if (terrain && !hasFit && scenario && host.clientWidth > 0) {
-        fit();
-        hasFit = true;
-      }
-      if (!terrain && localData) {
-        rasterAbort?.abort();
-        raster?.remove();
-        raster = null;
-        localData = null;
-        rasterKey = '';
-        hasFit = false;
-        lastSelection = '';
-        setOverviewRaster(null);
-      }
+    /** The local image needs the elevation grid, which arrives after the symbols are drawn. */
+    const drawRaster = () => {
+      const { terrain, scenarioProps: scenario, locale = 'vi' } = propsRef.current;
+      const layers = scenario?.layers ?? { imagery: true, hillshade: true };
       const nextRasterKey = `${terrain?.metadata.asset_id}:${layers.imagery}:${layers.hillshade}:${propsRef.current.imageUrl}`;
-      if (terrain && (terrain !== localData || nextRasterKey !== rasterKey)) {
+      if (hasGrid(terrain) && (terrain !== localData || nextRasterKey !== rasterKey)) {
         localData = terrain;
         rasterKey = nextRasterKey;
         rasterAbort?.abort();
@@ -431,6 +422,32 @@ export function Map2D(props: Props): JSX.Element {
             if (!signal.aborted) console.warn('Local 2D raster unavailable', error);
           });
       }
+    };
+    const refresh = () => {
+      const { terrain, scenarioProps: scenario, locale = 'vi', onSelectOverlayHit } = propsRef.current;
+      const layers = scenario?.layers ?? { imagery: true, context: false, hillshade: true };
+      const appearance = scenario?.appearance ?? defaultLayerAppearance;
+      north.title = locale === 'vi' ? 'Bắc địa lý' : 'True north';
+      north.setAttribute('aria-label', north.title);
+      setTiles(layers.imagery !== false, layers.context !== false);
+      tileLayer?.setOpacity(layers.imagery !== false ? appearance.imageryOpacity : 1);
+      internetDetail?.setOpacity(appearance.imageryOpacity);
+      // A hidden map (the phone layout opens on the panel) has no size yet; it is fitted once shown.
+      if (terrain && !hasFit && scenario && host.clientWidth > 0) {
+        fit();
+        hasFit = true;
+      }
+      if (!terrain && localData) {
+        rasterAbort?.abort();
+        raster?.remove();
+        raster = null;
+        localData = null;
+        rasterKey = '';
+        hasFit = false;
+        lastSelection = '';
+        setOverviewRaster(null);
+      }
+      drawRaster();
       raster?.setOpacity(localOpacity());
       const focused = document.activeElement as HTMLElement | null;
       const focusId =
@@ -511,7 +528,7 @@ export function Map2D(props: Props): JSX.Element {
           if (!layers.roads && !routeSelected) return;
           if (duplicates.has(road.id) && !selected) return;
           if (!showRoad(roadCondition(road), Boolean(selected), appearance.roads)) return;
-          const points = road.points.map(ll).filter((p): p is L.LatLng => p !== null);
+          const points = roadLatLngs(road.points);
           const warning = layers.status && roadCondition(road) !== 'open';
           addRoadLayers({
             road,
@@ -552,8 +569,8 @@ export function Map2D(props: Props): JSX.Element {
       if (frame) cancelAnimationFrame(frame);
       updateLayout();
     };
-    runtime.current = { refresh };
-    refresh();
+    // The effect below draws the first time.
+    runtime.current = { refresh, drawRaster };
     map.on('zoomend', refresh);
     const zoom = (delta: number) => {
       const overview = host.querySelector<HTMLElement>(
@@ -592,6 +609,8 @@ export function Map2D(props: Props): JSX.Element {
         const positions = points.map(ll).filter((p): p is L.LatLng => p !== null);
         if (!positions.length) return;
         stopCamera(map);
+        const arriving = !framed;
+        framed = true;
         const right = Math.min(inset?.right ?? profileInset(), Math.max(0, host.clientWidth - 240));
         const summary = host.closest('.citizen-map')?.querySelector('.citizen-map-summary')?.getBoundingClientRect();
         const bottom = summary
@@ -601,7 +620,8 @@ export function Map2D(props: Props): JSX.Element {
           paddingTopLeft: summary ? [45, 70] : [65, 90],
           paddingBottomRight: [right + 65, bottom],
           maxZoom: Math.max(map.getZoom(), SELECTION_MAX_ZOOM),
-          animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+          // The first view opens in place; flying there would draw the map twice.
+          animate: !arriving && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
           duration: 0.5
         });
       },
@@ -741,9 +761,12 @@ export function Map2D(props: Props): JSX.Element {
     if (markerLayer) markerLayer.inert = !!props.pointPickActive || props.locationOpen || interacting;
   }, [props.locationOpen, props.pointPickActive, interacting]);
   useEffect(() => {
+    runtime.current?.drawRaster();
+  }, [props.terrain]);
+  useEffect(() => {
     runtime.current?.refresh();
   }, [
-    props.terrain,
+    props.terrain?.metadata,
     props.imageUrl,
     props.locale,
     interacting,

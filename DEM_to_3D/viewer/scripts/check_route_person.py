@@ -39,7 +39,7 @@ def run(url,chrome=None,captures=None):
         signal=int(page.locator('.tracked-device').first.get_attribute('data-signal'))
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         canvas=page.locator('canvas.terrain-canvas');expect(canvas).to_be_visible(timeout=60000)
-        expect(page.locator('.terrain-loading')).to_have_count(0,timeout=60000)
+        expect(page.locator('.map-load-state')).to_have_count(0,timeout=60000)
         expect(marker).to_have_count(0)
         expect(page.locator('.tracked-device')).to_have_count(9)
         assert int(page.locator('.tracked-device').first.get_attribute('data-signal'))>=signal

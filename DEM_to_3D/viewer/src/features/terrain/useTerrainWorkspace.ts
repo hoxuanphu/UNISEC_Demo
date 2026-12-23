@@ -5,22 +5,30 @@ import type { IncidentPacket } from '../../data/incidentPacket';
 import type { ScenarioManifest } from '../../data/scenarioManifest';
 import { createGeographicPlacements } from '../../terrain/geographic';
 import { buildTerrain3D, loadModelFiles, releaseModels } from '../../terrain/modelRuntime';
-import type { LoadedModel, TerrainData } from '../../types/terrain';
+import type { LoadedModel, MapTerrain, TerrainData } from '../../types/terrain';
 import { loadWorkspaceDataset } from '../incident/loadWorkspaceDataset';
 import { DataRequestError } from '../../shared/http/readResponse';
 
 type Props = { mapMode: '2d' | '3d'; on3DUnavailable: () => void };
 const preparedDisplayExaggeration = 1.15;
+export type LoadFailure = { message: string; status?: number };
+const loadFailure = (reason: unknown): LoadFailure => ({
+  message: reason instanceof Error ? reason.message : String(reason),
+  status: reason instanceof DataRequestError ? reason.status : undefined
+});
 
 /** Owns dataset loading and model resources. It does not choose panels or map tools. */
 export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
   const [fieldDataset, setFieldDataset] = useState<FieldDataset>();
   const [packet, setPacket] = useState<IncidentPacket | null>(null);
   const [manifest, setManifest] = useState<ScenarioManifest | null>(null);
-  const [contextTerrain, setContextTerrain] = useState<TerrainData[]>([]);
-  const [defaultTerrain, setDefaultTerrain] = useState<TerrainData | null>(null);
+  /** The prepared grids, main terrain first. They arrive after the map is usable. */
+  const [grids, setGrids] = useState<TerrainData[] | 'loading' | 'failed'>('loading');
+  const [gridFailure, setGridFailure] = useState<LoadFailure | null>(null);
+  const requestGrids = useRef<() => void>(() => undefined);
+  const [defaultTerrain, setDefaultTerrain] = useState<MapTerrain | null>(null);
   const [snapshotReady, setSnapshotReady] = useState(false);
-  const [startupFailure, setStartupFailure] = useState<{ message: string; status?: number } | null>(null);
+  const [startupFailure, setStartupFailure] = useState<LoadFailure | null>(null);
   const startupError = startupFailure !== null;
   const [attempt, setAttempt] = useState(0);
   const [offline, setOffline] = useState(false);
@@ -32,7 +40,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading3D, setLoading3D] = useState(false);
-  const preparedTerrain = useRef<TerrainData | null>(null);
+  const preparedTerrain = useRef<MapTerrain | null>(null);
   const modelsRef = useRef<LoadedModel[]>([]);
   const importGeneration = useRef(0);
   const mounted = useRef(true);
@@ -59,11 +67,12 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     setBusy(true);
     setStartupFailure(null);
     setSnapshotReady(false);
+    setGrids('loading');
+    setGridFailure(null);
     void loadWorkspaceDataset(controller.signal, import.meta.env.VITE_DEAR_API_BASE)
       .then((dataset) => {
         if (controller.signal.aborted) return;
         preparedTerrain.current = dataset.terrain;
-        setContextTerrain(dataset.contextTerrain);
         setLocalMap(dataset.localMap);
         setFieldDataset(dataset.fieldDataset);
         setPacket(dataset.packet);
@@ -71,14 +80,31 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
         setDefaultTerrain(dataset.terrain);
         setOffline(dataset.offline || new URLSearchParams(location.search).get('offline') === '1');
         setSnapshotReady(true);
+        requestGrids.current = () => {
+          setGrids('loading');
+          setGridFailure(null);
+          dataset.loadGrids().then(
+            (loaded) => {
+              if (controller.signal.aborted) return;
+              preparedTerrain.current = loaded[0];
+              setGrids(loaded);
+              // An uploaded model may have replaced the prepared terrain meanwhile.
+              setDefaultTerrain((shown) => shown && loaded[0]);
+            },
+            (reason) => {
+              if (controller.signal.aborted) return;
+              console.warn('Elevation grids unavailable', reason);
+              setGrids('failed');
+              setGridFailure(loadFailure(reason));
+            }
+          );
+        };
+        requestGrids.current();
       })
       .catch((reason) => {
         if (!controller.signal.aborted) {
           console.warn('Workspace dataset unavailable', reason);
-          setStartupFailure({
-            message: reason instanceof Error ? reason.message : String(reason),
-            status: reason instanceof DataRequestError ? reason.status : undefined
-          });
+          setStartupFailure(loadFailure(reason));
         }
       })
       .finally(() => {
@@ -89,12 +115,15 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
 
   useEffect(() => {
     if (mapMode !== '3d' || models.length || !defaultTerrain || !manifest) return;
-    const controller = new AbortController();
+    if (grids === 'failed') {
+      on3DUnavailable();
+      return;
+    }
     setLoading3D(true);
+    if (grids === 'loading') return () => setLoading3D(false);
+    const controller = new AbortController();
     const assets = [manifest.terrain, ...(manifest.terrainContext ?? [])];
-    const surfaces = [defaultTerrain, ...contextTerrain].map((data, index) =>
-      buildTerrain3D(data, assets[index].image?.url, controller.signal)
-    );
+    const surfaces = grids.map((data, index) => buildTerrain3D(data, assets[index].image?.url, controller.signal));
     void Promise.allSettled(surfaces)
       .then((results) => {
         if (results.some((result) => result.status === 'rejected')) {
@@ -135,7 +164,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
       controller.abort();
       setLoading3D(false);
     };
-  }, [mapMode, models.length, defaultTerrain, contextTerrain, manifest, replaceModels, on3DUnavailable]);
+  }, [mapMode, models.length, defaultTerrain, grids, manifest, replaceModels, on3DUnavailable]);
 
   const clear = useCallback(() => {
     importGeneration.current++;
@@ -146,6 +175,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     setBusy(false);
   }, [replaceModels]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const retryGrids = useCallback(() => requestGrids.current(), []);
   const reload = useCallback(() => {
     clear();
     retry();
@@ -225,6 +255,8 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     }
   }, [mode, geographicMerge, models, manifest]);
 
+  const contextTerrain = useMemo(() => (Array.isArray(grids) ? grids.slice(1) : []), [grids]);
+
   return {
     packet,
     manifest,
@@ -234,6 +266,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     snapshotReady,
     startupError,
     startupFailure,
+    gridFailure,
     offline,
     localMap,
     models,
@@ -245,6 +278,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     loading3D,
     placements,
     retry,
+    retryGrids,
     reload,
     clear,
     upload,

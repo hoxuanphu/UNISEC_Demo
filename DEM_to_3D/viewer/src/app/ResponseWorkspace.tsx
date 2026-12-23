@@ -34,7 +34,7 @@ import { deriveIncidentWorkspace } from '../domain/response/deriveIncidentWorksp
 import { scenarioProperties } from '../domain/response/scenarioProperties';
 import { UiIcon } from '../shared/ui/UiIcon';
 import type { ScenarioRevision } from '../features/access/useScenarioRevision';
-import { journeyMarkers, useRoadJourney } from '../features/routes/useRoadJourney';
+import { useRoadJourney } from '../features/routes/useRoadJourney';
 import { RoadJourneyPanel } from '../features/routes/RoadJourneyPanel';
 import { gisJourneyPlaces } from '../features/routes/journeyPlaces';
 import type { RenameScenario } from '../features/access/ScenarioLabels';
@@ -101,7 +101,7 @@ import { searchWorkspace } from '../features/search/searchIndex';
 import { createDecisionSnapshot, type DecisionSnapshot } from '../features/briefing/decisionSnapshot';
 
 import type { WorkspaceView } from '../types/dear';
-import type { TerrainPoint, TerrainMetadata } from '../types/terrain';
+import { hasGrid, type TerrainPoint, type TerrainMetadata } from '../types/terrain';
 
 import { sampleTiles } from '../terrain/analysisTerrain';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -386,6 +386,8 @@ export function ResponseWorkspace({
     contextTerrain,
     snapshotReady,
     startupError,
+    gridFailure,
+    retryGrids,
     offline: offlineMode,
     models,
     mode: uploadMode,
@@ -833,13 +835,12 @@ export function ResponseWorkspace({
     [models, defaultTerrainData]
   );
   const scenarioTerrainCompatible = Boolean(
-    mapTerrain?.grid &&
-    mapTerrain.metadata.crs.authority.toUpperCase() === 'EPSG' &&
+    mapTerrain?.metadata.crs.authority.toUpperCase() === 'EPSG' &&
     mapTerrain.metadata.crs.code === 32648 &&
     mapTerrain.metadata.crs.linear_unit === 'metre'
   );
   const analysisModels = useMemo(
-    () => (models.length ? models : defaultTerrainData ? [defaultTerrainData, ...contextTerrain] : []),
+    () => (models.length ? models : hasGrid(defaultTerrainData) ? [defaultTerrainData, ...contextTerrain] : []),
     [models, defaultTerrainData, contextTerrain]
   );
   const journey = useRoadJourney(journeyRoads, undefined, 'conditions');
@@ -1754,7 +1755,7 @@ export function ResponseWorkspace({
                 pointPickActive={journey.open && !!journey.picking}
                 onPointPick={journey.pick}
                 onMapContextMenu={snapshotReady ? openMapMenu : undefined}
-                journeyEndpoints={journeyMarkers(journey)}
+                journeyEndpoints={journey.markers}
                 journeyFitRequest={journey.fitSequence}
                 locationOpen={locationOpen}
                 locationPoint={locationPoint}
@@ -1811,9 +1812,9 @@ export function ResponseWorkspace({
                 viewControlRef={viewControlRef}
                 onViewReady={onViewReady}
               />
-            ) : (
+            ) : !models.length ? null : (
               <Map3DBoundary onUnavailable={handle3DUnavailable}>
-                <React.Suspense fallback={terrain3DBusy ? null : terrainLoading}>
+                <React.Suspense fallback={terrainLoading}>
                   <TerrainViewer
                     selectedDeviceId={selectedDeviceId}
                     onSelectDevice={selectDevice}
@@ -1997,6 +1998,17 @@ export function ResponseWorkspace({
             <div className="map-load-state" role="alert">
               <strong>{locale === 'vi' ? 'Không mở được bản đồ địa hình' : 'Terrain map could not be opened'}</strong>
               <button className="button soft" onClick={retryTerrain}>
+                {locale === 'vi' ? 'Thử lại' : 'Retry'}
+              </button>
+            </div>
+          )}
+          {mapTerrain && gridFailure && (
+            <div className="map-load-state is-notice" role="alert">
+              <span>
+                <strong>{locale === 'vi' ? 'Chưa tải được độ cao' : 'Elevations unavailable'}</strong>
+                <small>{gridFailure.message}</small>
+              </span>
+              <button className="button soft" onClick={retryGrids}>
                 {locale === 'vi' ? 'Thử lại' : 'Retry'}
               </button>
             </div>

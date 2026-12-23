@@ -1,6 +1,6 @@
 import proj4 from 'proj4';
 import { crsDefinition } from '../../geo/projection';
-import type { TerrainData, TerrainMetadata, TerrainPoint } from '../../types/terrain';
+import type { MapTerrain, TerrainMetadata, TerrainPoint } from '../../types/terrain';
 import { projectedToScene, projectedToWgs84 } from '../../terrain/coordinate';
 import { bilinearElevation } from '../../terrain/elevationGrid';
 
@@ -13,7 +13,7 @@ export type MapLocation = {
   scene?: TerrainPoint['scene'];
 };
 
-export function readMapLocation(latitude: number, longitude: number, terrain: TerrainData | null): MapLocation {
+export function readMapLocation(latitude: number, longitude: number, terrain: MapTerrain | null): MapLocation {
   const location: MapLocation = { latitude, longitude };
   if (!terrain) return location;
   const metadata = terrain.metadata;
@@ -23,7 +23,7 @@ export function readMapLocation(latitude: number, longitude: number, terrain: Te
     if (!Number.isFinite(x) || !Number.isFinite(y)) return location;
     location.projected = { x, y };
     location.crs = crs;
-    location.elevation = bilinearElevation(terrain.grid, metadata, x, y).elevation;
+    if (terrain.grid) location.elevation = bilinearElevation(terrain.grid, metadata, x, y).elevation;
     if (location.elevation !== undefined) location.scene = projectedToScene(metadata, { x, y }, location.elevation);
   } catch {
     /* Geographic coordinates remain available for unsupported local CRS. */

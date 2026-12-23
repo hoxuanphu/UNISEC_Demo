@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Locale } from '../../types/dear';
-import type { TerrainData } from '../../types/terrain';
+import { hasGrid, type MapTerrain } from '../../types/terrain';
 import { UiIcon } from '../../components/dear/UiIcon';
 import { downloadBlob, snapshotFilename, type DecisionSnapshot } from './decisionSnapshot';
 import { renderDecisionMap } from './renderDecisionMap';
@@ -15,7 +15,7 @@ export function DecisionExportDialog({
   onClose
 }: {
   snapshot: DecisionSnapshot;
-  terrain: TerrainData | null;
+  terrain: MapTerrain | null;
   imageUrl?: string;
   locale: Locale;
   onClose: () => void;
@@ -30,7 +30,7 @@ export function DecisionExportDialog({
     let url: string | undefined;
     setPreview(null);
     setError(false);
-    if (terrain && imageUrl)
+    if (hasGrid(terrain) && imageUrl)
       void renderDecisionMap(snapshot, terrain, imageUrl, locale, controller.signal)
         .then((blob) => {
           if (controller.signal.aborted) return;

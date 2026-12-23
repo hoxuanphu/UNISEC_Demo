@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { RoadSegment } from '../../types/dear';
 import { roadGeographic, roadProjected } from '../../geo/projection';
 import { type JourneyPreference } from '../../domain/roads/selectedRoadJourney';
-import { analyseRoadJourney, type JourneySelection } from '../../domain/roads/journeyAnalysis';
+import { analyseRoadJourney, type JourneyEndpoint, type JourneySelection } from '../../domain/roads/journeyAnalysis';
 export { JOURNEY_ACCESS_LIMIT_M, type JourneyEndpoint } from '../../domain/roads/journeyAnalysis';
 
 /** Keep chosen locations; derive their road connections from current geometry/status. */
@@ -58,7 +58,10 @@ export function useRoadJourney(
     const shown = routes.find((route) => route.id === choice) ?? analysis.route;
     return { shown, others: routes.filter((route) => route !== shown) };
   }, [analysis, choice]);
+  const { start, end } = analysis;
+  const markers = useMemo(() => (open ? journeyMarkers(start, end) : []), [open, start, end]);
   return {
+    markers,
     open,
     setOpen,
     picking,
@@ -92,9 +95,8 @@ export function useRoadJourney(
 }
 
 /** A/B stay at the chosen coordinates, including a failed network match. */
-export function journeyMarkers(journey: ReturnType<typeof useRoadJourney>) {
-  if (!journey.open) return [];
-  return [journey.start, journey.end].flatMap((endpoint, index) =>
+function journeyMarkers(start: JourneyEndpoint | null, end: JourneyEndpoint | null) {
+  return [start, end].flatMap((endpoint, index) =>
     endpoint
       ? [
           {

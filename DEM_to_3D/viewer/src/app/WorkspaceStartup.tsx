@@ -1,4 +1,5 @@
 import type { Locale } from '../types/dear';
+import type { LoadFailure } from '../features/terrain/useTerrainWorkspace';
 import { UiIcon } from '../shared/ui/UiIcon';
 
 /** No incident, source or timestamp is displayed before the dataset is validated. */
@@ -10,7 +11,7 @@ export function WorkspaceStartup({
 }: {
   locale: Locale;
   failed: boolean;
-  failure?: { message: string; status?: number } | null;
+  failure?: LoadFailure | null;
   onRetry: () => void;
 }) {
   return (

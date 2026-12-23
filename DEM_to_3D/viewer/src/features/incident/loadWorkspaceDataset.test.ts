@@ -4,11 +4,11 @@ import packetJson from '../../../public/scenarios/che-tao/v0.3/incident.json';
 import { validateScenarioManifest } from '../../data/scenarioManifest';
 import { validateIncidentPacket } from '../../data/incidentPacket';
 import { loadWorkspaceDataset, validateWorkspaceManifest } from './loadWorkspaceDataset';
-import { loadTerrainData } from '../../terrain/loadTerrain';
+import { loadTerrainGrid, loadTerrainMetadata } from '../../terrain/loadTerrain';
 import { deriveIncidentWorkspace } from '../../domain/response/deriveIncidentWorkspace';
 import type { TerrainMetadata } from '../../types/terrain';
 
-vi.mock('../../terrain/loadTerrain', () => ({ loadTerrainData: vi.fn() }));
+vi.mock('../../terrain/loadTerrain', () => ({ loadTerrainGrid: vi.fn(), loadTerrainMetadata: vi.fn() }));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -80,8 +80,10 @@ describe('configured dataset loading', () => {
         return new Response('', { status: 404 });
       });
       vi.stubGlobal('fetch', fetch);
-      vi.mocked(loadTerrainData).mockResolvedValue({
-        metadata: { crs: { authority: 'EPSG', code: 32648 } } as TerrainMetadata,
+      const metadata = { crs: { authority: 'EPSG', code: 32648 } } as TerrainMetadata;
+      vi.mocked(loadTerrainMetadata).mockResolvedValue(metadata);
+      vi.mocked(loadTerrainGrid).mockResolvedValue({
+        metadata,
         grid: new Float32Array(1),
         gridBuffer: new ArrayBuffer(4)
       });
@@ -94,19 +96,18 @@ describe('configured dataset loading', () => {
         expect(fetch.mock.calls.map(([url]) => url).some((url) => url.startsWith('https:'))).toBe(false);
       }
       expect(loaded.packet.incident.id).toBe('INC-ALTERNATE');
-      expect(loaded.contextTerrain).toHaveLength(manifest.terrainContext.length);
-      for (const asset of manifest.terrainContext)
-        expect(loadTerrainData).toHaveBeenCalledWith(
+      expect(loadTerrainGrid).not.toHaveBeenCalled();
+      await expect(loaded.loadGrids()).resolves.toHaveLength(1 + manifest.terrainContext.length);
+      for (const asset of [manifest.terrain, ...manifest.terrainContext]) {
+        expect(loadTerrainMetadata).toHaveBeenCalledWith(
           { metadata: asset.metadata.url, grid: asset.grid.url },
           expect.any(AbortSignal)
         );
+        expect(loadTerrainGrid).toHaveBeenCalledWith(metadata, asset.grid.url, expect.any(AbortSignal));
+      }
       const workspace = deriveIncidentWorkspace(loaded.packet, false);
       expect(workspace.communities.map((item) => item.name)).toEqual(['Alternate locality']);
       expect(workspace.assessments.get('CT')?.access).toBe('blocked');
-      expect(loadTerrainData).toHaveBeenCalledWith(
-        { metadata: manifest.terrain.metadata.url, grid: manifest.terrain.grid.url },
-        expect.any(AbortSignal)
-      );
       expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/scenarios/che-tao/v0.3/manifest.json');
     }
   );
@@ -123,6 +124,6 @@ describe('configured dataset loading', () => {
       '/workspace-config.json',
       '/scenarios/missing/v1/manifest.json'
     ]);
-    expect(loadTerrainData).not.toHaveBeenCalled();
+    expect(loadTerrainMetadata).not.toHaveBeenCalled();
   });
 });

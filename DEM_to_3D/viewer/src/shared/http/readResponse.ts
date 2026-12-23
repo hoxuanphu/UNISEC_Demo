@@ -58,7 +58,8 @@ export async function readBinary(
   try {
     controller.signal.throwIfAborted();
     arm();
-    const response = await fetch(url, { signal: controller.signal });
+    // Map symbols, roads and imagery go first on a shared connection.
+    const response = await fetch(url, { signal: controller.signal, priority: 'low' });
     if (!response.ok) throw new DataRequestError(url, response.status);
     if (!response.body) return await response.arrayBuffer();
     const reader = response.body.getReader();

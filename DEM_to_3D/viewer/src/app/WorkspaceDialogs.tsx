@@ -27,7 +27,7 @@ import { TerrainUploadDialog } from '../features/terrain/TerrainUploadDialog';
 import type { useGeometrySession } from '../features/geodata/useGeometrySession';
 import { GeometryWorkspace } from '../features/geodata/GeometryWorkspace';
 import type { Locale } from '../types/dear';
-import type { TerrainData, TerrainMetadata } from '../types/terrain';
+import type { MapTerrain, TerrainMetadata } from '../types/terrain';
 import type { WorkspaceDialog } from './workspaceInteraction';
 
 type Props = {
@@ -61,7 +61,7 @@ type Props = {
   onComparisonPair: (pair: ComparisonPair | null) => void;
   decisionSnapshot: DecisionSnapshot | null;
   evidenceId: string | null;
-  terrain: TerrainData | null;
+  terrain: MapTerrain | null;
   terrainMetadata?: TerrainMetadata;
   manifest: ScenarioManifest | null;
   upload: Omit<ComponentProps<typeof TerrainUploadDialog>, 'locale' | 'onClose'>;

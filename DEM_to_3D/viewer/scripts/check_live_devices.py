@@ -112,7 +112,7 @@ def run(url,chrome=None,captures=None):
         signal=int(devices.first.get_attribute('data-signal'))
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         canvas=page.locator('canvas.terrain-canvas');expect(canvas).to_be_visible(timeout=60000)
-        expect(page.locator('.terrain-loading')).to_have_count(0,timeout=60000);page.wait_for_timeout(500)
+        expect(page.locator('.map-load-state')).to_have_count(0,timeout=60000);page.wait_for_timeout(500)
         expect(devices).to_have_count(9)
         assert int(devices.first.get_attribute('data-signal'))>=signal
         canvas.evaluate('n=>n.dataset.deviceRenderer="retained"')

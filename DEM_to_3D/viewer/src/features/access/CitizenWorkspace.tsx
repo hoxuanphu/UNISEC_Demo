@@ -1,4 +1,3 @@
-import type { ScenarioRoute } from '../../types/dear';
 import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
@@ -29,7 +28,7 @@ import { roadCondition, routeCondition } from '../../domain/roads/roadConditions
 import { RoadConditionSymbol } from '../map/RoadConditionSymbol';
 import { roadColors } from '../../terrain/roadStyle';
 import { roadAreaContact } from '../../domain/roads/roadAreaContact';
-import type { Community, ResponseSite } from '../../types/dear';
+import type { Community, ResponseSite, RoadSegment, ScenarioRoute } from '../../types/dear';
 import pointOnFeature from '@turf/point-on-feature';
 import { useAnalysisImagery } from '../imagery/useAnalysisImagery';
 import { analysisSourceInfo } from '../imagery/analysisImagery';
@@ -45,7 +44,7 @@ import { UiIcon } from '../../shared/ui/UiIcon';
 import { observationCode } from '../observations/recordIdentity';
 import { accessMessages } from './locales';
 import type { ScenarioRevision } from './useScenarioRevision';
-import { journeyMarkers, useRoadJourney } from '../routes/useRoadJourney';
+import { useRoadJourney } from '../routes/useRoadJourney';
 import { CitizenDirections } from './CitizenDirections';
 import { CitizenReportForm } from './CitizenReportForm';
 import { VoicePlayback } from '../observations/VoicePlayback';
@@ -87,6 +86,7 @@ type Props = {
   runtime: ReturnType<typeof useTerrainWorkspace> & { packet: IncidentPacket };
 };
 type MapSelection = { kind: 'area' | 'hazard' | 'localArea' | 'road' | 'place'; id: string } | null;
+const noRoads: RoadSegment[] = [];
 export function CitizenWorkspace({
   published,
   scenarioEdits,
@@ -214,7 +214,7 @@ export function CitizenWorkspace({
     controls = useRef<ViewControls | null>(null);
   const { session: measure, dispatch } = useMeasurementSession('2d', false);
   const incidentJourney = useRoadJourney(snapshot.roads, undefined, 'conditions');
-  const localJourney = useRoadJourney(local.network?.roads ?? [], 250, 'conditions');
+  const localJourney = useRoadJourney(local.network?.roads ?? noRoads, 250, 'conditions');
   const journey = roadMode === 'local' ? localJourney : incidentJourney;
   const gps = useDeviceLocation();
   const guidance = useResidentGuidance(local.network, residentDeviceId, bases, { restartOnOpen: true });
@@ -259,7 +259,7 @@ export function CitizenWorkspace({
     (gps.location ? roadProjected(gps.location.latitude, gps.location.longitude) : null);
   const nearestTeam = useNearestTeam(rescueTeams, selfPoint, residentLocation, residentDeviceId);
   // Where the resident can walk to safety, and the road they are on: re-read on a change of road or state, not every step.
-  const safePlaces = useSafePlaces(local.network?.roads ?? [], bases, selfPoint, residentLocation),
+  const safePlaces = useSafePlaces(local.network?.roads ?? noRoads, bases, selfPoint, residentLocation),
     safe = safePlaces[0];
   const hereKey = useSyncExternalStore(residentLocation?.subscribe ?? (() => () => undefined), () => {
     const device = residentLocation?.getSnapshot()[0];
@@ -461,7 +461,7 @@ export function CitizenWorkspace({
     tab === 'roads' && !picking && !journey.picking,
     identity.name
   );
-  const displayedRoads = roadMode === 'local' ? (local.network?.roads ?? []) : snapshot.roads;
+  const displayedRoads = roadMode === 'local' ? (local.network?.roads ?? noRoads) : snapshot.roads;
   // Other ways between the chosen points, and a closure sign on every blocked road shown.
   const alternativeRoutes = useMemo<ScenarioRoute[]>(() => [], []);
   const comparisonRoute = useMemo(
@@ -603,6 +603,47 @@ export function CitizenWorkspace({
     position(p.latitude, p.longitude, 'map');
   };
   const roadView = tab === 'roads';
+  // The map redraws every road when these change, so they keep their identity between renders.
+  const showEndpoints = roadView && (!guidance.entry || proposing);
+  const endpoints = useMemo(
+    () => (showEndpoints ? journey.markers.filter((marker) => !navigating || marker.label === 'B') : []),
+    [showEndpoints, journey.markers, navigating]
+  );
+  const selectedObjectId = placeHazard
+    ? `hazard:${placeHazard.id}`
+    : shownRoadId && roadView
+      ? `road:${shownRoadId}`
+      : null;
+  const scene = useMemo(
+    () => ({
+      datasetVersion: packet.datasetVersion,
+      aoi: packet.aoi,
+      communities: roadMode === 'local' ? localCommunities : snapshot.communities,
+      responseSites: roadMode === 'local' ? localSites : snapshot.responseSites,
+      hazards: roadMode === 'local' ? [] : snapshot.hazards,
+      roads: displayedRoads,
+      selectedRoute: displayedRoute,
+      // In a search the A and B pins mark the places; a second selected pin would cover them.
+      selectedCommunityId: roadView && roadMode === 'village' ? community : null,
+      selectedObjectId,
+      layers: { ...citizenLayers, hlz: roadMode === 'local' && layerOptions.communities },
+      appearance: defaultLayerAppearance
+    }),
+    [
+      packet,
+      roadMode,
+      localCommunities,
+      localSites,
+      snapshot,
+      displayedRoads,
+      displayedRoute,
+      roadView,
+      community,
+      selectedObjectId,
+      citizenLayers,
+      layerOptions.communities
+    ]
+  );
   const showRoadMode = (mode: 'village' | 'journey' | 'local') => {
     gps.cancel();
     incidentJourney.setPicking(null);
@@ -649,7 +690,7 @@ export function CitizenWorkspace({
     return () => cancelAnimationFrame(frame);
   }, [
     mapOnMobile,
-    defaultTerrain,
+    defaultTerrain?.metadata,
     roadMode,
     displayedRoute,
     routeFramePoints,
@@ -1368,31 +1409,10 @@ export function CitizenWorkspace({
                   setMapOnMobile(false);
                 } else position(latitude, longitude, 'map');
               }}
-              journeyEndpoints={
-                roadView && (!guidance.entry || proposing)
-                  ? journeyMarkers(journey).filter((marker) => !navigating || marker.label === 'B')
-                  : []
-              }
+              journeyEndpoints={endpoints}
               journeyFitRequest={journey.fitSequence}
               onSelectOverlayHit={onHit}
-              scenarioProps={{
-                datasetVersion: packet.datasetVersion,
-                aoi: packet.aoi,
-                communities: roadMode === 'local' ? localCommunities : snapshot.communities,
-                responseSites: roadMode === 'local' ? localSites : snapshot.responseSites,
-                hazards: roadMode === 'local' ? [] : snapshot.hazards,
-                roads: displayedRoads,
-                selectedRoute: displayedRoute,
-                // In a search the A and B pins mark the places; a second selected pin would cover them.
-                selectedCommunityId: roadView && roadMode === 'village' ? community : null,
-                selectedObjectId: placeHazard
-                  ? `hazard:${placeHazard.id}`
-                  : shownRoadId && roadView
-                    ? `road:${shownRoadId}`
-                    : null,
-                layers: { ...citizenLayers, hlz: roadMode === 'local' && layerOptions.communities },
-                appearance: defaultLayerAppearance
-              }}
+              scenarioProps={scene}
             />
           </div>
           <div

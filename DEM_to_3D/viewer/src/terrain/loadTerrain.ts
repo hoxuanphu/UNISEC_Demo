@@ -1,4 +1,4 @@
-import type { MeshMetadata, TerrainData } from '../types/terrain';
+import type { MeshMetadata, TerrainData, TerrainMetadata } from '../types/terrain';
 import { TerrainAssetError, validateGridBuffer, validateMetadata } from './validation';
 import { readBinary, readResponse } from '../shared/http/readResponse';
 
@@ -42,16 +42,21 @@ export function validateGltfMeshCounts(root: import('three').Object3D, meshMetad
   }
 }
 
-export async function loadTerrainData(urls: TerrainAssetUrls, signal?: AbortSignal): Promise<TerrainData> {
-  // Read and validate metadata first.  This lets us reject a mismatched sidecar
-  // URL before opening either binary request and avoids partially initialized
-  // asset work when a caller accidentally mixes export versions.
-  const metadataValue = await (await readResponse(urls.metadata, signal)).json();
-  const metadata = validateMetadata(metadataValue);
+/** The metadata places the map; it is small and validated before the grid is requested. */
+export async function loadTerrainMetadata(urls: TerrainAssetUrls, signal?: AbortSignal): Promise<TerrainMetadata> {
+  const metadata = validateMetadata(await (await readResponse(urls.metadata, signal)).json());
   if (!assetUrlMatchesFilename(urls.grid, metadata.grid.file)) {
     throw new TerrainAssetError(`Grid URL does not match metadata grid.file (${metadata.grid.file})`);
   }
-  const gridBuffer = await readBinary(urls.grid, { signal });
+  return metadata;
+}
+
+export async function loadTerrainGrid(
+  metadata: TerrainMetadata,
+  url: string,
+  signal?: AbortSignal
+): Promise<TerrainData> {
+  const gridBuffer = await readBinary(url, { signal });
   validateGridBuffer(metadata, gridBuffer);
   // The contract is little-endian. Browser platforms are overwhelmingly
   // little-endian, but decode explicitly so a future big-endian target cannot
