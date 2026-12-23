@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { GeometryInputDialog } from '../geodata/GeometryInputDialog';
 import { CoordinateFields } from '../geodata/CoordinateFields';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -25,7 +26,7 @@ export function PointEntry({
   pickedPoint?: { latitude: number; longitude: number } | null;
   onPick?: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [name, setName] = useState(''),
     [lat, setLat] = useState(''),
     [lon, setLon] = useState(''),

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { UiIcon } from './UiIcon';
 import React from 'react';
 import type { Community, CommunityFilter, Locale } from '../../types/dear';
@@ -32,7 +33,7 @@ export const CommunityListView: React.FC<Props> = ({
   routes,
   extra
 }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
 
   const filtered = [...communities]
     .sort((a, b) => a.prio - b.prio)

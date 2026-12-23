@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Hazard, HazardKind, Locale, ResponseSite } from '../../types/dear';
 import type { NewScenarioPoint } from '../../domain/response/scenarioPoint';
@@ -46,7 +47,7 @@ export function ScenarioPointDialog({
   onSave: (change: NewScenarioPoint, note: string) => boolean;
   onClose: () => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [error, setError] = useState(''),
     [review, setReview] = useState<NewScenarioPoint | null>(null);
   const patch = (value: Partial<ScenarioPointDraft>) => onDraft({ ...draft, ...value });

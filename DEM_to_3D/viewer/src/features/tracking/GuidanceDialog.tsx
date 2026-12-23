@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useModalFocus } from '../../shared/hooks/useModalFocus';
 import { useMemo, useState, useRef } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
@@ -47,7 +48,7 @@ export function GuidanceDialog({
     [network, target, chosen, approvedRoadIds]
   );
   const route = useMemo(() => (plan ? guidanceRoute(network, plan) : null), [network, plan]);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <div ref={root} className="modal-overlay" onClick={onClose}>
       <section

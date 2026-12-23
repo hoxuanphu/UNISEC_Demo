@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { FileDropZone } from '../../shared/ui/FileDropZone';
 import { GEOMETRY_LIMITS as limits } from '../../geo/vector/limits';
 import { useState } from 'react';
@@ -30,7 +31,7 @@ export function GeometryImport({
   onFiles,
   onText
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [role, setRole] = useState<ImportRole>('auto'),
     [paste, setPaste] = useState(false),
     [text, setText] = useState('');

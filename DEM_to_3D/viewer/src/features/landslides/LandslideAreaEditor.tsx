@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale, RoadSegment } from '../../types/dear';
@@ -47,7 +48,7 @@ export function LandslideAreaEditor({
   const [error, setError] = useState(''),
     [saved, setSaved] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(!current?.sources.length);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const update = (patch: Partial<LandslideArea>) => {
     setDraft((v) => ({ ...v, ...patch }));
     setSaved(false);

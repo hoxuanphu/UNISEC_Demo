@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { Locale } from '../../types/dear';
 import { localClock } from './sourceTime';
@@ -27,7 +28,7 @@ export function AssessmentTimeline({
   onReport,
   onJournal
 }: Props) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <footer
       id="assessment-timeline"

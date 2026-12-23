@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { localMapSource } from '../../features/map/localMapSource';
 import { imagerySource, defaultImagerySource } from '../../features/map/imagerySource';
 import type { BasemapState } from '../../features/map/mapContracts';
@@ -27,7 +28,7 @@ export function MapAttribution({
   osmReference?: boolean;
   showLabel?: boolean;
 }): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const local = localMapSource();
   const imagery = local || state.provider === 'configured' ? imagerySource : defaultImagerySource;
   const terrainName = local ? t('Địa hình cục bộ', 'Local terrain') : 'Terrain Light';

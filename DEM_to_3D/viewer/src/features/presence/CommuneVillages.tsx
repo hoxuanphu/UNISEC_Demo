@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import type { CommuneVillage, VillageAccess } from './communeSites';
@@ -26,7 +27,7 @@ export function CommuneVillages({
   onSelectVillage: (village: CommuneVillage) => void;
   onSelectHuts: (id: string) => void;
 }): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const l = (pair: [string, string]) => pair[locale === 'vi' ? 0 : 1];
   if (!villages.length) return null;
   return (

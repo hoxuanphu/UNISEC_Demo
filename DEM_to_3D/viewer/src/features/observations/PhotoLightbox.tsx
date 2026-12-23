@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useNativeDialog } from '../../shared/hooks/useNativeDialog';
 import { useRef } from 'react';
 import type { Locale } from '../../types/dear';
@@ -27,7 +28,7 @@ export function PhotoLightbox({
   onIndex: (index: number) => void;
   onClose: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const ref = useRef<HTMLDialogElement>(null);
   useNativeDialog(ref);
   const current = photos[Math.max(0, Math.min(index, photos.length - 1))];

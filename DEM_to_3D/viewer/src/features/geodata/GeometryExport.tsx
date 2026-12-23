@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -32,7 +33,7 @@ export function GeometryExport({
   onError: (error: unknown) => void;
   onNotice: (message: [string, string]) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [prepared, setPrepared] = useState<PreparedExport | null>(null);
   const [failed, setFailed] = useState(false);
   return (
@@ -117,9 +118,7 @@ export function GeometryExport({
             <div>
               <dt>{t('Dung lượng', 'Size')}</dt>
               <dd>
-                {new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 }).format(
-                  prepared.bytes / 1000
-                )}{' '}
+                {new Intl.NumberFormat(localeTag(locale), { maximumFractionDigits: 1 }).format(prepared.bytes / 1000)}{' '}
                 KB
               </dd>
             </div>

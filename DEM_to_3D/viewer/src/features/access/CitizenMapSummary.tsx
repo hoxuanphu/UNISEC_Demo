@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { roadConditionMessage } from '../routes/localRoadLabels';
@@ -8,7 +9,7 @@ import { RescueCross } from '../tracking/deviceSymbols';
 import { MapSymbol } from '../../shared/ui/MapSymbol';
 
 const clock = (iso: string, locale: Locale) =>
-  new Date(iso).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleTimeString(localeTag(locale), { hour: '2-digit', minute: '2-digit' });
 
 type Props = {
   guidance?: {
@@ -64,7 +65,7 @@ function SafetyOptions({
   nearestTeam,
   waiting
 }: Pick<Props, 'locale' | 'here' | 'safe' | 'nearestTeam' | 'waiting'>) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const walk = safe && (
     <button
       className="citizen-option"
@@ -173,7 +174,7 @@ export function CitizenMapSummary({
   safe,
   waiting
 }: Props) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const condition = road && roadCondition(road);
   const status = condition === 'risk' ? 'uncertain' : (condition ?? (route ? routeStatus(route) : undefined));
   const value = road ?? route;
@@ -255,7 +256,7 @@ export function CitizenMapSummary({
           </div>
         </header>
         {route && !guidance.blocked && (
-          <p>{route.lengthKm.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 })} km</p>
+          <p>{route.lengthKm.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })} km</p>
         )}
         {nearestTeam?.assigned && (
           <button className="citizen-team" onClick={nearestTeam.onShow}>
@@ -400,9 +401,7 @@ export function CitizenMapSummary({
                 </span>
               </div>
               <span className="citizen-route-distance">
-                <strong>
-                  {route.lengthKm.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 })}
-                </strong>
+                <strong>{route.lengthKm.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })}</strong>
                 <span>km</span>
               </span>
               <UiIcon name="next" size={18} />

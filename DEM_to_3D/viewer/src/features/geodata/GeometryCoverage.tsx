@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { polygonCoverage } from '../../geo/vector/polygonCoverage';
 import type { Locale } from '../../types/dear';
@@ -13,10 +14,10 @@ export function GeometryCoverage({
   locale: Locale;
   onSelect: (id: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [method, setMethod] = useState(false);
   const percent = (fraction: number) =>
-    new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Intl.NumberFormat(localeTag(locale), {
       style: 'percent',
       maximumFractionDigits: 1
     }).format(fraction);

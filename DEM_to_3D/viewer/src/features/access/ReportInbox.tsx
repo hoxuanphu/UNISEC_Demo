@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { observationCode } from '../observations/recordIdentity';
 import { reportPhotoContext } from '../observations/photoSummary';
 import { reportReviewLabel } from './reportReviewLabel';
@@ -37,7 +38,7 @@ export function ReportInbox({
   onEdit: (id: string) => void;
 }): JSX.Element {
   const m = accessMessages[locale];
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [recordId, setRecordId] = useState<string | null>(null);
   const listRef = useRef<HTMLElement>(null);
   const articleRef = useRef<HTMLElement>(null);
@@ -105,7 +106,7 @@ export function ReportInbox({
                       <strong title={`${name} (${code})`}>{name}</strong>
                       <small>{report.authorName}</small>
                       <time dateTime={report.submittedAt}>
-                        {new Date(report.submittedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                        {new Date(report.submittedAt).toLocaleString(localeTag(locale), {
                           day: '2-digit',
                           month: '2-digit',
                           hour: '2-digit',

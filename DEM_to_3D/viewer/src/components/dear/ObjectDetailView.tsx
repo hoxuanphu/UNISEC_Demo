@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { FieldPhotoStrip } from '../../features/fieldPhotos/FieldPhotoStrip';
 import type { PreparedPhotoPoint } from '../../features/fieldPhotos/preparedPhotos';
 import { communitiesForHazard, roadHazardIds, roadsForHazard } from '../../domain/roads/roadHazards';
@@ -90,7 +91,7 @@ function WorkRow({
   locale: Locale;
   onOpen?: (taskId: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const state =
     verification.status === 'pending' && !verification.owner
       ? t('Chờ phân công', 'Awaiting assignment')
@@ -138,7 +139,7 @@ export const ObjectDetailView: React.FC<Props> = ({
   mappedAreas = [],
   onOpenMappedArea
 }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   // Keyed by object so a half-entered change never carries over to another selection.
   const statusRef = useRef<HTMLDivElement>(null);
   const reasonErrorId = useId();
@@ -248,7 +249,7 @@ export const ObjectDetailView: React.FC<Props> = ({
       return [
         {
           label: t('Diện tích', 'Area'),
-          value: `${(areaM2(aoi.points) / 1000000).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 })} km²`
+          value: `${(areaM2(aoi.points) / 1000000).toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })} km²`
         },
         {
           label: t('Dân cư', 'Residents'),
@@ -475,9 +476,8 @@ export const ObjectDetailView: React.FC<Props> = ({
                       <strong>{t(...hazard.name)}</strong>
                       <small>
                         {[
-                          hazard.area != null &&
-                            `${hazard.area.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')} ha`,
-                          hazardObservationText(hazard, locale).toLocaleLowerCase(locale === 'vi' ? 'vi-VN' : 'en-GB')
+                          hazard.area != null && `${hazard.area.toLocaleString(localeTag(locale))} ha`,
+                          hazardObservationText(hazard, locale).toLocaleLowerCase(localeTag(locale))
                         ]
                           .filter(Boolean)
                           .join(', ')}
@@ -666,7 +666,7 @@ export const ObjectDetailView: React.FC<Props> = ({
                   ) && (
                     <div>
                       <dt>{t('Diện tích ước tính', 'Estimated area')}</dt>
-                      <dd>{hazard.area.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')} ha</dd>
+                      <dd>{hazard.area.toLocaleString(localeTag(locale))} ha</dd>
                     </div>
                   )}
                 <div>

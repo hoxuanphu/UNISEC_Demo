@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { roadGeographic, roadProjected } from '../../geo/projection';
@@ -17,7 +18,7 @@ export function ScenarioCoordinatesDialog({
   onPick: () => void;
   onClose: () => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const initial = roadGeographic(point);
   const initialLat = initial.latitude.toFixed(6),
     initialLon = initial.longitude.toFixed(6);

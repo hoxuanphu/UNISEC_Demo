@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Locale, WorkspaceView } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -12,7 +13,7 @@ type Props = {
 };
 
 export const WorkspaceNav: React.FC<Props> = ({ view, locale, onChangeView, rescue = false }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
 
   const navItems: Array<{ id: WorkspaceView; vi: string; en: string }> = [
     { id: 'incident', vi: 'Sự kiện', en: 'Incident' },

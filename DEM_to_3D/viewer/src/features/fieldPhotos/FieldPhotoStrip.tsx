@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import './field-photos.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
@@ -53,7 +54,7 @@ export function FieldPhotoStrip({
   locale: Locale;
   context?: string;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [error, setError] = useState(false),
     [opening, setOpening] = useState(false),

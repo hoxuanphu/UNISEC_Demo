@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Locale } from '../../types/dear';
 import { readFieldPhoto } from '../observations/photo';
@@ -28,7 +29,7 @@ export function CitizenReportForm({
   onSave: (o: FieldObservation) => boolean;
   onPhotosChange: (photos: FieldPhoto[]) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [photos, setPhotos] = useState<FieldPhoto[]>([]),
     [voice, setVoice] = useState<FieldVoice>(),
     [note, setNote] = useState(''),

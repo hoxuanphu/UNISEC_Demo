@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -47,7 +48,7 @@ export function PreparedImageryComparison({
   locale: Locale;
   onClose: () => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const available = (['optical', 'sar'] as const).filter((kind) => preparedComparisonPair(layers, kind));
   const [requestedKind, setRequestedKind] = useState<ComparisonKind>('optical');
   const kind = available.includes(requestedKind) ? requestedKind : available[0];

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -19,7 +20,7 @@ export function CameraCapture({
   onCapture: (file: File, capture: AppPhotoCapture) => void;
   onClose: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const video = useRef<HTMLVideoElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef(false);

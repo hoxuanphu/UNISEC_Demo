@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { latestOperationalReports } from '../observations/operationalReports';
 import { useSyncExternalStore } from 'react';
 import type { Locale, RoadSegment } from '../../types/dear';
@@ -60,9 +61,9 @@ export function ResidentDeviceList({
   selectedId?: string | null;
   records?: GeometryRecord[];
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const clock = (iso: string) =>
-    new Date(iso).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+    new Date(iso).toLocaleTimeString(localeTag(locale), { hour: '2-digit', minute: '2-digit' });
   const devices = useResidentRows(feed)
     .filter(
       (device) =>
@@ -165,9 +166,9 @@ export function ResidentDeviceDetail({
   onGuidance?: () => void;
   onReviewProposal?: (record: GeometryRecord) => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const device = useResidentRows(feed).find((device) => device.id === id);
-  const clock = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+  const clock = new Intl.DateTimeFormat(localeTag(locale), {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -177,7 +178,7 @@ export function ResidentDeviceDetail({
   const contact = deviceContact(id);
   const assigned = feed?.getSnapshot().find((team) => team.role === 'rescue' && team.targetId === id);
   const time = (iso: string) =>
-    new Date(iso).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Date(iso).toLocaleString(localeTag(locale), {
       hour: '2-digit',
       minute: '2-digit',
       day: '2-digit',

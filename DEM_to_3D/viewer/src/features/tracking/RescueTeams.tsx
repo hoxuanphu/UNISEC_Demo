@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useSyncExternalStore } from 'react';
 import type { Locale } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
@@ -30,7 +31,7 @@ export function teamStatus(
   team: DevicePosition,
   locale: Locale
 ): { text: string; tone: 'active' | 'warning' | 'neutral' } {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   switch (team.state) {
     // Same words as the detail, shortened: the list and the panel never disagree.
     case 'dispatching':
@@ -80,7 +81,7 @@ export function RescueView({
   onSelectBase: (id: string) => void;
   onShowAll: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const teams = useTeams(feed);
   const out = teams.filter((team) => !IDLE.includes(team.state)).length;
   const waiting = teams.filter((team) => team.state === 'waiting').length;
@@ -177,7 +178,7 @@ export function RescueTeamList({
   /** Off where a summary above already gives the count. */
   counted?: boolean;
 }): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const teams = useTeams(feed).filter((team) => !baseId || team.baseId === baseId);
   if (!teams.length) return null;
   const out = teams.filter((team) => !IDLE.includes(team.state)).length;
@@ -241,7 +242,7 @@ export function RescueTeamDetail({
   onRoad: (id: string) => void;
   onRecall?: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const team = useTeams(feed).find((item) => item.id === id);
   const base = bases.find((item) => item.id === team?.baseId);
   const status = team && teamStatus(team, locale);

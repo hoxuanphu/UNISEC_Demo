@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { roadStatusLabels } from '../routes/roadStatus';
@@ -20,7 +21,7 @@ export function ScenarioFeatureList({
   types?: ScenarioTarget['type'][];
   disabled?: boolean;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [reviewOnly, setReviewOnly] = useState(false);
   const [query, setQuery] = useState('');
   const groups = [

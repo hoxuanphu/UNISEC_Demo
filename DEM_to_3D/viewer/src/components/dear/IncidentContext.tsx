@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useId, useRef, useState } from 'react';
 import type { IncidentModel, Locale } from '../../types/dear';
 import { useDismissiblePopover } from '../../shared/hooks/useDismissiblePopover';
@@ -25,13 +26,13 @@ export function IncidentContext({
   onOpenTimeline,
   onOpenData
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   useDismissiblePopover(root, open, () => setOpen(false));
   const date = new Date(snapshot);
-  const time = date.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+  const time = date.toLocaleString(localeTag(locale), {
     timeZone: 'Asia/Bangkok',
     hour: '2-digit',
     minute: '2-digit',
@@ -65,7 +66,7 @@ export function IncidentContext({
                 <time dateTime={snapshot}>
                   {snapshotDisplay === 'full'
                     ? time
-                    : date.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                    : date.toLocaleDateString(localeTag(locale), {
                         timeZone: 'Asia/Bangkok',
                         day: '2-digit',
                         month: '2-digit',

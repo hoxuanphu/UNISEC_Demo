@@ -1,10 +1,11 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Locale } from '../../types/dear';
 import type { LocationFeed, DevicePosition } from './deviceFeed';
 import { groupDeviceDots } from './deviceDotGroups';
 type Pixel = { x: number; y: number; visible: boolean };
 /** What a device is doing, in words; shared by the map card and the household card. */
 export function deviceStatusText(device: Pick<DevicePosition, 'state' | 'role' | 'missionId'>, locale: Locale): string {
-  const t = (a: string, b: string) => (locale === 'vi' ? a : b);
+  const t = translator(locale);
   return device.state === 'waiting'
     ? device.role === 'rescue'
       ? t('Chờ phương án tiếp cận', 'Awaiting access')

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -45,7 +46,7 @@ export function ObservationEditor({
   onSave: (value: FieldObservation) => boolean;
   onResponse?: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const current = observationOf(record);
   const [editing, setEditing] = useState(initialEditing),
     [kind, setKind] = useState<ObservationKind>(current?.kind ?? 'other');

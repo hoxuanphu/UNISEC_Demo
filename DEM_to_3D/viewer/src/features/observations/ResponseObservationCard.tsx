@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { areaDisplayName, areaPhotoEvidence } from '../landslides/areaEvidence';
 import { FieldPhotoStrip } from '../fieldPhotos/FieldPhotoStrip';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
@@ -43,7 +44,7 @@ export function ResponseObservationCard({
   roads?: RoadSegment[];
   onRoad?: (id: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const reference = record.feature.properties.referenceKind;
   const sourceUrl =
     typeof record.feature.properties.sourceUrl === 'string' && /^https:\/\//.test(record.feature.properties.sourceUrl)
@@ -190,7 +191,7 @@ export function ResponseObservationCard({
               <div>
                 <dt>{t('Chiều dài theo đường', 'Mapped length')}</dt>
                 <dd>
-                  {(record.feature.properties.lengthM / 1000).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                  {(record.feature.properties.lengthM / 1000).toLocaleString(localeTag(locale), {
                     maximumFractionDigits: 2
                   })}{' '}
                   km

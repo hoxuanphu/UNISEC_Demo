@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { CommunityFact, CommunityFinding, IncidentEvidence, Locale } from '../../types/dear';
 import { contactAlreadySummarized } from './findingPresentation';
 import { communityNeedTopic, isCommunityNeed } from './communityNeeds';
@@ -22,7 +23,7 @@ export function CommunityFindings({
   communication,
   onOpenEvidence
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   // Times follow the source mid-line, so their labels are not capitalised.
   const lower = (labels: { observed: string; received: string }) => ({
     observed: labels.observed.toLocaleLowerCase(),

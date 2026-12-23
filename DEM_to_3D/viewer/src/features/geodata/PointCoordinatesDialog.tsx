@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -24,7 +25,7 @@ export function PointCoordinatesDialog({
   const [longitude, setLongitude] = useState(initialLon);
   const [latitude, setLatitude] = useState(initialLat);
   const [error, setError] = useState('');
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   if (!point) return null;
   return (
     <GeometryInputDialog title={t('Sửa tọa độ', 'Edit coordinates')} locale={locale} onClose={onClose}>

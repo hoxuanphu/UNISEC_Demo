@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import type { Locale, RoadSegment } from '../../types/dear';
 
 /** One wording for road status across the app. `open` means no reported blockage in this
@@ -15,4 +16,4 @@ export const roadStatusIcon = (status: RoadSegment['status']) =>
   status === 'blocked' ? ('blocked' as const) : status === 'uncertain' ? ('uncertain' as const) : undefined;
 
 export const formatRoadLength = (kilometres: number, locale: Locale): string =>
-  new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 2 }).format(kilometres);
+  new Intl.NumberFormat(localeTag(locale), { maximumFractionDigits: 2 }).format(kilometres);

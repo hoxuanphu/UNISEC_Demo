@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Locale, ScenarioRoute } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
 import { formatRoadLength, roadStatusIcon, roadStatusLabels, roadStatusTone } from './roadStatus';
@@ -13,7 +14,7 @@ export function RouteOption({
   locale: Locale;
   onSelect: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <button className="route-card" aria-pressed={selected} onClick={onSelect}>
       <span className="route-option-heading">

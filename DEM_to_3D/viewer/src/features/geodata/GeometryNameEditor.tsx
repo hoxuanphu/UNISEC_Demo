@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 
@@ -22,7 +23,7 @@ export function GeometryNameEditor({
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? name;
   const dirty = value !== name;
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <form
       aria-label={t('Sửa tên', 'Edit name')}

@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import { useEffect, type MutableRefObject } from 'react';
 import * as L from 'leaflet';
 import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
@@ -119,8 +120,7 @@ export function ResidentRouteExtras({
         className: 'resident-blocked-comparison'
       }).addTo(group);
     }
-    const km = (value: number) =>
-      value.toLocaleString(locale === 'en' ? 'en-GB' : 'vi-VN', { maximumFractionDigits: 1 });
+    const km = (value: number) => value.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 });
     for (const route of alternatives) {
       // Blocked paths are inspection context, never an eligible choice.
       if (routeStatus(route) === 'blocked') continue;

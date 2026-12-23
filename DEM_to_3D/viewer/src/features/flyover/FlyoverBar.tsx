@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { isSelectPickerEvent } from '../../shared/ui/selectKeyboard';
 import './flyover.css';
 import { createPortal } from 'react-dom';
@@ -78,7 +79,7 @@ export function FlyoverBar({
   onRequest3D,
   controlRef
 }: Props): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const bar = useRef<HTMLDivElement>(null);
   const [mapHost, setMapHost] = useState<HTMLElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { surfaceLineGeometry, stabiliseSurfaceLine } from '../surfaceLine';
@@ -235,7 +236,7 @@ export function createFlyoverController(deps: Deps) {
           ? []
           : [{ world, distance, radius: area.radius }];
       });
-      const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+      const t = translator(locale);
       const stops = await Promise.all(
         stopInfo.map(async (item) => {
           const photo = item.stop.photo

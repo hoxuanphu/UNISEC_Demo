@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { removeLeafletMap } from '../map/removeLeafletMap';
 import { FileDropZone } from '../../shared/ui/FileDropZone';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import './comparison.css';
 
 function ComparisonMap({ pair, locale }: { pair: ComparisonPair; locale: Locale }): JSX.Element {
   const date = (iso: string) =>
-    new Date(iso).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Date(iso).toLocaleString(localeTag(locale), {
       timeZone: 'Asia/Bangkok',
       day: '2-digit',
       month: '2-digit',
@@ -109,7 +110,7 @@ export function ImageCompareDialog({
     [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const errors: Record<string, [string, string]> = {
     dates: ['Ngày ảnh sau phải muộn hơn ngày ảnh trước.', 'Post-event imagery must be later than pre-event imagery.'],
     'event-time': [

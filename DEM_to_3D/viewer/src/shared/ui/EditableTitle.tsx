@@ -1,3 +1,4 @@
+import { translator } from '../i18n/translate';
 import { useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from './UiIcon';
@@ -28,7 +29,7 @@ export function EditableTitle({
     requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
   };
   const Heading = headingLevel === 2 ? 'h2' : 'h1';
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [editing, setEditing] = useState(false),
     [vi, setVi] = useState(names[0]),
     [en, setEn] = useState(names[1]),

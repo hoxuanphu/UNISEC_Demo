@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Community, IncidentEvidence, Locale } from '../../types/dear';
 import type { ResponseAssessment } from '../../domain/response/responseAssessment';
 import { CommunityFindings } from './CommunityFindings';
@@ -22,7 +23,7 @@ export function CommunityEvidence({
   onSources: () => void;
   onEvidence: (id: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <div className="community-evidence">
       <section className="assessment-basis">

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { GeometryRecord, GeometryRole } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -20,7 +21,7 @@ export function GeometryActionDialog({
   onCancel: () => void;
 }): JSX.Element {
   const [failed, setFailed] = useState(false);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const record = records.find((item) => item.id === action.id);
   const title =
     action.kind === 'delete' ? t('Xóa đối tượng?', 'Delete feature?') : t('Đổi vai trò của vùng?', 'Change area role?');

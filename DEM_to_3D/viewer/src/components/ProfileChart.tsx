@@ -1,3 +1,4 @@
+import { translator } from '../shared/i18n/translate';
 import type { ExtremaPoint } from '../terrain/extrema';
 import type { SurfaceProfile } from '../terrain/profile';
 import type { VertexProfilePoint } from '../terrain/vertex';
@@ -24,7 +25,7 @@ export function ProfileChart({
   locale = 'en',
   selectedDistance = 0
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const valid = profile.samples.filter((sample) => sample.elevation !== undefined);
   if (!valid.length)
     return (

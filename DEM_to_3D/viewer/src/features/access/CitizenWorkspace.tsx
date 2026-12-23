@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
@@ -97,7 +98,7 @@ export function CitizenWorkspace({
   runtime
 }: Props): JSX.Element {
   const m = accessMessages[locale];
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const { packet, defaultTerrain, manifest, offline } = runtime;
   const hasLocalNetwork = packet.datasetVersion.startsWith('che-tao');
   const snapshot = useIncidentWorkspace(packet, published.applied, scenarioEdits, published.at),
@@ -400,8 +401,7 @@ export function CitizenWorkspace({
     const me = selfPoint();
     if (nearestTeam) controls.current?.frameProjected?.([nearestTeam.team.point, ...(me ? [me] : [])], { bottom: 320 });
   };
-  const km = (metres: number) =>
-    (metres / 1000).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 });
+  const km = (metres: number) => (metres / 1000).toLocaleString(localeTag(locale), { maximumFractionDigits: 1 });
   const safeDetail = (place: NonNullable<typeof safe>) => {
     if (!place.route)
       return t(
@@ -1242,7 +1242,7 @@ export function CitizenWorkspace({
                               <small>
                                 {[
                                   code,
-                                  new Date(s.submittedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                                  new Date(s.submittedAt).toLocaleString(localeTag(locale), {
                                     dateStyle: 'short',
                                     timeStyle: 'short'
                                   })

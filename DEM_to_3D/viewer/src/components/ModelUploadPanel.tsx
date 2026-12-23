@@ -1,3 +1,4 @@
+import { translator } from '../shared/i18n/translate';
 import { FileDropZone } from '../shared/ui/FileDropZone';
 import '../features/terrain/model-upload.css';
 
@@ -28,7 +29,7 @@ export function ModelUploadPanel({
   onFiles,
   onClear
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <section className="upload-panel" aria-label={t('Nạp mô hình địa hình', 'Import terrain model')}>
       <div className="upload-modes" role="radiogroup" aria-label={t('Số mô hình', 'Model count')}>

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { hasGrid, type MapTerrain } from '../../types/terrain';
@@ -24,7 +25,7 @@ export function DecisionExportDialog({
   const [error, setError] = useState(false),
     [attempt, setAttempt] = useState(0);
   const [printError, setPrintError] = useState(false);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;

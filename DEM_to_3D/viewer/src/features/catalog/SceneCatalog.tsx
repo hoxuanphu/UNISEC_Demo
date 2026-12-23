@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { isPolygon } from '../../geo/vector/types';
@@ -38,7 +39,7 @@ export function SceneCatalog({
   onExport: () => void;
   disabled: boolean;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [sensor, setSensor] = useState('sar'),
     [from, setFrom] = useState('2026-09-01'),
     [to, setTo] = useState('2026-10-08'),
@@ -292,9 +293,9 @@ export function SceneDetails({
   onClose: () => void;
   onFit: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const acquired =
-    new Date(scene.acquiredAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Date(scene.acquiredAt).toLocaleString(localeTag(locale), {
       timeZone: 'UTC',
       day: '2-digit',
       month: '2-digit',
@@ -389,7 +390,7 @@ function sceneTitle(scene: ImageryScene): string {
 }
 function sceneTime(scene: ImageryScene, locale: Locale): string {
   return (
-    new Date(scene.acquiredAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Date(scene.acquiredAt).toLocaleString(localeTag(locale), {
       timeZone: 'UTC',
       day: '2-digit',
       month: '2-digit',

@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import type { Locale, ScenarioRoute } from '../../types/dear';
 
 /** Where each section of a route lies, in km from the route's start: what a resident can find on the road. */
@@ -12,6 +13,6 @@ export function routeChainage(route: ScenarioRoute | null | undefined): Map<stri
 }
 
 export function kmRange([from, to]: [number, number], locale: Locale): string {
-  const f = (value: number) => value.toLocaleString(locale === 'en' ? 'en-GB' : 'vi-VN', { maximumFractionDigits: 1 });
+  const f = (value: number) => value.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 });
   return `Km ${f(from)}–${f(to)}`;
 }

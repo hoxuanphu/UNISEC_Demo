@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
 import { readFieldVoice, voiceFileDuration, voiceLimit, type FieldVoice } from './voice';
 import { VoicePlayback } from './VoicePlayback';
@@ -17,7 +18,7 @@ export function VoiceRecorder({
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [state, setState] = useState<'idle' | 'permission' | 'recording' | 'saving'>('idle'),
     [seconds, setSeconds] = useState(0),
     [error, setError] = useState('');

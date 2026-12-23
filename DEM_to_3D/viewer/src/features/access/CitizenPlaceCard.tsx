@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Hazard, Locale, RoadSegment } from '../../types/dear';
 import type { LandslideArea } from '../../domain/landslides/landslideAreas';
 import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
@@ -36,7 +37,7 @@ export function CitizenPlaceCard({
   onReport: () => void;
   onClose: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const title = hazard
     ? t(...hazard.name)
     : localArea

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { Submission } from './submissions';
@@ -16,7 +17,7 @@ export function ReportReviewForm({
   onSave: (review: Submission['review']) => boolean;
 }): JSX.Element {
   const m = accessMessages[locale];
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [status, setStatus] = useState<Submission['review']['status']>(
     submission.review.status === 'pending' ? 'checked' : submission.review.status
   );

@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useRef } from 'react';
 import type { Community, Hazard, IncidentModel, Locale, RoadSegment } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -71,11 +72,11 @@ export function IncidentView({
   onShowHouseholds
 }: Props): JSX.Element {
   const householdSection = useRef<HTMLElement>(null);
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   // English counts agree with their noun; Vietnamese has no plural form.
   const tn = (count: number, vi: string, one: string, many: string) =>
     locale === 'en' ? (count === 1 ? one : many) : vi;
-  const number = (value: number) => value.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB');
+  const number = (value: number) => value.toLocaleString(localeTag(locale));
   // Along-road order, as a responder meets them from the staging point.
   const order = roads.flatMap(roadHazardIds);
   const landslides = hazards

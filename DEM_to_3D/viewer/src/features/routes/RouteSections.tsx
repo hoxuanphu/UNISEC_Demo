@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { roadHazardIds } from '../../domain/roads/roadHazards';
 import { roadEvidence } from '../incident/findingPresentation';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -29,7 +30,7 @@ export function RouteSections({
   onProfile: () => void;
   hasProfile: boolean;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const routeName = t(...route.name);
   const measured = route.segs.every((road) => road.fromKm !== undefined);
   let distanceKm = 0;

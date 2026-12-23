@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import area from '@turf/area';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale, RoadSegment } from '../../types/dear';
@@ -11,7 +12,7 @@ import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 export function landslideAreaHead(record: GeometryRecord, locale: Locale) {
   const value = landslideAreaOf(record);
   if (!value) return null;
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const facts: KeyFact[] = [
     {
       label: t('Diện tích ước tính', 'Estimated area'),
@@ -45,7 +46,7 @@ export function LandslideAreaSummary({
 }): JSX.Element | null {
   const value = landslideAreaOf(record);
   if (!value) return null;
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const missing = [
     !value.observedAt && t('ngày tư liệu', 'evidence date'),
     !value.boundaryAccuracyM && t('sai số ranh giới', 'boundary accuracy')
@@ -79,7 +80,7 @@ export function LandslideAreaSummary({
           {value.observedAt && (
             <div>
               <dt>{t('Ngày tư liệu', 'Evidence date')}</dt>
-              <dd>{new Date(value.observedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')}</dd>
+              <dd>{new Date(value.observedAt).toLocaleString(localeTag(locale))}</dd>
             </div>
           )}
           {value.imageReference && (

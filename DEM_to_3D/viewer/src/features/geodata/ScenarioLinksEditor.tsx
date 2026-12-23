@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { roadHazardIds, roadsForHazard, sameLinks } from '../../domain/roads/roadHazards';
@@ -21,7 +22,7 @@ export function ScenarioLinksEditor({
   onSave: (change: ScenarioChange, note: string) => boolean;
   onSelect: (target: ScenarioTarget) => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const pick = (name: [string, string]) => t(...name);
   const hazard = target.type === 'hazard' ? scenario.hazards.find((h) => h.id === target.id) : undefined;
   const road = target.type === 'road' ? scenario.roads.find((r) => r.id === target.id) : undefined;

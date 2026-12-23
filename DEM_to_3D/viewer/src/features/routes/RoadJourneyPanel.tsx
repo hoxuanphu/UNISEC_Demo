@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { isSelectPickerEvent } from '../../shared/ui/selectKeyboard';
 import { useEffect, useState } from 'react';
 import { journeyMessages } from './locales';
@@ -33,9 +34,9 @@ export function RoadJourneyPanel({
 }): JSX.Element {
   const m = journeyMessages[locale];
   const [collapsed, setCollapsed] = useState(false);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const number = (value: number, digits = 2) =>
-    new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Intl.NumberFormat(localeTag(locale), {
       maximumFractionDigits: digits
     }).format(value);
   const length = (metres: number) => (metres < 1000 ? `${Math.round(metres)} m` : `${number(metres / 1000)} km`);

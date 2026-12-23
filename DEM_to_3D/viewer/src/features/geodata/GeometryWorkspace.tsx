@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { LandslideFillControl } from '../landslides/LandslideFillControl';
 import type { AnalysisImageryState } from '../imagery/useAnalysisImagery';
 import { distinctSourceRecords } from '../map/sourceRepresentation';
@@ -122,7 +123,7 @@ function GeometryWorkspaceView({
   session,
   onResponse
 }: Props & { session: ReturnType<typeof useGeometrySession> }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const workspaceRoot = useRef<HTMLDivElement>(null);
   useMapPreview(workspaceRoot, (key) => {
     const [kind, ...parts] = key.split(':'),

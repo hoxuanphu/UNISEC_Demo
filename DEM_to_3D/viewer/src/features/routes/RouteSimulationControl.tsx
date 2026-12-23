@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useSyncExternalStore } from 'react';
 import type { Locale } from '../../types/dear';
 import type { RouteSimulation } from './routeSimulation';
@@ -13,12 +14,12 @@ export function RouteSimulationControl({
   onPlay?: () => void;
 }) {
   const state = useSyncExternalStore(simulation.subscribe, simulation.getSnapshot);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const playing = state.status === 'playing';
   const distance = (metres: number) =>
     metres < 1000
       ? `${Math.round(metres)} m`
-      : `${(metres / 1000).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 2 })} km`;
+      : `${(metres / 1000).toLocaleString(localeTag(locale), { maximumFractionDigits: 2 })} km`;
   return (
     <section
       className="route-simulation-control"

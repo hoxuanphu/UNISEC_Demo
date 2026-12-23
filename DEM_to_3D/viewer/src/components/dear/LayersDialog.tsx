@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { CoverageLayers } from '../../features/presence/rescueCoverage';
 import { LandslideFillControl } from '../../features/landslides/LandslideFillControl';
 import { useLandslideAppearance } from '../../features/landslides/useLandslideAppearance';
@@ -68,7 +69,7 @@ export function LayersDialog({
   onShowLocalRoads,
   onShowAnalysisImagery
 }: Props & PreviewProps): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const panelRef = useRef<HTMLElement>(null);
   const { setFillOpacity } = useLandslideAppearance();
   const floating = useFloatingPanel(panelRef, 'layers');

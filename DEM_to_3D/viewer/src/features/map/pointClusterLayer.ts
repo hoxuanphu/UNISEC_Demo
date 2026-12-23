@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { poiGeometry } from './poiGeometry';
 import * as L from 'leaflet';
 import { selectedPinSvg, poiMetrics, markerSize } from '../../terrain/poiFrame';
@@ -39,7 +40,7 @@ export function attachPointClusters(
   points: ClusterablePoint[],
   options: Options
 ): () => void {
-  const t = (vi: string, en: string) => (options.locale === 'vi' ? vi : en);
+  const t = translator(options.locale);
   const layer = L.layerGroup().addTo(parent);
   let hull: L.Layer | null = null;
   const clearHull = () => {

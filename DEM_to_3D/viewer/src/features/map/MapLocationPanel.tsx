@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -17,7 +18,7 @@ export function MapLocationPanel({
   const floating = useFloatingPanel(root, 'location');
   const [format, setFormat] = useState<'wgs84' | 'projected'>('wgs84');
   const [copied, setCopied] = useState<'ready' | 'done' | 'error'>('ready');
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   useEffect(() => {
     setCopied('ready');
   }, [point, format]);

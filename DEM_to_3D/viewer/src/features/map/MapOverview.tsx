@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { stopCamera } from './stopCamera';
 import { useMapSurfaceClearance } from './useMapSurfaceClearance';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
@@ -146,7 +147,7 @@ export function MapOverview({
     };
   }, [enabled, expanded, large, raster]);
 
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const accessCounts = useSyncExternalStore(coverage?.subscribe ?? noSubscription, () => {
     const spots = coverage?.spots() ?? [];
     return JSON.stringify([unreachedNeeds(spots), spots.filter((spot) => spot.kind === 'unverified').length]);

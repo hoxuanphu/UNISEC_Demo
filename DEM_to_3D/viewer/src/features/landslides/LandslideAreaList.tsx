@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -22,7 +23,7 @@ export function LandslideAreaList({
   onVisible: (id: string, visible: boolean) => void;
 }): JSX.Element {
   const areas = records.filter((r) => landslideAreaOf(r));
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [state, setState] = useState<'all' | LandslideArea['state']>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);

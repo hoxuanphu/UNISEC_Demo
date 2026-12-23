@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { GeometryNameEditor } from './GeometryNameEditor';
 import { LandslideAreaEditor, type PickedRoadInterval } from '../landslides/LandslideAreaEditor';
 import { landslideAreaOf, newLandslideArea, type LandslideArea } from '../../domain/landslides/landslideAreas';
@@ -63,7 +64,7 @@ export function GeometryInspector({
   pickedRoadInterval,
   onPickRoadInterval
 }: Props): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const selected = records.find((record) => record.id === selectedId);
   const [editingPoint, setEditingPoint] = useState(false);
   const [metadata, setMetadata] = useState(false),
@@ -328,7 +329,7 @@ export function GeometryInspector({
             </div>
             <div>
               <dt>{t('Thời điểm nhập', 'Imported')}</dt>
-              <dd>{new Date(selected.source.importedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')}</dd>
+              <dd>{new Date(selected.source.importedAt).toLocaleString(localeTag(locale))}</dd>
             </div>
           </dl>
           <details className="geodata-coordinate-details">

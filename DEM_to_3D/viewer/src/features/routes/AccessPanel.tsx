@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Hazard, IncidentEvidence, Locale, ScenarioRoute } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { StatusText } from '../../shared/ui/StatusText';
@@ -43,7 +44,7 @@ export function AccessPanel({
   onFindings,
   onExport
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const active = selectAccessRoute({ candidate, direct }, selected);
   const blocked = active?.status === 'blocked';
   const other = active === direct ? candidate : direct;

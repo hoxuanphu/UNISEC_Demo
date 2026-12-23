@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import './terrain-overlays.css';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import type { useTerrainOverlays } from './useTerrainOverlays';
@@ -10,7 +11,7 @@ type Props = {
 };
 
 export function TerrainOverlayControls({ locale, mapMode, hasGrid, overlays }: Props) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const { options, setOptions } = overlays;
   const enabled = mapMode === '3d';
   return (
@@ -55,7 +56,7 @@ export function SarRasterControl({
   overlays,
   onActivate
 }: Omit<Props, 'hasGrid'> & { onActivate: () => void }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const { options, setOptions } = overlays;
   const enabled = mapMode === '3d';
   return (

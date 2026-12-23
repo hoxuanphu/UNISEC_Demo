@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { ReactNode } from 'react';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -42,7 +43,7 @@ export function GeometryToolbar({
   onCancel,
   leading
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   return (
     <div className="geodata-workbench-toolbar" aria-label={t('Công cụ GIS', 'GIS tools')}>
       {leading}

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import proj4 from 'proj4';
 import { dataCrsProj4 } from '../../geo/projection';
 import type { Locale } from '../../types/dear';
@@ -31,7 +32,7 @@ export async function renderDecisionMap(
   canvas.height = 1060;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D unavailable');
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const text = (value: string, x: number, y: number, size = 16, color = '#223238', bold = false) => {
     ctx.font = `${bold ? 600 : 400} ${size}px Inter, sans-serif`;
     ctx.fillStyle = color;

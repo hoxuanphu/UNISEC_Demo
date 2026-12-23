@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Community, DetailTab, Hazard, IncidentEvidence, Locale, ScenarioRoute } from '../../types/dear';
 import { UiIcon } from './UiIcon';
@@ -55,7 +56,7 @@ export const CommunityDetailView: React.FC<Props> = ({
   onOpenEvidence,
   onExport
 }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
 
   return (
     <>

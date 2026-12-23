@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { ReactNode } from 'react';
@@ -75,7 +76,7 @@ export function MapSearch({
   const [compactOpen, setCompactOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const compactTrigger = useRef<HTMLButtonElement>(null);
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) {

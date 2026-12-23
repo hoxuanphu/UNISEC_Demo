@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { Locale } from '../../types/dear';
@@ -37,7 +38,7 @@ export function IncidentJournal({
   onRevision,
   initialFilter = 'all'
 }: JournalProps & { initialFilter?: string }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [filter, setFilter] = useState(initialFilter);
   const records = journalRecords(packet, entries, appliedAt, edits).filter(
     (record) => filter === 'all' || record.kind === filter
@@ -124,7 +125,7 @@ export function IncidentJournal({
                   <summary>
                     <time dateTime={record.at}>
                       <span>
-                        {new Date(record.at).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                        {new Date(record.at).toLocaleString(localeTag(locale), {
                           timeZone: 'Asia/Bangkok',
                           hour: '2-digit',
                           minute: '2-digit'

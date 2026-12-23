@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import type { Locale } from '../../types/dear';
@@ -41,7 +42,7 @@ export function ResponseWorkDialog({
   onReport: () => void;
   onClose: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   // Side-by-side layout opens on the first open task instead of an empty pane;
   // the stacked mobile layout keeps the list first.
   const [selected, setSelected] = useState<string | null | undefined>(
@@ -237,7 +238,7 @@ function WorkForm({
   onInvalid: () => void;
   onSubmit: (status: WorkStatus, note: string, owner: string, outcome: string | null) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [status, setStatus] = useState<WorkStatus>(state.status);
   const [outcome, setOutcome] = useState<string | null>(null);
   // Finishing a check must say what was found; that result updates the road or hazard.

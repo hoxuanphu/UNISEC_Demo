@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import './analysis-imagery.css';
 import {
   acquisitionLabel,
@@ -20,7 +21,7 @@ type Props = {
 
 /** One analysis raster at a time over the basemap: switching layers is the comparison. */
 export function AnalysisImageryControl({ locale, layers, selection, onChange, onFit, externalActive = false }: Props) {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const active = layers.find((layer) => layer.id === selection.layer);
   const set = (patch: Partial<AnalysisSelection>) => onChange({ ...selection, ...patch });
   const mode = active?.kind === 'sar' ? sarModeForLayer(active, selection.sarMode) : selection.sarMode;

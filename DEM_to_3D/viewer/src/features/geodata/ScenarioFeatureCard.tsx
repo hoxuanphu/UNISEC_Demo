@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { ScenarioLinksEditor } from './ScenarioLinksEditor';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
@@ -62,7 +63,7 @@ export function ScenarioFeatureCard({
   onSelectRelated: (target: ScenarioTarget) => void;
   onClose: () => void;
 }): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const pick = (pair: readonly [string, string]) => (locale === 'vi' ? pair[0] : pair[1]);
   const [note, setNote] = useState(''),
     [status, setStatus] = useState<RoadStatus | null>(null),
@@ -91,7 +92,7 @@ export function ScenarioFeatureCard({
   const statusEdit = history.find((edit) => edit.change.kind === 'status');
   const latest = history.find((edit) => edit.change.kind !== 'rename');
   const time = (iso: string) =>
-    new Date(iso).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Date(iso).toLocaleString(localeTag(locale), {
       dateStyle: 'short',
       timeStyle: 'short'
     });

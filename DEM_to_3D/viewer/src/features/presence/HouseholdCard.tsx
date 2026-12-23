@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Locale } from '../../types/dear';
@@ -10,7 +11,7 @@ import { householdStatusText, unverifiedText, type HouseholdView } from './house
 import './isolated-households.css';
 
 export const householdClock = (iso: string, locale: Locale) =>
-  new Date(iso).toLocaleTimeString(locale === 'en' ? 'en-GB' : 'vi-VN', {
+  new Date(iso).toLocaleTimeString(localeTag(locale), {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: 'Asia/Ho_Chi_Minh'

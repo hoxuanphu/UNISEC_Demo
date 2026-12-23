@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import type { IncidentModel, Locale } from '../../types/dear';
 import { UiIcon } from './UiIcon';
 import type { ScenarioManifest } from '../../data/scenarioManifest';
@@ -14,7 +15,7 @@ type Props = {
 };
 
 export function DataDialog({ incident, locale, updated, manifest, terrainMetadata, onClose }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const snapshot = updated ? incident.asOfUpdated : incident.asOf;
   const terrainCrs = terrainMetadata ? `${terrainMetadata.crs.authority}:${terrainMetadata.crs.code}` : manifest?.crs;
   const gridSpacing = terrainMetadata
@@ -22,8 +23,7 @@ export function DataDialog({ incident, locale, updated, manifest, terrainMetadat
         const { a, b, d, e } = terrainMetadata.grid_transform;
         const column = Math.hypot(a, d),
           row = Math.hypot(b, e);
-        const number = (value: number) =>
-          value.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 });
+        const number = (value: number) => value.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 });
         const unit = terrainMetadata.crs.linear_unit === 'metre' ? 'm' : terrainMetadata.crs.linear_unit;
         return `${Math.abs(column - row) < 1e-7 ? number(column) : `${number(column)} × ${number(row)}`} ${unit}`;
       })()
@@ -65,7 +65,7 @@ export function DataDialog({ incident, locale, updated, manifest, terrainMetadat
             <span>{t('Thời điểm tổng hợp', 'Snapshot')}</span>
             <strong>
               <time dateTime={snapshot}>
-                {new Date(snapshot).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                {new Date(snapshot).toLocaleString(localeTag(locale), {
                   timeZone: 'Asia/Bangkok',
                   hour: '2-digit',
                   minute: '2-digit',

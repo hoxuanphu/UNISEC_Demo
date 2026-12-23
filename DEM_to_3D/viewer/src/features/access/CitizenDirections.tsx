@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import type { ReactNode } from 'react';
 import type { Community, Locale, ResponseSite } from '../../types/dear';
 import type { useRoadJourney } from '../routes/useRoadJourney';
@@ -29,7 +30,7 @@ export function CitizenDirections({
   onMap: () => void;
   local?: boolean;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const places = [
     ...communities.map((c) => ({ key: 'community:' + c.id, name: c.name, projected: c.projected })),
     ...sites.map((s) => ({ key: 'site:' + s.id, name: t(...s.name), projected: s.projected }))
@@ -56,8 +57,7 @@ export function CitizenDirections({
     if (place) journey.setPoint(side, place.projected, key, place.name);
   };
   const staging = (key: string) => sites.some((site) => 'site:' + site.id === key && site.kind === 'staging');
-  const km = (value: number) =>
-    new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 }).format(value);
+  const km = (value: number) => new Intl.NumberFormat(localeTag(locale), { maximumFractionDigits: 1 }).format(value);
   const stop = (side: 'start' | 'end') => {
     const other = journey[side === 'start' ? 'end' : 'start']?.source;
     return (

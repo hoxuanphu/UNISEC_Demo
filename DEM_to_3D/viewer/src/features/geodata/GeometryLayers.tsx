@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -27,7 +28,7 @@ export function GeometryLayers({
   onUpdate,
   onBatch
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [query, setQuery] = useState('');
   const [observationFilter, setObservationFilter] = useState<'all' | 'with' | 'without'>('all');
   const [bulk, setBulk] = useState(false),

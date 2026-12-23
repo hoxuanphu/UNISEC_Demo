@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { IncidentModel, Locale, RoadSegment } from '../../types/dear';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import { localClock } from '../../features/incident/sourceTime';
@@ -32,7 +33,7 @@ export function NotificationPopover({
   onOpenIncident,
   onOpenAll
 }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   return (
     <section
       className="notification-popover"

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { roadsForHazard } from '../../domain/roads/roadHazards';
 import type { Hazard, IncidentEvidence, Locale, RoadSegment } from '../../types/dear';
 import { UiIcon } from './UiIcon';
@@ -15,7 +16,7 @@ type Props = {
 };
 
 export function EvidenceDialog({ evidence, hazard, roads, locale, onClose, onSelectRoad }: Props): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const affected = hazard ? roadsForHazard(roads, hazard.id) : [];
   return (
     <div className="modal-overlay" onClick={onClose}>

@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import type { GeometryRole } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 
@@ -11,5 +12,5 @@ export const roleLabel = (role: GeometryRole, locale: Locale) =>
 export function formatArea(value: number, locale: Locale): string {
   const [size, unit] =
     value < 10_000 ? [value, 'm²'] : value < 1_000_000 ? [value / 10_000, 'ha'] : [value / 1e6, 'km²'];
-  return `${new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 2 }).format(size)} ${unit}`;
+  return `${new Intl.NumberFormat(localeTag(locale), { maximumFractionDigits: 2 }).format(size)} ${unit}`;
 }

@@ -1,3 +1,4 @@
+import { localeTag } from '../../../shared/i18n/translate';
 import type { Locale } from '../../../types/dear';
 import { measurementMessages } from '../locales';
 import {
@@ -15,7 +16,7 @@ export type MeasureUnits = { distance: 'auto' | 'm' | 'km'; area: 'auto' | 'm2' 
 export const defaultMeasureUnits: MeasureUnits = { distance: 'auto', area: 'auto' };
 export const measureModes: MeasureMode[] = ['distance', 'area', 'radius', 'bearing', 'angle', 'location'];
 export const modeName = (mode: SketchMode, locale: Locale) => measurementMessages[locale].modes[mode];
-const number = (locale: Locale) => (locale === 'vi' ? 'vi-VN' : 'en-GB');
+const number = (locale: Locale) => localeTag(locale);
 export function formatDistance(value: number, units: MeasureUnits, locale: Locale): string {
   const km = units.distance === 'km' || (units.distance === 'auto' && value >= 1000);
   return (

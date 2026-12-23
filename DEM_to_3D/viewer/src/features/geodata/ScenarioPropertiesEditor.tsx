@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { ScenarioChange, ScenarioTargetType } from '../../domain/response/scenarioEdits';
@@ -16,7 +17,7 @@ export function ScenarioPropertiesEditor({
   landingSite?: boolean;
   onSave: (change: ScenarioChange, note: string) => boolean;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [draft, setDraft] = useState(value),
     [note, setNote] = useState(''),
     [review, setReview] = useState(false),

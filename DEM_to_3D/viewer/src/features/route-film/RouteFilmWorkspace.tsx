@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { ViewControls, BasemapState, MapScene } from '../map/mapContracts';
@@ -29,7 +30,7 @@ export function RouteFilmWorkspace({
   onChangeLocale: (locale: Locale) => void;
   theme?: 'light' | 'dark';
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [unavailable, setUnavailable] = useState(false),
     [viewerAttempt, setViewerAttempt] = useState(0);
   const onUnavailable = useCallback(() => setUnavailable(true), []);
@@ -253,7 +254,7 @@ export function RouteFilmWorkspace({
           {journey.route ? (
             <div className="route-film-result" aria-live="polite">
               <strong>
-                {journey.route.lengthKm.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                {journey.route.lengthKm.toLocaleString(localeTag(locale), {
                   maximumFractionDigits: 2
                 })}{' '}
                 km

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { keepAreasLegible } from '../landslides/legibleAreas';
 import { areaResponsePriority } from '../../domain/landslides/responsePriority';
 import { addInternetDetail } from '../map/internetDetail';
@@ -90,7 +91,7 @@ const emptyPointGroup: readonly string[] = [];
 export function GeometryMap(props: Props): JSX.Element {
   const basemapUnavailable = props.offline && !localMapSource();
   const { fillOpacity } = useLandslideAppearance();
-  const t = (vi: string, en: string) => (props.locale === 'vi' ? vi : en);
+  const t = translator(props.locale);
   const host = useRef<HTMLDivElement>(null),
     mapRef = useRef<L.Map | null>(null);
   const previewRef = useRef<L.Polyline | null>(null);

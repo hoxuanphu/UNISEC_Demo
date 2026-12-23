@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import type { IncidentEvidence, Locale } from '../../types/dear';
 import { evidencePresentation } from './evidencePresentation';
 import { localClock, observationTime } from './sourceTime';
@@ -80,7 +81,7 @@ export function SourceTimes({
       {observedAt && received && ', '}
       {received && (
         <>
-          {observedAt ? labels.received.toLocaleLowerCase(locale === 'vi' ? 'vi-VN' : 'en-GB') : labels.received}{' '}
+          {observedAt ? labels.received.toLocaleLowerCase(localeTag(locale)) : labels.received}{' '}
           <time dateTime={received}>{receivedText}</time>
         </>
       )}

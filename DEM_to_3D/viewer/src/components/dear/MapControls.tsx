@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useMapSurfaceClearance } from '../../features/map/useMapSurfaceClearance';
 import { DeviceLegendSymbol } from '../../features/tracking/deviceSymbols';
 import { openMapSurface, useMapSurface } from '../../features/map/mapSurfaces';
@@ -125,7 +126,7 @@ export function MapControls({
     true,
     false
   );
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const routeVisible = hasSelectedRoute && layers.route;
   const legend: Array<{
     kind: string;

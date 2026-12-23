@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { UiIcon } from './UiIcon';
 import React, { useEffect, useRef, useState } from 'react';
 import type { FontChoice, IncidentModel, Locale, RoadSegment } from '../../types/dear';
@@ -112,7 +113,7 @@ export const AppHeader: React.FC<Props> = ({
   const prefRef = useRef<HTMLDivElement>(null);
   useDismissiblePopover(prefRef, prefOpen, () => setPrefOpen(false));
 
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   const snapshot = updated ? incident.asOfUpdated : incident.asOf;
 
   return (

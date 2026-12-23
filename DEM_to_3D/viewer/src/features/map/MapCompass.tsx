@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import type { Locale } from '../../types/dear';
 import './map-compass.css';
 
@@ -18,7 +19,7 @@ export function MapCompass({
   heading: number | null;
   onToggle: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [n, e, s, w] = locale === 'vi' ? ['B', 'Đ', 'N', 'T'] : ['N', 'E', 'S', 'W'];
   const rose = (
     <svg viewBox="0 0 44 44" aria-hidden="true">

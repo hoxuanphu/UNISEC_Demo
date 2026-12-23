@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { roadHazardIds } from '../../domain/roads/roadHazards';
 import { UiIcon } from './UiIcon';
 import React from 'react';
@@ -33,7 +34,7 @@ export const ImpactView: React.FC<Props> = ({
   onSelectObject,
   selectedId
 }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
 
   const blockedCount = roads.filter((r) => r.status === 'blocked').length;
   const uncertainCount = roads.filter((r) => r.status === 'uncertain').length;
@@ -182,7 +183,7 @@ export const ImpactView: React.FC<Props> = ({
                     <strong>{t(hz.name[0], hz.name[1])}</strong>
                     <small>
                       {[
-                        hz.area != null ? `${hz.area.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')} ha` : '',
+                        hz.area != null ? `${hz.area.toLocaleString(localeTag(locale))} ha` : '',
                         t(hz.src[0], hz.src[1])
                       ]
                         .filter(Boolean)

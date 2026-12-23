@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { parseCoordinatePair } from './coordinatePair';
@@ -15,7 +16,7 @@ export function CoordinateFields({
   locale: Locale;
   onPick?: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [pasted, setPasted] = useState('');
   const [error, setError] = useState(false);
   const accept = (value: string) => {

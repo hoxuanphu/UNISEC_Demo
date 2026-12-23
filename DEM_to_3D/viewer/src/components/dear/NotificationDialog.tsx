@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Locale, RoadSegment } from '../../types/dear';
 import type { IncidentPacket } from '../../data/incidentPacket';
@@ -26,7 +27,7 @@ export const NotificationDialog: React.FC<Props> = ({
   onClose,
   onSelectRoad
 }) => {
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
 
   return (
     <div className="modal-overlay" onClick={onClose}>

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useMemo, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { ProfileChart } from '../ProfileChart';
@@ -24,7 +25,7 @@ export function ProfileDrawer({ locale, name, profile, onHoverDistance, onClose 
   useEffect(() => {
     onHoverDistance(profile ? distance : null);
   }, [profile, distance, onHoverDistance]);
-  const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
+  const t = translator(locale);
   if (!profile || !metrics) return null;
   const current = nearestProfileSample(profile, distance);
   const grade = profileGrade(profile, current.index);

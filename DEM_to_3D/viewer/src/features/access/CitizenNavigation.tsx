@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Locale, ScenarioRoute } from '../../types/dear';
 import type { LocationFeed } from '../tracking/deviceFeed';
@@ -60,7 +61,7 @@ export function CitizenNavigation({
   onReroute: () => void;
   onExit: () => void;
 }) {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const steps = useMemo(() => routeSteps(route), [route]);
   const cell = useSyncExternalStore(feed?.subscribe ?? noSubscription, () => {
     const at = me();
@@ -76,7 +77,7 @@ export function CitizenNavigation({
   const distance = (m: number) =>
     m < 1000
       ? `${Math.max(10, Math.round(m / 10) * 10)} m`
-      : `${(m / 1000).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { maximumFractionDigits: 1 })} km`;
+      : `${(m / 1000).toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })} km`;
   const road = (name: [string, string]) => name[locale === 'vi' ? 0 : 1];
   const off = !!state && state.offRouteM > OFF_ROUTE_M;
   const arrived = !!state?.arrived;

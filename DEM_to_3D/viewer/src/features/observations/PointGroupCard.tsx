@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import { isSelectPickerEvent } from '../../shared/ui/selectKeyboard';
 import { reportReviewLabel } from '../access/reportReviewLabel';
@@ -37,7 +38,7 @@ export function PointGroupCard({
   onOpen: (id: string) => void;
   onClose: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const panel = useRef<HTMLElement>(null);
   const floating = useFloatingPanel(panel, 'observation-group', true, 'fit');
   useEffect(() => {

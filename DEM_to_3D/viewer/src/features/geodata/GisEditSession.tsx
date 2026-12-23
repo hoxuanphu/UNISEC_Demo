@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { areaPublicationIssue, landslideAreaKey, landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { areaLabel } from '../landslides/areaLabels';
@@ -42,7 +43,7 @@ export function GisEditSession({
   onResponseScenario?: (target: ScenarioTarget) => void;
   children: (props: DraftProps) => ReactNode;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [base, setBase] = useState(() => ({
     records: published.records,
     edits: edits?.edits ?? [],

@@ -1,3 +1,4 @@
+import { localeTag } from '../../shared/i18n/translate';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { AppPhotoCapture, FieldPhoto, FieldObservation } from './model';
 import type { Locale } from '../../types/dear';
@@ -79,9 +80,9 @@ export function deviceLocal(instant: string): string {
   return local.slice(0, date.getMilliseconds() ? 23 : 19);
 }
 export function observationTimeLabel(value: FieldObservation, locale: Locale): string {
-  if (value.observedAt) return new Date(value.observedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB');
+  if (value.observedAt) return new Date(value.observedAt).toLocaleString(localeTag(locale));
   if (value.observedLocalTime)
-    return new Date(value.observedLocalTime + 'Z').toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    return new Date(value.observedLocalTime + 'Z').toLocaleString(localeTag(locale), {
       timeZone: 'UTC'
     });
   return locale === 'vi' ? 'Chưa ghi nhận' : 'Not recorded';
@@ -92,8 +93,8 @@ export function photoCaptureLabel(photo: FieldPhoto, locale: Locale): string {
   const capture = photoCaptureTime(photo);
   if (!capture) return String(photo.exif.DateTimeOriginal ?? '');
   if (!photo.exif.DateTimeOriginal && photo.capture)
-    return new Date(photo.capture.capturedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB');
-  const wall = new Date(capture.local + 'Z').toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'UTC' });
+    return new Date(photo.capture.capturedAt).toLocaleString(localeTag(locale));
+  const wall = new Date(capture.local + 'Z').toLocaleString(localeTag(locale), { timeZone: 'UTC' });
   const offset =
     String(photo.exif.DateTimeOriginal).match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] || photo.exif.OffsetTimeOriginal || 'UTC';
   return wall + (capture.instant ? ' ' + (offset === 'Z' ? 'UTC' : offset) : '');
