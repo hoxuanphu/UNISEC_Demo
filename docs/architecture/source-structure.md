@@ -15,7 +15,7 @@ Phạm vi: `DEM_to_3D/viewer`. Công nghệ ở [kiến trúc GIS](../../../vsp-
 | `geo/` | CRS dữ liệu (`projection.ts`), chiều dài, diện tích, kiểu hình học và validation; không phụ thuộc DOM/React/Leaflet |
 | `terrain/`, `components/TerrainViewer.tsx` | Địa hình và renderer cũ, đang chuyển dần sang ranh giới geo/adapter |
 | `data/`, `types/` | Manifest, schema, loader và contract hiện tại; kiểm payload/checksum trước khi hiển thị |
-| `shared/`, `styles/` | UI/hook không hiểu nghiệp vụ, kho bản ghi `storage/recordStore.ts`; token và điều khiển dùng chung |
+| `shared/`, `styles/` | UI/hook không hiểu nghiệp vụ, kho bản ghi `storage/recordStore.ts`, khóa lưu trữ `storage/storageKeys.ts`, dịch `i18n/translate.ts`; token và điều khiển dùng chung |
 
 `components/dear/` còn chứa panel của nhiều feature. Khi sửa lớn, chuyển về feature sở hữu thay vì tạo thêm wrapper. Không chia file theo một giới hạn dòng tùy ý.
 
@@ -67,7 +67,15 @@ flowchart TD
 
 ### Bản ghi nghiệp vụ và backend
 
-Công việc, lần cập nhật đánh giá, lệnh điều đội và hướng dẫn người dân đọc/ghi qua `RecordStore`. Hiện mỗi bản ghi nằm trong localStorage; API thay phần cài đặt của kho, không thay feature. Bản GIS đã xuất bản và nhật ký sửa vẫn đi qua `features/geodata/publishedGis.ts` vì cần gộp theo ID. Phiên vai trò và tùy chọn giao diện là của từng máy, không chuyển lên backend.
+Công việc, lần cập nhật đánh giá, lệnh điều đội và hướng dẫn người dân đọc/ghi qua `RecordStore`. Lệnh ghi bất đồng bộ, trả `saved`, `refused` hoặc `failed`; bản ghi hiện nằm trong localStorage và API chỉ thay phần cài đặt của kho.
+
+Báo cáo của người dân, lớp GIS và nhật ký sửa đi qua `features/geodata/publishedGis.ts`, còn ghi đồng bộ và nằm chung một bản ghi tối đa 5 MB kể cả ảnh, giọng nói. Khi có API cần đổi phần này: ghi theo từng bản ghi có phiên bản, tải ảnh và giọng nói riêng, và cho `useGeometrySession` chờ kết quả. Nội dung báo cáo đã lập ở `features/access/residentReports.ts`, không phụ thuộc màn hình.
+
+`storageKeys.ts` tách tùy chọn của từng máy khỏi bản ghi sẽ chuyển lên backend.
+
+### Phần lõi dùng lại được
+
+`domain/`, `geo/` và kiểm tra gói sự kiện biên dịch riêng bằng `npm run typecheck:core`, không có kiểu của trình duyệt. Môi trường chạy chỉ cần `crypto.randomUUID` và `TextEncoder`. App mobile và contract backend lấy từ phần này.
 
 ## Quy tắc bảo trì
 
@@ -76,6 +84,8 @@ Công việc, lần cập nhật đánh giá, lệnh điều đội và hướng
 | Màu/font/kích thước dùng chung | `styles/tokens.css` |
 | Bố cục thành phần | CSS feature; không thêm override vào cuối stylesheet chung |
 | Công cụ/panel | Feature và composition `app/`; dùng lại focus/floating panel, nhận pointer qua reducer tương tác |
+| Xã hoặc sự kiện khác | `workspace-config.json` chọn manifest; manifest khai báo gói sự kiện, địa hình, ảnh và `roadNetwork`. Không có `roadNetwork` thì app ẩn phần đường trong xã |
+| Ảnh vệ tinh | Chạy `scripts/prepare_imagery_overviews.mjs` để tạo bản xem nhanh. App tải bản này trước, ảnh gốc khi phóng gần |
 | Nguy cơ sạt trên đường | Trường `landslide` của đoạn đường. `hazardIds` chỉ giữ mã sự cố, đọc qua `roadHazardIds` |
 | Thuật toán/dữ liệu | Hàm domain/geo và repository/contracts; không tính từ câu chữ trong JSX |
 
