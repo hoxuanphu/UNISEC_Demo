@@ -9,7 +9,7 @@ import { landslideAreaOf, landslideAreaStyle, landslideBoundaryCasing } from '..
 import { addAreaRoadSections } from '../landslides/leafletAreaRoads';
 import type { RoadSegment } from '../../types/dear';
 import { fieldAreaOwner } from './fieldAreas';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as L from 'leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -60,14 +60,40 @@ export function ResponseGisLayer({
   const openGroup = useRef(onGroup);
   openGroup.current = onGroup;
   const groupKey = groupIds.join('|');
+  const prevPointsRef = useRef<Array<{ record: GeometryRecord; ownerId?: string }>>([]);
+  const pointRecords = useMemo(() => {
+    const next: Array<{ record: GeometryRecord; ownerId?: string }> = [];
+    for (const record of records) {
+      if (!record.visible || record.feature.geometry.type !== 'Point') continue;
+      next.push({ record, ownerId: fieldAreaOwner(record, records)?.id });
+    }
+    const prev = prevPointsRef.current;
+    if (
+      prev.length === next.length &&
+      prev.every((entry, index) => entry.record === next[index].record && entry.ownerId === next[index].ownerId)
+    ) {
+      return prev;
+    }
+    prevPointsRef.current = next;
+    return next;
+  }, [records]);
+  const prevShapesRef = useRef<GeometryRecord[]>([]);
+  const shapeRecords = useMemo(() => {
+    const next = records.filter((r) => r.visible && r.feature.geometry.type !== 'Point');
+    const prev = prevShapesRef.current;
+    if (prev.length === next.length && prev.every((record, index) => record === next[index])) {
+      return prev;
+    }
+    prevShapesRef.current = next;
+    return next;
+  }, [records]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !enabled) return;
     const group = L.layerGroup().addTo(map);
     const disposeLabels = avoidAreaLabelCollisions(map);
-    const clustered: ClusterablePoint[] = [];
-    for (const record of records.filter((r) => r.visible)) {
-      const owner = fieldAreaOwner(record, records);
+    for (const record of shapeRecords) {
+      const owner = fieldAreaOwner(record, shapeRecords);
       const mappedArea = landslideAreaOf(record);
       const observation = observationOf(record),
         selected = record.id === selectedId || owner?.id === selectedId;
@@ -83,16 +109,78 @@ export function ResponseGisLayer({
         const layer = L.geoJSON(record.feature, {
           pane: mapPane(mappedArea ? 'landslides' : 'reference'),
           interactive,
+          style: () =>
+            mappedArea ? { ...landslideAreaStyle(mappedArea, selected, fillOpacity, compact), className: 'landslide-area is-' + mappedArea.state } : {
+                color,
+                weight: referenceRoad ? selected ? 3 : 2 : selected ? 3 : 1.5,
+                fillOpacity: owner ? 0.18 : 0.03,
+                dashArray: record.role === 'footprint' ? '7 4' : undefined
+              }
+        });
+        const label = mappedArea ? areaMapLabel(record,locale) : document.createElement('span');
+        if (!mappedArea) label.textContent = record.name;
+        // A drawn note is read on the map, so its text stays visible like a map label.
+        const note = record.feature.properties.shape === 'note';
+        layer.bindTooltip(label, {
+          direction: 'top',
+          permanent: note || Boolean(mappedArea && record.id === selectedId),
+          className: note ? 'field-map-tooltip map-note-label' : 'field-map-tooltip'
+        });
+        if (interactive)
+          layer.on('click', (event) => {
+            L.DomEvent.stopPropagation(event.originalEvent);
+            action.current(mappedArea ? record.id : owner?.id ?? record.id);
+          });
+        return layer;
+      };
+      if (referenceRoad) L.geoJSON(record.feature,{pane:mapPane('reference'),interactive:false,
+        style:{color:roadColors.referenceCasing,weight:selected ? 5 : 4,opacity:.9,lineCap:'round',lineJoin:'round'}}).addTo(group);
+      if (mappedArea) L.geoJSON(record.feature, { pane: mapPane('landslides'), interactive: false,
+        style: { color: landslideBoundaryCasing, weight: landslideAreaStyle(mappedArea, selected, fillOpacity, compact).weight + 1.2, opacity: .8, fill: false, lineCap: 'round', lineJoin: 'round' } }).addTo(group);
+      const displayed = render().addTo(group);
+      if (mappedArea) displayed.eachLayer(item => {
+        if (item instanceof L.Path) item.getElement()?.setAttribute('data-landslide-area', record.id);
+      });
+    }
+    return () => {
+      disposeLabels();
+      group.remove();
+    };
+  }, [mapRef, shapeRecords, selectedId, enabled, interactive, locale, fillOpacity, compact]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !enabled || !selectedId) return;
+    const record = records.find((r) => r.visible && r.id === selectedId);
+    const mappedArea = record && landslideAreaOf(record);
+    if (!mappedArea || mappedArea.networkVersion !== networkVersion) return;
+    const group = L.layerGroup().addTo(map);
+    addAreaRoadSections(group, mappedArea, roads, mapPane('boundary'));
+    return () => {
+      group.remove();
+    };
+  }, [mapRef, records, selectedId, enabled, roads, networkVersion]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !enabled) return;
+    const group = L.layerGroup().addTo(map);
+    const clustered: ClusterablePoint[] = [];
+    for (const { record, ownerId } of pointRecords) {
+      if (record.feature.geometry.type !== 'Point') continue;
+      const observation = observationOf(record),
+        selected = record.id === selectedId || ownerId === selectedId;
+      const color = observation
+        ? observationColor(observation.kind)
+        : record.role === 'aoi'
+          ? '#219a7d'
+          : record.role === 'footprint'
+            ? '#3186bc'
+            : '#b87919';
+      const render = () => {
+        const layer = L.geoJSON(record.feature, {
+          pane: mapPane('reference'),
+          interactive,
           // Leaflet applies style after pointToLayer; a static style would repaint point markers.
-          style: (feature) =>
-            feature?.geometry.type === 'Point'
-              ? {}
-              : mappedArea ? { ...landslideAreaStyle(mappedArea, selected, fillOpacity, compact), className: 'landslide-area is-' + mappedArea.state } : {
-                  color,
-                  weight: referenceRoad ? selected ? 3 : 2 : selected ? 3 : 1.5,
-                  fillOpacity: owner ? 0.18 : 0.03,
-                  dashArray: record.role === 'footprint' ? '7 4' : undefined
-                },
+          style: () => ({}),
           pointToLayer: (_, position) => {
             if (!observation && (selected || record.feature.properties.sourceDatasetId)) {
               return L.marker(position, {pane:mapPane('selection'), interactive, keyboard:interactive,
@@ -119,44 +207,31 @@ export function ResponseGisLayer({
             });
           }
         });
-        const label = mappedArea ? areaMapLabel(record,locale) : document.createElement('span');
-        if (!mappedArea) label.textContent = record.name;
-        // A drawn note is read on the map, so its text stays visible like a map label.
+        const label = document.createElement('span');
+        label.textContent = record.name;
         const note = record.feature.properties.shape === 'note';
         layer.bindTooltip(label, {
           direction: 'top',
-          permanent: note || Boolean(mappedArea && record.id === selectedId),
+          permanent: note,
           className: note ? 'field-map-tooltip map-note-label' : 'field-map-tooltip'
         });
         if (interactive)
           layer.on('click', (event) => {
             L.DomEvent.stopPropagation(event.originalEvent);
-            action.current(mappedArea ? record.id : owner?.id ?? record.id);
+            action.current(ownerId ?? record.id);
           });
         return layer;
       };
-      if (record.feature.geometry.type === 'Point') {
-        const [lng, lat] = record.feature.geometry.coordinates;
-        clustered.push({
-          id: owner?.id ?? record.id,
-          name: record.name,
-          latlng: L.latLng(lat, lng),
-          color,
-          selected,
-          active: groupIds.includes(record.id),
-          render
-        });
-        continue;
-      }
-      if (referenceRoad) L.geoJSON(record.feature,{pane:mapPane('reference'),interactive:false,
-        style:{color:roadColors.referenceCasing,weight:selected ? 5 : 4,opacity:.9,lineCap:'round',lineJoin:'round'}}).addTo(group);
-      if (mappedArea) L.geoJSON(record.feature, { pane: mapPane('landslides'), interactive: false,
-        style: { color: landslideBoundaryCasing, weight: landslideAreaStyle(mappedArea, selected, fillOpacity, compact).weight + 1.2, opacity: .8, fill: false, lineCap: 'round', lineJoin: 'round' } }).addTo(group);
-      const displayed = render().addTo(group);
-      if (mappedArea) displayed.eachLayer(item => {
-        if (item instanceof L.Path) item.getElement()?.setAttribute('data-landslide-area', record.id);
+      const [lng, lat] = record.feature.geometry.coordinates;
+      clustered.push({
+        id: ownerId ?? record.id,
+        name: record.name,
+        latlng: L.latLng(lat, lng),
+        color,
+        selected,
+        active: groupIds.includes(record.id),
+        render
       });
-      if (mappedArea && selected && mappedArea.networkVersion === networkVersion) addAreaRoadSections(group, mappedArea, roads, mapPane('boundary'));
     }
     const disposeClusters = attachPointClusters(map, group, clustered, {
       pane: mapPane('selection'),
@@ -168,12 +243,11 @@ export function ResponseGisLayer({
       onOpenGroup: (ids) => (openGroup.current ? openGroup.current(ids) : action.current(ids[0]))
     });
     return () => {
-      disposeLabels();
       disposeClusters();
       group.remove();
     };
     // groupKey stands in for groupIds so a new array with the same members does not redraw.
-  }, [mapRef, records, selectedId, enabled, interactive, locale, groupKey, pointMode, roads, networkVersion, fillOpacity, compact]);
+  }, [mapRef, pointRecords, selectedId, enabled, interactive, locale, groupKey, pointMode]);
   useEffect(() => {
     if (pointMode === 'individual' && groupKey) openGroup.current?.([]);
   }, [pointMode, groupKey]);

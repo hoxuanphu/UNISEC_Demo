@@ -62,7 +62,8 @@ export function ReportInbox({
     if (articleRef.current) articleRef.current.scrollTop = 0;
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
-    return () => observer.disconnect();
+    window.addEventListener('resize', reveal);
+    return () => { observer.disconnect(); window.removeEventListener('resize', reveal); };
   }, [record?.id]);
   return (
     <div className="modal-overlay" onClick={onClose}>

@@ -1052,12 +1052,24 @@ export function TerrainViewer({
     // the markers out, and every second for moving devices, which update between camera changes.
     const declutterHost = mapArea instanceof HTMLElement ? mapArea : host;
     const declutterTimer = window.setInterval(() => declutterSymbols(declutterHost), 1000);
+    const gl = renderer.getContext();
+    const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
+    let mapFrame: WebGLSync | null = null;
+    const releaseMapFrame = () => {
+      if (gl2 && mapFrame) gl2.deleteSync(mapFrame);
+      mapFrame = null;
+    };
     let previousFrame = performance.now();
     const loop = renderOnDemand(time => {
       const delta = Math.min(.05, Math.max(0, (time - previousFrame) / 1000)); previousFrame = time;
       // Export renders its own frames; playback drives the camera instead of the controls.
-      if (flyoverController.exporting) return false;
-      if (flyoverActive) return flyoverController.frame(time);
+      if (flyoverController.exporting) { releaseMapFrame(); return false; }
+      if (flyoverActive) { releaseMapFrame(); return flyoverController.frame(time); }
+      // Keep input and browser compositing responsive while a map frame is still on the GPU.
+      if (gl2 && mapFrame) {
+        if (gl2.clientWaitSync(mapFrame,0,0) === gl2.TIMEOUT_EXPIRED) return true;
+        releaseMapFrame();
+      }
       if (measureModeRef.current) stopOrbit();
       controls.enabled = !measureModeRef.current && !cameraTransition;
       updateProfileOverlay();
@@ -1087,6 +1099,10 @@ export function TerrainViewer({
         if (measureModeRef.current || pointPickRef.current.active) draw();
         else terrainLod.render(camera,host.clientHeight,moving,draw);
       });
+      if (gl2 && !gl2.isContextLost()) {
+        mapFrame = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if (mapFrame) gl2.flush();
+      }
       updateFocusMarker();
       if (markerLayoutDirty && (!moving || time-lastLayout >= 80)) {
         lastLayout = time;
@@ -1140,6 +1156,7 @@ export function TerrainViewer({
       analysisDrape.dispose();
       stopOrbit();
       loop.dispose();
+      releaseMapFrame();
       document.removeEventListener('visibilitychange',onVisibility);
       reducedMotion.removeEventListener('change',onReducedMotion);
       if (viewControlRef?.current === viewApi) viewControlRef.current = null;
