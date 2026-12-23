@@ -3,7 +3,7 @@
   z-index: 700;
   top: calc(var(--gis-map-toolbar-height, 50px) + 12px);
   right: 16px;
-  max-height: min(600px, calc(100% - var(--gis-map-toolbar-height, 50px) - 56px));
+  max-height: min(600px, calc(100% - var(--gis-map-toolbar-height, 50px) - 86px));
   width: 340px;
   max-width: calc(100% - var(--panel-width, 384px) - 40px);
   display: flex;

@@ -500,7 +500,10 @@ export function ResponseWorkspace({
   },[localNetwork.context,localNetwork.network,householdViews,layers.landslide]);
   const localArea=localContext?.areas.find(area=>area.id===localAreaId);
   // Whatever is chosen on the map comes into view; on phones its card covers the lower half, so keep it above.
-  const focusMapOn=(points:Array<{x:number;y:number}>)=>requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(points,matchMedia('(max-width: 600px)').matches?{bottom:400}:undefined));
+  const focusMapOn=(points:Array<{x:number;y:number}>)=>requestAnimationFrame(()=>{
+    const area=document.querySelector<HTMLElement>('.map-area');
+    viewControlRef.current?.frameProjected?.(points,matchMedia('(max-width: 600px)').matches?{bottom:400}:area?detailInset(area):undefined);
+  });
   const inspectLocalArea=(id:string)=>{
     journey.setOpen(false);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
