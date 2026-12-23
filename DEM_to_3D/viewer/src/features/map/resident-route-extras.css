@@ -8,8 +8,9 @@
 .resident-route-alternative-label button::before { content: ""; position: absolute; inset: -9px 0; }
 @media (hover: hover) { .resident-route-alternative-label button:hover { border-color: #52636d; } }
 .resident-route-alternative-label button:focus-visible { outline: 2px solid #2f80ed; outline-offset: 3px; }
-.road-condition-sign { display: grid; place-items: center; background: none; border: 0; cursor: pointer; }
-.road-condition-sign svg { display: block; width: var(--closure-symbol-size, 25px); height: var(--closure-symbol-size, 25px); filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .4)); }
+.road-condition-sign { background: none; border: 0; cursor: pointer; }
+/* Centred without the host's layout: Leaflet sets its own display on every marker. */
+.road-condition-sign svg { position: absolute; inset: 0; margin: auto; display: block; width: 22px; height: 22px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .4)); }
 .road-condition-sign:focus-visible { outline: 2px solid white; outline-offset: -7px; border-radius: 50%; }
 .road-condition-icon { display: inline-flex; flex: none; width: 18px; height: 18px; }
 .road-condition-icon svg { display: block; width: 100%; height: 100%; }
@@ -20,6 +21,6 @@
 .road-signs-far .road-condition-sign.road-risk-sign.is-local-road { display: none; }
 
 /* The closure sign stays solid; only its surrounding alarm ring breathes. */
-.road-closure-sign::after { content:""; position:absolute; left:50%; top:50%; width:29px; height:29px; border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; animation:closure-sign-breathe 2.4s ease-in-out infinite; }
-@keyframes closure-sign-breathe { 0%,100% { box-shadow:0 0 0 1px #d32f2f30; } 50% { box-shadow:0 0 0 5px #ef535088; } }
+.road-closure-sign::after { content:""; position:absolute; left:50%; top:50%; width:22px; height:22px; border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; animation:closure-sign-breathe 2.4s ease-in-out infinite; }
+@keyframes closure-sign-breathe { 0%,100% { box-shadow:0 0 0 1px #d32f2f30; } 50% { box-shadow:0 0 0 4px #ef535088; } }
 @media(prefers-reduced-motion:reduce) { .road-closure-sign::after { animation:none; box-shadow:0 0 0 2px #d32f2f40; } }

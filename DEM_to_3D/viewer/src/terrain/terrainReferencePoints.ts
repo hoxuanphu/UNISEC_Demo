@@ -52,7 +52,7 @@ export function terrainReferencePoints(
     const observation = observationOf(record);
     const metrics = observation ? poiMetrics(markerSize(false,selected),selected) : poiMetrics(28);
     const button = document.createElement('button');
-    button.className = 'terrain-reference-point' + (observation ? ' field-map-marker' + (observation.kind === 'survey' ? ' is-survey' : '') : '') + (selected ? ' is-selected' : '');
+    button.className = 'terrain-reference-point' + (observation ? ' field-map-marker' + (observation.kind === 'survey' ? ' is-survey' : observation.kind === 'help' ? ' is-help' : '') : '') + (selected ? ' is-selected' : '');
     button.style.width = `${metrics.half * 2}px`;
     button.style.height = `${metrics.height}px`;
     button.setAttribute('aria-label', record.name);

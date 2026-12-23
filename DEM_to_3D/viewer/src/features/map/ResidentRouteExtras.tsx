@@ -117,25 +117,15 @@ export function ResidentRouteExtras({ mapRef, metadata, alternatives, alerts, co
         const anchor = map.latLngToContainerPoint(marker.getLatLng());
         const mouse = event.originalEvent instanceof MouseEvent ? map.mouseEventToContainerPoint(event.originalEvent) : anchor;
         const at = mouse.distanceTo(anchor) <= 44 ? mouse : anchor;
-        const nearby = pins.filter(pin => map.latLngToContainerPoint(pin.marker.getLatLng()).distanceTo(anchor) <= 44);
+        const nearby = pins.filter(pin => !pin.marker.getElement()?.classList.contains('is-decluttered') && map.latLngToContainerPoint(pin.marker.getLatLng()).distanceTo(anchor) <= 44);
         const nearest = nearby.sort((a, b) => map.latLngToContainerPoint(a.marker.getLatLng()).distanceTo(at) - map.latLngToContainerPoint(b.marker.getLatLng()).distanceTo(at))[0];
         if (nearest) onInspectRoad?.(nearest.roadId);
       });
     }
-    const sizeSymbols = () => {
-      for (const pin of pins) {
-        const at = map.latLngToContainerPoint(pin.marker.getLatLng());
-        const distance = Math.min(...pins.filter(other => other !== pin).map(other => {
-          const p = map.latLngToContainerPoint(other.marker.getLatLng());
-          return Math.max(Math.abs(at.x - p.x), Math.abs(at.y - p.y));
-        }));
-        pin.marker.getElement()?.style.setProperty('--closure-symbol-size', `${Math.max(10, Math.min(22, distance - 4))}px`);
-      }
-    };
     // Commune-road risk signs only crowd the far view; closures stay at every zoom.
     const farView = () => map.getContainer().classList.toggle('road-signs-far', map.getZoom() < 13);
-    sizeSymbols(); farView(); map.on('zoom move resize', sizeSymbols); map.on('zoomend', farView);
-    return () => { map.off('zoom move resize', sizeSymbols); map.off('zoomend', farView); map.getContainer().classList.remove('road-signs-far'); group.remove(); };
+    farView(); map.on('zoomend', farView);
+    return () => { map.off('zoomend', farView); map.getContainer().classList.remove('road-signs-far'); group.remove(); };
   }, [mapRef, metadata, alternatives, alerts, comparison, selected, locale, onChoose, onInspectRoad, areaLinks, showAreaLinks, hazardPoints]);
   return null;
 }

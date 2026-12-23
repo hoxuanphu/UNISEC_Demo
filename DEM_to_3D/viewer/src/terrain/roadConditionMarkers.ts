@@ -14,7 +14,7 @@ export function createRoadConditionMarkers(host: HTMLElement, roads: RoadSegment
   const pins = roadConditionSigns(roads, areaLinks, hazards).map(sign => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `road-condition-sign ${sign.condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${sign.road.landslide === 'closure' ? ' is-landslide' : ''}`;
+    button.className = `road-condition-sign ${sign.condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${sign.road.landslide === 'closure' ? ' is-landslide' : ''}${sign.road.id.startsWith('local-') ? ' is-local-road' : ''}`;
     button.innerHTML = roadConditionSvg(sign.condition);
     button.setAttribute('aria-label', roadConditionSignLabel(sign.condition, locale));
     button.title = roadConditionSignLabel(sign.condition, locale);
@@ -26,7 +26,7 @@ export function createRoadConditionMarkers(host: HTMLElement, roads: RoadSegment
     button.onclick = event => {
       event.stopPropagation();
       if (!event.detail) { onSelect(sign.road.id); return; }
-      const nearest = pins.filter(pin => !pin.button.hidden).map(pin => {
+      const nearest = pins.filter(pin => !pin.button.hidden && !pin.button.classList.contains('is-decluttered')).map(pin => {
         const box = pin.button.getBoundingClientRect();
         return { id:pin.road.id, distance:Math.hypot(event.clientX - box.x - box.width / 2, event.clientY - box.y - box.height / 2) };
       }).sort((a,b)=>a.distance-b.distance)[0];
@@ -42,6 +42,9 @@ export function createRoadConditionMarkers(host: HTMLElement, roads: RoadSegment
       // forces layout again after each preceding marker has moved.
       const width = host.clientWidth, height = host.clientHeight;
       const projected = pins.map(pin => ({ ...pin, at: project(pin.point) }));
+      // Commune-road risk signs wait for commune scale, as on the 2D map from zoom 13.
+      const near = projected.find(pin => pin.at), east = near && project({ x: near.point.x + 1000, y: near.point.y });
+      layer.classList.toggle('road-signs-far', !!east && Math.hypot(east.x - near.at!.x, east.y - near.at!.y) < 56);
       for (const pin of projected) {
         const at = pin.at;
         const hidden = !at || at.x < 12 || at.y < 12 || at.x > width - 12 || at.y > height - 12;
@@ -49,9 +52,6 @@ export function createRoadConditionMarkers(host: HTMLElement, roads: RoadSegment
         if (hidden || !at) continue;
         const transform = `translate(${at.x - 22}px,${at.y - 22}px)`;
         if (pin.button.style.transform !== transform) pin.button.style.transform = transform;
-        const gap = Math.min(...projected.filter(other => other !== pin && other.at).map(other => Math.max(Math.abs(at.x - other.at!.x), Math.abs(at.y - other.at!.y))));
-        const size = `${Math.max(10, Math.min(22, gap - 4))}px`;
-        if (pin.button.style.getPropertyValue('--closure-symbol-size') !== size) pin.button.style.setProperty('--closure-symbol-size', size);
       }
     },
     dispose() { layer.remove(); }

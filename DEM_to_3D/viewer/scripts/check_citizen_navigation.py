@@ -298,10 +298,10 @@ def run(url, chrome, captures):
         # Startup frames the assigned route; village checks use the commune overview.
         page.set_viewport_size({'width':760,'height':1000})
         open_commune()
-        # Neighbouring villages share a symbol at commune scale; zoom over it until they part.
+        # At commune scale a closure sign may outrank the village; zoom over the village until it shows.
         for _ in range(4):
             if point.is_visible():break
-            pin=page.locator('.map-pin.community:visible').first.bounding_box()
+            pin=point.bounding_box()
             page.mouse.move(pin['x']+pin['width']/2,pin['y']+pin['height']/2)
             page.mouse.wheel(0,-120);page.wait_for_timeout(600)
         expect(point).to_be_visible()
