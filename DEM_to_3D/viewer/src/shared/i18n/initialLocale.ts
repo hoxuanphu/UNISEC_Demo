@@ -1,4 +1,4 @@
-import type { Locale } from '../types/dear';
+import type { Locale } from '../../types/dear';
 
 /** An explicit presentation link overrides a saved language for this launch. */
 export function initialLocale(search: string, saved: () => string | null): Locale {

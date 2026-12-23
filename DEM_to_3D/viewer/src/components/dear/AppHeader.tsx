@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { translator } from '../../shared/i18n/translate';
 import { UiIcon } from './UiIcon';
 import React, { useEffect, useRef, useState } from 'react';
@@ -84,7 +85,7 @@ export const AppHeader: React.FC<Props> = ({
     if (headerRef.current) headerRef.current.inert = locked;
   }, [locked]);
   const [prefOpen, setPrefOpen] = useState(false);
-  const notificationReadKey = 'dear.notification-read.v1:' + incident.triggeredAt;
+  const notificationReadKey = storageKeys.notificationsRead(incident.triggeredAt);
   const readNotifications = () => {
     try {
       const raw = localStorage.getItem(notificationReadKey) ?? '[]';

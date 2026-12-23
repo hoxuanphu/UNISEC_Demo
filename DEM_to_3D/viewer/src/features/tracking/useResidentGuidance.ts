@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
 import { useRecord } from '../../shared/hooks/useRecord';
@@ -20,7 +21,7 @@ const none: ResidentGuidance[] = [];
 /** Instructions per resident of one road network, shared by coordinator and resident windows. */
 export const guidanceStore = (networkId: string) =>
   browserRecordStore<ResidentGuidance[]>({
-    key: 'dear.resident-guidance.v1:' + networkId,
+    key: storageKeys.residentGuidance(networkId),
     empty: none,
     decode: (text) => {
       if (text.length > 1_000_000) throw new Error('Guidance limit');

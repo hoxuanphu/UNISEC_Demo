@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useEffect, useMemo } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
 import type { RoadSegment } from '../../types/dear';
@@ -17,7 +18,7 @@ const noRoads: RoadSegment[] = [];
 /** The current rescue order of one road network, shared by coordinator and resident windows. */
 export const dispatchStore = (networkId: string, roads: RoadSegment[], bases: readonly RescueBase[]) =>
   browserRecordStore<DispatchOrder | null>({
-    key: 'dear.rescue-order.v1:' + networkId,
+    key: storageKeys.rescueOrder(networkId),
     empty: null,
     decode: (text) => {
       if (text.length >= 1_000_000) throw new Error('Rescue order limit');

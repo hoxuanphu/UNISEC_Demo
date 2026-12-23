@@ -1,6 +1,7 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import type { LandslideArea } from '../../domain/landslides/landslideAreas';
 
-export const landslideFillOpacityKey = 'dear.landslide-fill-opacity.v1';
+export const landslideFillOpacityKey = storageKeys.landslideOpacity;
 export const defaultLandslideFillOpacity = 0.22;
 
 /** Fill can be hidden without losing the mapped boundary. */

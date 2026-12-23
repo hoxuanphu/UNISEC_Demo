@@ -16,7 +16,7 @@ export function useScenarioEdits(
   identity: DemoIdentity | null,
   options: { draft?: boolean } = {}
 ) {
-  const key = `dear.scenario-edits.v1:${packet?.datasetVersion ?? ''}`;
+  const version = packet?.datasetVersion ?? '';
   const restore = (): ScenarioEdit[] => {
     try {
       const raw = options.draft ? [] : (readPublishedGis().scenarios[packet?.datasetVersion ?? ''] ?? []);
@@ -32,7 +32,7 @@ export function useScenarioEdits(
     const restored = restore();
     currentEdits.current = restored;
     setEdits(restored);
-  }, [key]);
+  }, [version]);
   // Another tab may record edits too; keep this tab's view of the log current.
   useEffect(() => {
     if (options.draft) return;
@@ -44,7 +44,7 @@ export function useScenarioEdits(
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, [key, options.draft]);
+  }, [version, options.draft]);
   const edited = useMemo(() => (packet ? applyScenarioEdits(packet, edits) : null), [packet, edits]);
   const persist = (next: ScenarioEdit[]) => {
     try {

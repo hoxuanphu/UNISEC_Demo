@@ -1,7 +1,8 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { restoreGeometryRecords, validateGeometryStorageBudget } from './geometrySession';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
-export const publishedGisKey = 'dear.gis.v2';
+export const publishedGisKey = storageKeys.publishedGis;
 /** JSON object field order is not a data change; feature/edit array order still is. */
 export function gisValueKey(value: unknown): string {
   return JSON.stringify(value, (_key, item) =>
@@ -22,8 +23,8 @@ export type PublishedGis = {
   scenarios: Record<string, ScenarioEdit[]>;
   installedSources?: string[];
 };
-const legacyRecords = 'dear.geodata.v1',
-  prefix = 'dear.scenario-edits.v1:';
+const legacyRecords = storageKeys.legacyRecords,
+  prefix = storageKeys.legacyScenarioEdits;
 export function readPublishedGis(storage: Storage = localStorage): PublishedGis {
   const text = storage.getItem(publishedGisKey);
   if (text) {

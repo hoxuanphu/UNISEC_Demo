@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useMemo } from 'react';
 import { useRecord } from '../../shared/hooks/useRecord';
 import { browserRecordStore } from '../../shared/storage/recordStore';
@@ -24,7 +25,7 @@ export function readScenarioRevision(value: string | null): ScenarioRevision {
 }
 export const scenarioRevisionStore = (datasetVersion: string) =>
   browserRecordStore<ScenarioRevision>({
-    key: 'dear.scenario-revision.v1:' + datasetVersion,
+    key: storageKeys.scenarioRevision(datasetVersion),
     empty: initial,
     // The current demo session remains usable when the revision cannot be saved.
     keepUnsaved: true,

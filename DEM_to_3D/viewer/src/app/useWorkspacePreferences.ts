@@ -1,21 +1,22 @@
-import { initialLocale } from './initialLocale';
+import { storageKeys } from '../shared/storage/storageKeys';
+import { initialLocale } from '../shared/i18n/initialLocale';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { FontChoice, Locale } from '../types/dear';
 
 export function useWorkspacePreferences() {
   const [locale, setLocale] = useState<Locale>(() =>
-    initialLocale(window.location.search, () => window.localStorage.getItem('dear.locale'))
+    initialLocale(window.location.search, () => window.localStorage.getItem(storageKeys.locale))
   );
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      return window.localStorage.getItem('dear.theme') === 'dark' ? 'dark' : 'light';
+      return window.localStorage.getItem(storageKeys.theme) === 'dark' ? 'dark' : 'light';
     } catch {
       return 'light';
     }
   });
   const [fontChoice, setFontChoice] = useState<FontChoice>(() => {
     try {
-      const saved = window.localStorage.getItem('dear.font-choice');
+      const saved = window.localStorage.getItem(storageKeys.fontChoice);
       return saved === 'classic' || saved === 'plex' || saved === 'modern' || saved === 'source' ? saved : 'source';
     } catch {
       return 'source';
@@ -27,7 +28,7 @@ export function useWorkspacePreferences() {
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--header-bg').trim());
     try {
-      window.localStorage.setItem('dear.theme', theme);
+      window.localStorage.setItem(storageKeys.theme, theme);
     } catch {
       /* Session preference remains available. */
     }
@@ -35,7 +36,7 @@ export function useWorkspacePreferences() {
   useLayoutEffect(() => {
     document.documentElement.dataset.font = fontChoice;
     try {
-      window.localStorage.setItem('dear.font-choice', fontChoice);
+      window.localStorage.setItem(storageKeys.fontChoice, fontChoice);
     } catch {
       /* Session preference remains available. */
     }
@@ -43,7 +44,7 @@ export function useWorkspacePreferences() {
   useEffect(() => {
     document.documentElement.lang = locale;
     try {
-      window.localStorage.setItem('dear.locale', locale);
+      window.localStorage.setItem(storageKeys.locale, locale);
     } catch {
       /* Session preference remains available. */
     }

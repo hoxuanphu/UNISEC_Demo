@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { sharedScenarioEpoch } from './scenarioClock';
 import { useEffect, useMemo } from 'react';
 import type { RoadSegment } from '../../types/dear';
@@ -16,13 +17,16 @@ export function useDeviceFeed(
 ) {
   const epochKey = useMemo(
     () =>
-      `dear.device-clock.v1:${roads
-        .map((road) => road.id)
-        .sort()
-        .join(',')}:${missions
-        .map((mission) => mission.id)
-        .sort()
-        .join(',')}`,
+      storageKeys.deviceClock(
+        [roads, missions]
+          .map((items) =>
+            items
+              .map((item) => item.id)
+              .sort()
+              .join(',')
+          )
+          .join(':')
+      ),
     [roads, missions]
   );
   const epoch = useMemo(() => sharedScenarioEpoch(epochKey), [epochKey]);

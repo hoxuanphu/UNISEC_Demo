@@ -1,3 +1,4 @@
+import { storageKeys } from '../storage/storageKeys';
 import { useLayoutEffect, useRef, type RefObject, type PointerEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 type Position = { x: number; y: number };
@@ -95,8 +96,8 @@ export function useFloatingPanel(
   };
   const save = () => {
     try {
-      if (position.current) sessionStorage.setItem(`dear.panel-position.${key}`, JSON.stringify(position.current));
-      else sessionStorage.removeItem(`dear.panel-position.${key}`);
+      if (position.current) sessionStorage.setItem(storageKeys.panelPosition(key), JSON.stringify(position.current));
+      else sessionStorage.removeItem(storageKeys.panelPosition(key));
     } catch {
       /* Position still works for the current window. */
     }
@@ -109,7 +110,7 @@ export function useFloatingPanel(
   useLayoutEffect(() => {
     if (!enabled || !root.current) return;
     try {
-      const stored = JSON.parse(sessionStorage.getItem(`dear.panel-position.${key}`) ?? 'null');
+      const stored = JSON.parse(sessionStorage.getItem(storageKeys.panelPosition(key)) ?? 'null');
       if (stored && Number.isFinite(stored.x) && Number.isFinite(stored.y)) position.current = stored;
     } catch {
       /* Start docked when storage is unavailable. */

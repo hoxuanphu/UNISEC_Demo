@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import type { RescueBase } from './rescueBase';
 import { useEffect, useMemo, useState } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
@@ -10,7 +11,7 @@ export function useResidentLocation(
   bases: readonly RescueBase[] = noBases,
   guidance?: GuidedLocation
 ) {
-  const key = network ? 'dear.resident-location.v1:' + network.source.sha256 : null;
+  const key = network ? storageKeys.residentLocation(network.source.sha256) : null;
   const [revision, setRevision] = useState(0);
   const feed = useMemo(
     () =>

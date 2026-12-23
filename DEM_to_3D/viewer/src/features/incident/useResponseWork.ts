@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useMemo } from 'react';
 import {
   restoreWork,
@@ -12,7 +13,7 @@ import { browserRecordStore } from '../../shared/storage/recordStore';
 const none: WorkEntry[] = [];
 export const responseWorkStore = (datasetVersion: string) =>
   browserRecordStore<WorkEntry[]>({
-    key: `dear.response-work.v1:${datasetVersion}`,
+    key: storageKeys.responseWork(datasetVersion),
     empty: none,
     keepUnsaved: true,
     decode: (text) => {

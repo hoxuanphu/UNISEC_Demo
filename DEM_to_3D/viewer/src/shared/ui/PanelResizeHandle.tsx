@@ -1,3 +1,4 @@
+import { storageKeys } from '../storage/storageKeys';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 
@@ -8,7 +9,7 @@ const clamp = (width: number) => Math.max(minimum, Math.min(maximum(), width));
 
 export function PanelResizeHandle({
   locale,
-  storageKey = 'dear.panel-width'
+  storageKey = storageKeys.panelWidth
 }: {
   locale: Locale;
   storageKey?: string;

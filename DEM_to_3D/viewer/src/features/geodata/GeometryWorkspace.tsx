@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { translator } from '../../shared/i18n/translate';
 import { LandslideFillControl } from '../landslides/LandslideFillControl';
 import type { AnalysisImageryState } from '../imagery/useAnalysisImagery';
@@ -75,7 +76,7 @@ type Props = {
   onResponseScenario?: (target: ScenarioTarget) => void;
 };
 type Tab = 'areas' | 'roads' | 'layers' | 'imagery';
-const selectionKey = 'dear.imagery-selection.v1';
+const selectionKey = storageKeys.imagerySelection;
 function readSelection(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(selectionKey) ?? '[]');
@@ -924,7 +925,7 @@ function GeometryWorkspaceView({
             />
           )}
         </aside>
-        <PanelResizeHandle locale={locale} storageKey="dear.geodata.panel-width" />
+        <PanelResizeHandle locale={locale} storageKey={storageKeys.geodataPanelWidth} />
         <GeometryMap
           onSelectScenario={selectScenario}
           scenarioFocus={scenarioFocus}

@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useMemo } from 'react';
 import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 import type { IncidentPacket } from '../../data/incidentPacket';
@@ -12,7 +13,7 @@ const none: ScenarioLabels = { communities: {}, roads: {} };
 /** Names saved before renaming joined the scenario edit log. Read only; new names are edits. */
 const labelStore = (datasetVersion: string) =>
   browserRecordStore<ScenarioLabels>({
-    key: `dear.scenario-labels.v1:${datasetVersion}`,
+    key: storageKeys.legacyScenarioLabels(datasetVersion),
     empty: none,
     decode: (text) => {
       const raw = JSON.parse(text) as ScenarioLabels | null;
