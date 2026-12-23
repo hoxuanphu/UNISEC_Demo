@@ -21,6 +21,7 @@ def run(url, chrome=None):
     manifest.pop('terrainContext', None)
     manifest.pop('analysisImagery', None)
     manifest.pop('fieldPhotos', None)
+    manifest.pop('roadNetwork', None)
     packet['incident']['id'] = 'INC-ALTERNATE'
     packet['incident']['title'] = ['Sự kiện kiểm thử', 'Test incident']
     packet['datasetVersion'] = 'alternate-v1'

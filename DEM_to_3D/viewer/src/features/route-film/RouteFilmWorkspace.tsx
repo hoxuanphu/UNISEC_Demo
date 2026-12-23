@@ -35,7 +35,7 @@ export function RouteFilmWorkspace({
     [viewerAttempt, setViewerAttempt] = useState(0);
   const onUnavailable = useCallback(() => setUnavailable(true), []);
   const runtime = useTerrainWorkspace({ mapMode: '3d', on3DUnavailable: onUnavailable });
-  const local = useLocalNetwork(true, runtime.fieldDataset?.records);
+  const local = useLocalNetwork(runtime.manifest?.roadNetwork?.url, runtime.fieldDataset?.records);
   const journey = useRoadJourney(local.network?.roads ?? noRoads, 250);
   const photos = usePreparedPhotos(runtime.manifest?.fieldPhotos);
   const presence = useResidentPresence(runtime.manifest?.residentPresence);

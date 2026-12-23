@@ -1,5 +1,4 @@
 import type { RoadSegment } from '../types/dear';
-import { readResponse } from '../shared/http/readResponse';
 export type NetworkPlace = {
   id: string;
   name: string;
@@ -55,8 +54,9 @@ export type LocalNetwork = {
     coordinates: number[][];
   }>;
 };
+/** Metres in UTM zone 48N, which rejects swapped axes and degrees. */
 const point = (p: { x: number; y: number }) =>
-  p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 380000 && p.x < 430000 && p.y > 2390000 && p.y < 2430000;
+  p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 100000 && p.x < 900000 && p.y > 900000 && p.y < 2700000;
 export function validateLocalNetwork(value: unknown): LocalNetwork {
   const d = value as LocalNetwork;
   if (
@@ -93,14 +93,10 @@ export function validateLocalNetwork(value: unknown): LocalNetwork {
         ['water', 'landslide'].includes(a.kind) &&
         a.coordinates.length >= 3 &&
         a.coordinates.every(
-          (p) =>
-            p.length === 2 && p.every(Number.isFinite) && p[0] > 104 && p[0] < 104.12 && p[1] > 21.65 && p[1] < 21.79
+          (p) => p.length === 2 && p.every(Number.isFinite) && p[0] > 102 && p[0] < 110 && p[1] > 8 && p[1] < 24
         )
     )
   )
-    throw new Error('Invalid Chế Tạo road network');
+    throw new Error('Invalid commune road network');
   return d;
-}
-export async function loadLocalNetwork(signal: AbortSignal): Promise<LocalNetwork> {
-  return validateLocalNetwork(await (await readResponse('/scenarios/che-tao/local-network.json', signal)).json());
 }

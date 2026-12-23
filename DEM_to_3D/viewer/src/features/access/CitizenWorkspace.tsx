@@ -100,7 +100,7 @@ export function CitizenWorkspace({
   const m = accessMessages[locale];
   const t = translator(locale);
   const { packet, defaultTerrain, manifest, offline } = runtime;
-  const hasLocalNetwork = packet.datasetVersion.startsWith('che-tao');
+  const hasLocalNetwork = Boolean(manifest?.roadNetwork);
   const snapshot = useIncidentWorkspace(packet, published.applied, scenarioEdits, published.at),
     gis = useGeometrySession({ prepared: runtime.fieldDataset });
   const [openSubmission, setOpenSubmission] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export function CitizenWorkspace({
   );
   // Keep the demo commune graph separate from published village access routes.
   const [roadMode, setRoadMode] = useState<'village' | 'journey' | 'local'>(hasLocalNetwork ? 'local' : 'village');
-  const local = useLocalNetwork(hasLocalNetwork, gis.records);
+  const local = useLocalNetwork(manifest?.roadNetwork?.url, gis.records);
   const localPlaces = useMemo(
     () =>
       (local.network?.places ?? []).map((place) => ({

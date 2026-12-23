@@ -53,7 +53,7 @@ export function useCommuneResponse({
   reportApplied
 }: Input) {
   const work = useResponseWork(packet.datasetVersion);
-  const localNetwork = useLocalNetwork(packet.datasetVersion.startsWith('che-tao'), gisRecords);
+  const localNetwork = useLocalNetwork(manifest?.roadNetwork?.url, gisRecords);
   const network = localNetwork.network;
   const { roads, responseSites, incident, surveyLinks } = snapshot;
   // Condition signs sit where a mapped extent touches the road, on the main road and the commune roads alike.
