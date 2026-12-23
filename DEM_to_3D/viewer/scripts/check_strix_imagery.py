@@ -73,7 +73,7 @@ def run(url, chrome=None, captures=None):
         expect(panel).to_have_count(0)
         image=page.locator('img[alt="Ảnh phân tích"]')
         expect(image).to_be_visible(timeout=30000)
-        page.wait_for_function('''()=>{const image=document.querySelector('img[alt="Ảnh phân tích"]');return image?.complete&&image.naturalWidth>2000;}''')
+        page.wait_for_function('''()=>{const image=document.querySelector('img[alt="Ảnh phân tích"]');return image?.complete&&image.naturalWidth>1000;}''')
         pixels=image.evaluate('''async image=>{
           await image.decode();const canvas=document.createElement('canvas');canvas.width=256;canvas.height=256;
           const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,256,256);const bytes=ctx.getImageData(0,0,256,256).data;
@@ -93,8 +93,8 @@ def run(url, chrome=None, captures=None):
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
         page.wait_for_function('document.querySelectorAll("canvas.terrain-canvas").length>0')
-        page.wait_for_function("performance.getEntriesByType('resource').some(entry=>entry.name.includes('strix007-oct20-vv.utm.webp'))",timeout=60000)
-        assert any('strix007-oct20-vv.utm.webp' in request for request in requests),requests[-20:]
+        page.wait_for_function("performance.getEntriesByType('resource').some(entry=>entry.name.includes('strix007-oct20-vv.utm.'))",timeout=60000)
+        assert any('strix007-oct20-vv.utm.' in request for request in requests),requests[-20:]
         try:
             expect(page.locator('.analysis-load-status')).to_have_count(0,timeout=30000)
         except Exception:

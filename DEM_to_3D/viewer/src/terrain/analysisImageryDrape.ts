@@ -2,7 +2,7 @@ import { softenCoverageEdgeAsync } from '../features/imagery/coverageFeather';
 import type { ImageryLoadState } from '../features/imagery/ImageryStatus';
 import * as THREE from 'three';
 import type { LoadedModel } from '../types/terrain';
-import { rasterUrl, type ImageryRaster } from '../features/imagery/analysisImagery';
+import { overviewRasters, overviewTooCoarse, rasterUrl, type ImageryRaster } from '../features/imagery/analysisImagery';
 import { mapLayerOrder } from '../features/map/mapLayerOrder';
 
 type Entry = { model: LoadedModel; root: THREE.Object3D; meshes: THREE.Mesh[] };
@@ -140,6 +140,9 @@ diffuseColor.a = analysisSample.a * analysisOpacity;`
   let run: AbortController | null = null,
     current = '',
     disposed = false,
+    shown: ImageryRaster[] = [],
+    detail: 'none' | 'overview' | 'full' = 'none',
+    groundPixel = Infinity,
     pending: Promise<void> = Promise.resolve();
   const release = () => {
     overlays.forEach((group) => {
@@ -148,7 +151,50 @@ diffuseColor.a = analysisSample.a * analysisOpacity;`
     uniforms.map.value?.dispose();
     uniforms.map.value = null;
   };
+  const load = (level: 'overview' | 'full', rasters: ImageryRaster[]): Promise<void> => {
+    detail = level;
+    run?.abort();
+    const next = new AbortController();
+    run = next;
+    return composeTexture(rasters, Math.min(4096, maxTextureSize), anisotropy, next.signal).then(
+      ({ texture, bounds: [left, bottom, right, top] }) => {
+        if (disposed || next.signal.aborted) {
+          texture.dispose();
+          return;
+        }
+        for (const { bounds, origin } of frames)
+          bounds.set(left - origin.x, origin.y - top, right - left, top - bottom);
+        uniforms.map.value?.dispose();
+        uniforms.map.value = texture;
+        overlays.forEach((group) => {
+          group.visible = true;
+        });
+        onStatus('ready');
+        invalidate();
+        refine();
+      },
+      (error) => {
+        if (next.signal.aborted) return;
+        console.warn('Prepared terrain imagery unavailable', error);
+        // The overview on screen stays valid; the next camera move asks for the original again.
+        if (uniforms.map.value) detail = 'overview';
+        else {
+          current = '';
+          detail = 'none';
+          onStatus('error');
+        }
+      }
+    );
+  };
+  function refine() {
+    if (detail === 'overview' && uniforms.map.value && overviewTooCoarse(shown, groundPixel)) void load('full', shown);
+  }
   return {
+    /** Ground covered by one screen pixel at the camera target; close views replace the overview. */
+    setGroundPixel(metres: number) {
+      groundPixel = metres;
+      if (!disposed) refine();
+    },
     /** Resolves once the drape shows these rasters (or was superseded or failed). */
     set(rasters: ImageryRaster[], opacity: number): Promise<void> {
       if (disposed) return Promise.resolve();
@@ -161,6 +207,8 @@ diffuseColor.a = analysisSample.a * analysisOpacity;`
         return pending;
       }
       current = key;
+      shown = rasters;
+      detail = 'none';
       run?.abort();
       release();
       invalidate();
@@ -169,31 +217,8 @@ diffuseColor.a = analysisSample.a * analysisOpacity;`
         return (pending = Promise.resolve());
       }
       onStatus('loading');
-      const next = new AbortController();
-      run = next;
-      return (pending = composeTexture(rasters, Math.min(4096, maxTextureSize), anisotropy, next.signal).then(
-        ({ texture, bounds: [left, bottom, right, top] }) => {
-          if (disposed || next.signal.aborted) {
-            texture.dispose();
-            return;
-          }
-          for (const { bounds, origin } of frames)
-            bounds.set(left - origin.x, origin.y - top, right - left, top - bottom);
-          uniforms.map.value = texture;
-          overlays.forEach((group) => {
-            group.visible = true;
-          });
-          onStatus('ready');
-          invalidate();
-        },
-        (error) => {
-          if (!next.signal.aborted) {
-            current = '';
-            console.warn('Prepared terrain imagery unavailable', error);
-            onStatus('error');
-          }
-        }
-      ));
+      const overview = overviewRasters(rasters);
+      return (pending = overview ? load('overview', overview) : load('full', rasters));
     },
     /** Shows a prepared image (e.g. a masked corridor) whose outer edges are these EPSG:32648 bounds. */
     setCanvas(
@@ -204,6 +229,7 @@ diffuseColor.a = analysisSample.a * analysisOpacity;`
     ) {
       if (disposed || !overlays.length) return;
       current = `canvas:${performance.now()}`;
+      detail = 'none';
       run?.abort();
       release();
       const texture = new THREE.CanvasTexture(canvas);

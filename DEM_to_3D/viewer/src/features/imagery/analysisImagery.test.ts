@@ -7,6 +7,8 @@ import {
   defaultAnalysisSelection,
   imageryGroups,
   latestOpticalLayer,
+  overviewRasters,
+  overviewTooCoarse,
   selectionForCatalog,
   selectedRasters,
   validateImageryCatalog
@@ -49,6 +51,21 @@ describe('prepared analysis imagery', () => {
     expect(selectionForCatalog(layers, off, true)).toBe(off);
     const valid = { ...before, layer: 'planet-sep01' };
     expect(selectionForCatalog(layers, valid, true)).toBe(valid);
+  });
+
+  it('opens with the overview and asks for the original only when the view shows its detail', () => {
+    for (const layer of layers) {
+      const rasters = selectedRasters(layers, { ...defaultAnalysisSelection, layer: layer.id });
+      const overview = overviewRasters(rasters)!;
+      expect(overview[0].web.url).toContain('.web.overview.webp');
+      expect(overview[0].web.latLngBounds).toEqual(rasters[0].web.latLngBounds);
+      expect(overview[0].terrain.byteLength).toBeLessThan(rasters[0].terrain.byteLength / 2);
+    }
+    const optical = selectedRasters(layers, defaultAnalysisSelection);
+    expect(overviewTooCoarse(optical, 9)).toBe(false);
+    expect(overviewTooCoarse(optical, 3)).toBe(true);
+    const plain = optical.map(({ terrain, web }) => ({ terrain: { ...terrain, overview: undefined }, web }));
+    expect(overviewRasters(plain)).toBeNull();
   });
 
   it('keeps optical parts and SAR modes with resolved, checksummed assets', () => {

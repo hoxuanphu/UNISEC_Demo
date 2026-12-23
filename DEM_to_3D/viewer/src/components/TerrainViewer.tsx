@@ -304,10 +304,15 @@ export function TerrainViewer({
     let markerLayoutDirty = true;
     let scheduleLocalImagery = () => {};
     let scheduleViewImagery = () => {};
+    const reportGroundPixel = () => {
+      const viewHeight = 2 * camera.position.distanceTo(controls.target) * Math.tan((camera.fov * Math.PI) / 360);
+      analysisRef.current?.setGroundPixel(viewHeight / (host.clientHeight * renderer.getPixelRatio() || 1));
+    };
     const onControlsChange = (): void => {
       markerLayoutDirty = true;
       invalidate();
       scheduleViewImagery();
+      reportGroundPixel();
       host.parentElement?.style.setProperty(
         '--map-bearing',
         `${THREE.MathUtils.radToDeg(controls.getAzimuthalAngle())}deg`

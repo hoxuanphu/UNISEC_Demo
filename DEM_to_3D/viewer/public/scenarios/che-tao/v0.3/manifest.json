@@ -69,8 +69,8 @@
   ],
   "analysisImagery": {
     "url": "/scenarios/che-tao/imagery/imagery.json",
-    "byteLength": 18776,
-    "sha256": "eb35c78cb961afeefdbc1eb0e79d1d8268394fd4c24ed792bfb773403547297c"
+    "byteLength": 22879,
+    "sha256": "55414395ea939b3461f86c97c8e9e28e80971edd9afb3494f93d00b08d098d86"
   },
   "fieldPhotos": {
     "url": "/scenarios/che-tao/field-photos/photos.json",

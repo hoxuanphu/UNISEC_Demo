@@ -1,9 +1,10 @@
 import { presentationRasterUrl } from './presentationRaster';
 import type { ImageryLoadState } from './ImageryStatus';
 import L from 'leaflet';
-import { type ImageryRaster } from './analysisImagery';
+import { overviewRasters, overviewTooCoarse, type ImageryRaster } from './analysisImagery';
 
-/** Web Mercator renderings as exact Leaflet image overlays in one pane. */
+/** Web Mercator renderings as exact Leaflet image overlays in one pane. Opens with the overview;
+ * the original replaces it once the map is zoomed in far enough to show its detail. */
 export function createAnalysisOverlay2d(
   map: L.Map,
   pane: string,
@@ -12,61 +13,83 @@ export function createAnalysisOverlay2d(
 ) {
   let overlays: L.ImageOverlay[] = [],
     run: AbortController | null = null,
+    rasters: ImageryRaster[] = [],
     key = '',
+    detail: 'none' | 'overview' | 'full' = 'none',
     latestOpacity = 1;
   const clear = () => {
     overlays.forEach((overlay) => overlay.remove());
     overlays = [];
   };
+  const needsFull = () => {
+    const { lat } = map.getCenter();
+    const metres = (40075016.7 * Math.cos((lat * Math.PI) / 180)) / 256 / 2 ** map.getZoom();
+    return overviewTooCoarse(rasters, metres / (window.devicePixelRatio || 1));
+  };
+  const load = (level: 'overview' | 'full', source: ImageryRaster[]) => {
+    detail = level;
+    run?.abort();
+    const current = new AbortController();
+    run = current;
+    const failed = () => {
+      if (current.signal.aborted) return;
+      // The overview on screen stays valid; the next zoom asks for the original again.
+      if (overlays.length) detail = 'overview';
+      else {
+        key = '';
+        detail = 'none';
+        onStatus('error');
+      }
+    };
+    void Promise.all(source.map((raster) => presentationRasterUrl(raster, current.signal))).then((urls) => {
+      if (current.signal.aborted) return;
+      const previous = overlays;
+      overlays = urls.map((url, index) =>
+        L.imageOverlay(url, source[index].web.latLngBounds, { pane, opacity: latestOpacity, interactive: false, alt })
+          .on('load', () => {
+            if (index === urls.length - 1) previous.forEach((overlay) => overlay.remove());
+          })
+          .on('error', () => {
+            previous.forEach((overlay) => overlay.remove());
+            clear();
+            failed();
+          })
+          .addTo(map)
+      );
+      onStatus('ready');
+      refine();
+    }, failed);
+  };
+  function refine() {
+    if (detail === 'overview' && overlays.length && needsFull()) load('full', rasters);
+  }
+  map.on('zoomend', refine);
   return {
-    set(rasters: ImageryRaster[], opacity: number) {
+    set(next: ImageryRaster[], opacity: number) {
       latestOpacity = opacity;
-      const next = rasters.map((raster) => raster.web.sha256).join(',');
-      if (next === key) {
+      const nextKey = next.map((raster) => raster.web.sha256).join(',');
+      if (nextKey === key) {
         overlays.forEach((overlay) => overlay.setOpacity(opacity));
-        if (!rasters.length) onStatus('off');
+        if (!next.length) onStatus('off');
         return;
       }
-      key = next;
+      key = nextKey;
+      rasters = next;
+      detail = 'none';
       run?.abort();
       clear();
-      if (!rasters.length) {
+      if (!next.length) {
         onStatus('off');
         return;
       }
       onStatus('loading');
-      const current = new AbortController();
-      run = current;
-      void Promise.all(rasters.map((raster) => presentationRasterUrl(raster, current.signal))).then(
-        (urls) => {
-          if (current.signal.aborted) return;
-          overlays = urls.map((url, index) =>
-            L.imageOverlay(url, rasters[index].web.latLngBounds, {
-              pane,
-              opacity: latestOpacity,
-              interactive: false,
-              alt
-            })
-              .on('error', () => {
-                if (!current.signal.aborted) {
-                  key = '';
-                  onStatus('error');
-                }
-              })
-              .addTo(map)
-          );
-          onStatus('ready');
-        },
-        () => {
-          if (!current.signal.aborted) {
-            key = '';
-            onStatus('error');
-          }
-        }
-      );
+      const overview = overviewRasters(next);
+      if (overview) load('overview', overview);
+      else load('full', next);
     },
     dispose() {
       run?.abort();
+      map.off('zoomend', refine);
       clear();
     }
   };

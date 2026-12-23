@@ -167,9 +167,12 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
         for raster in rasters:
             for view in ('terrain', 'web'):
                 item = raster.get(view)
-                if not isinstance(item, dict) or not re.fullmatch(r'[a-z0-9.-]+\.webp', str(item.get('url', ''))):
+                if not isinstance(item, dict):
                     fail('invalid analysis imagery file')
-                additional_asset({**item, 'url': f"{folder}/{item['url']}"}, f"analysisImagery.{item['url']}", r'/scenarios/[A-Za-z0-9._/-]+\.webp')
+                for file in (item, item['overview']) if 'overview' in item else (item,):
+                    if not isinstance(file, dict) or not re.fullmatch(r'[a-z0-9.-]+\.webp', str(file.get('url', ''))):
+                        fail('invalid analysis imagery file')
+                    additional_asset({**file, 'url': f"{folder}/{file['url']}"}, f"analysisImagery.{file['url']}", r'/scenarios/[A-Za-z0-9._/-]+\.webp')
 
     contexts = manifest.get('terrainContext', [])
     if not isinstance(contexts, list) or len(contexts) > 3:

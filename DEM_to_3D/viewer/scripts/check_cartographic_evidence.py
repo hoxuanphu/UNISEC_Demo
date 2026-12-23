@@ -144,7 +144,7 @@ def run(url, chrome, captures=None):
                 route.abort()
             elif request.endswith("/imagery/imagery.json") and failures["catalog"]:
                 route.abort()
-            elif request.endswith("/planet-post-mosaic.web.webp") and failures["raster"]:
+            elif "/planet-post-mosaic.web." in request and failures["raster"]:
                 route.abort()
             else:
                 route.continue_()
@@ -165,7 +165,7 @@ def run(url, chrome, captures=None):
         expect(recovery.locator(".analysis-load-status")).to_have_count(0)
         # The 3D drape uses a separate projected raster; verify its failure is recoverable too.
         failures["terrain"]=True
-        recovery.route("**/planet-post-mosaic.utm.webp",lambda route:route.abort() if failures["terrain"] else route.continue_())
+        recovery.route("**/planet-post-mosaic.utm.*",lambda route:route.abort() if failures["terrain"] else route.continue_())
         recovery.get_by_role("button",name="Chuyển sang 3D",exact=True).click()
         expect(recovery.locator(".analysis-load-status")).to_contain_text("Chưa tải được lớp ảnh",timeout=30000)
         failures["terrain"]=False

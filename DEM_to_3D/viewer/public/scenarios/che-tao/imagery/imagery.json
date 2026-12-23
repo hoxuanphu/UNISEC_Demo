@@ -14,7 +14,7 @@
      "acquired": "2026-09-01T03:38:21.296325Z",
      "source": "Planet PSScene visual, strip 8992030",
      "gsdM": 3.9,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 33,
      "clearPercent": 36,
      "terrain": {
@@ -25,10 +25,10 @@
       "height": 1040,
       "crs": "EPSG:32648",
       "bounds": [
-       402066.0,
-       2410038.0,
-       403632.0,
-       2413158.0
+       402066,
+       2410038,
+       403632,
+       2413158
       ]
      },
      "web": {
@@ -55,7 +55,7 @@
      "acquired": "2026-09-12T03:43:27.846499Z",
      "source": "Planet PSScene visual, strip 9010265",
      "gsdM": 3.8,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 36,
      "clearPercent": 45,
      "terrain": {
@@ -66,10 +66,10 @@
       "height": 1406,
       "crs": "EPSG:32648",
       "bounds": [
-       400644.0,
-       2406000.0,
-       402399.0,
-       2410218.0
+       400644,
+       2406000,
+       402399,
+       2410218
       ]
      },
      "web": {
@@ -96,7 +96,7 @@
      "acquired": "2026-09-12T03:43:27.846499Z",
      "source": "Planet PSScene visual, strip 9010265",
      "gsdM": 3.8,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 36,
      "clearPercent": 45,
      "terrain": {
@@ -107,10 +107,10 @@
       "height": 1157,
       "crs": "EPSG:32648",
       "bounds": [
-       398712.0,
-       2402691.0,
-       403236.0,
-       2406162.0
+       398712,
+       2402691,
+       403236,
+       2406162
       ]
      },
      "web": {
@@ -141,11 +141,17 @@
      "height": 3489,
      "crs": "EPSG:32648",
      "bounds": [
-      398712.0,
-      2402691.0,
-      403632.0,
-      2413158.0
-     ]
+      398712,
+      2402691,
+      403632,
+      2413158
+     ],
+     "overview": {
+      "url": "planet-post-mosaic.utm.overview.webp",
+      "byteLength": 112688,
+      "sha256": "71caac8e7d9e992679ce5d135d7283f93fe2026eaf3b1d16ee59de42b8b1b7f9",
+      "width": 820
+     }
     },
     "web": {
      "url": "planet-post-mosaic.web.webp",
@@ -162,7 +168,13 @@
        21.8195834,
        104.0676166
       ]
-     ]
+     ],
+     "overview": {
+      "url": "planet-post-mosaic.web.overview.webp",
+      "byteLength": 99952,
+      "sha256": "1acfc589dcfbb324be11bbffbc1981eb1e8bc3555ae5ca074691c3193427da05",
+      "width": 810
+     }
     }
    },
    "displayProcessing": "Valid-pixel overlap feathering, 60 m; no gap fill; source acquisition dates retained."
@@ -181,7 +193,7 @@
      "acquired": "2026-04-12T04:16:28.861784Z",
      "source": "Planet PSScene visual, strip 8719210",
      "gsdM": 3.4,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 0,
      "clearPercent": 100,
      "terrain": {
@@ -192,10 +204,10 @@
       "height": 1040,
       "crs": "EPSG:32648",
       "bounds": [
-       402066.0,
-       2410038.0,
-       403632.0,
-       2413158.0
+       402066,
+       2410038,
+       403632,
+       2413158
       ]
      },
      "web": {
@@ -222,7 +234,7 @@
      "acquired": "2026-04-12T04:16:30.907393Z",
      "source": "Planet PSScene visual, strip 8719210",
      "gsdM": 3.4,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 0,
      "clearPercent": 100,
      "terrain": {
@@ -233,10 +245,10 @@
       "height": 1406,
       "crs": "EPSG:32648",
       "bounds": [
-       400644.0,
-       2406000.0,
-       402399.0,
-       2410218.0
+       400644,
+       2406000,
+       402399,
+       2410218
       ]
      },
      "web": {
@@ -263,7 +275,7 @@
      "acquired": "2026-04-12T04:16:30.907393Z",
      "source": "Planet PSScene visual, strip 8719210",
      "gsdM": 3.4,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 0,
      "clearPercent": 100,
      "terrain": {
@@ -274,10 +286,10 @@
       "height": 1157,
       "crs": "EPSG:32648",
       "bounds": [
-       398712.0,
-       2402691.0,
-       403236.0,
-       2406162.0
+       398712,
+       2402691,
+       403236,
+       2406162
       ]
      },
      "web": {
@@ -308,11 +320,17 @@
      "height": 3489,
      "crs": "EPSG:32648",
      "bounds": [
-      398712.0,
-      2402691.0,
-      403632.0,
-      2413158.0
-     ]
+      398712,
+      2402691,
+      403632,
+      2413158
+     ],
+     "overview": {
+      "url": "planet-pre-mosaic.utm.overview.webp",
+      "byteLength": 134894,
+      "sha256": "b240c627e0bc100383ffa24fa828eb07a8f75d57b1c5db4b7e614b66b0a5a7d6",
+      "width": 820
+     }
     },
     "web": {
      "url": "planet-pre-mosaic.web.webp",
@@ -329,7 +347,13 @@
        21.8195834,
        104.0676166
       ]
-     ]
+     ],
+     "overview": {
+      "url": "planet-pre-mosaic.web.overview.webp",
+      "byteLength": 121028,
+      "sha256": "ad86795fb1dacc1d6d24b6f98d433cc113be37c10037f010eb8682fcedede3ad",
+      "width": 810
+     }
     }
    },
    "displayProcessing": "Valid-pixel overlap feathering, 60 m; no gap fill; source acquisition dates retained."
@@ -348,7 +372,7 @@
      "acquired": "2026-09-01T03:38:21.296325Z",
      "source": "Planet PSScene visual, strip 8992030",
      "gsdM": 3.9,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 33,
      "clearPercent": 36,
      "terrain": {
@@ -359,10 +383,10 @@
       "height": 1040,
       "crs": "EPSG:32648",
       "bounds": [
-       402066.0,
-       2410038.0,
-       403632.0,
-       2413158.0
+       402066,
+       2410038,
+       403632,
+       2413158
       ]
      },
      "web": {
@@ -389,7 +413,7 @@
      "acquired": "2026-09-01T03:38:21.296325Z",
      "source": "Planet PSScene visual, strip 8992030",
      "gsdM": 3.9,
-     "pixelM": 3.0,
+     "pixelM": 3,
      "cloudPercent": 33,
      "clearPercent": 36,
      "terrain": {
@@ -400,10 +424,10 @@
       "height": 1406,
       "crs": "EPSG:32648",
       "bounds": [
-       400644.0,
-       2406000.0,
-       402399.0,
-       2410218.0
+       400644,
+       2406000,
+       402399,
+       2410218
       ]
      },
      "web": {
@@ -434,11 +458,17 @@
      "height": 2386,
      "crs": "EPSG:32648",
      "bounds": [
-      400644.0,
-      2406000.0,
-      403632.0,
-      2413158.0
-     ]
+      400644,
+      2406000,
+      403632,
+      2413158
+     ],
+     "overview": {
+      "url": "planet-sep01-mosaic.utm.overview.webp",
+      "byteLength": 54386,
+      "sha256": "7a0ab18ee5e0200633f26144360b1aa12aa2da1bbcccda0ae82f8872323f4a1b",
+      "width": 498
+     }
     },
     "web": {
      "url": "planet-sep01-mosaic.web.webp",
@@ -455,7 +485,13 @@
        21.8195834,
        104.0676192
       ]
-     ]
+     ],
+     "overview": {
+      "url": "planet-sep01-mosaic.web.overview.webp",
+      "byteLength": 45618,
+      "sha256": "38ec1f4fd8b89c3273f1505cc1ff8fa496f39e7d5ea1d9b3f458ce18d2a3787d",
+      "width": 491
+     }
     }
    },
    "displayProcessing": "Valid-pixel overlap feathering, 60 m; no gap fill; source acquisition dates retained."
@@ -469,23 +505,23 @@
    "kind": "sar",
    "acquired": "2026-10-18T11:05:38Z",
    "source": "Copernicus Sentinel-1D IW GRDH 1SDV (Google Earth Engine COPERNICUS/S1_GRD)",
-   "pixelM": 10.0,
+   "pixelM": 10,
    "polarizations": [
     "VV",
     "VH"
    ],
    "rangesDb": {
     "vv": [
-     -20.0,
-     5.0
+     -20,
+     5
     ],
     "vh": [
-     -27.0,
-     -2.0
+     -27,
+     -2
     ],
     "ratio": [
-     0.0,
-     15.0
+     0,
+     15
     ]
    },
    "sourceFiles": [
@@ -512,7 +548,13 @@
        2393490.381,
        411622.416,
        2409530.381
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-vv.utm.overview.webp",
+       "byteLength": 145472,
+       "sha256": "5a298e028d977a9ca9b44cf136dda81d44602859bfb2d6c4d63da9a0388a2565",
+       "width": 973
+      }
      },
      "web": {
       "url": "sentinel1-vv.web.webp",
@@ -529,7 +571,13 @@
         21.7864135,
         104.1458824
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-vv.web.overview.webp",
+       "byteLength": 136046,
+       "sha256": "82f2a2aa9d162728410475e4f5046376a0dbf9618e6c03a8892cfd09e2ba13dd",
+       "width": 976
+      }
      }
     },
     "vh": {
@@ -545,7 +593,13 @@
        2393490.381,
        411622.416,
        2409530.381
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-vh.utm.overview.webp",
+       "byteLength": 146378,
+       "sha256": "fd30863d8f414d4ec22cc68b82f7c38273df046e4ffa73ccc35e3f1222a1b9f3",
+       "width": 973
+      }
      },
      "web": {
       "url": "sentinel1-vh.web.webp",
@@ -562,7 +616,13 @@
         21.7864135,
         104.1458824
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-vh.web.overview.webp",
+       "byteLength": 139236,
+       "sha256": "2bbadef89c04abebb46b1e01cab5ad4345b70d81142c25638d008e16b093771d",
+       "width": 976
+      }
      }
     },
     "rgb": {
@@ -578,7 +638,13 @@
        2393490.381,
        411622.416,
        2409530.381
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-rgb.utm.overview.webp",
+       "byteLength": 160254,
+       "sha256": "db90c8067d786c6860578f10edc593c54d6901d1e68547ace1fafdcf82cdea25",
+       "width": 973
+      }
      },
      "web": {
       "url": "sentinel1-rgb.web.webp",
@@ -595,7 +661,13 @@
         21.7864135,
         104.1458824
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-rgb.web.overview.webp",
+       "byteLength": 153378,
+       "sha256": "a90a23b866ea1dc7c4481dd592e8de7e620eccc41e1ec4a2977259ad4a6cc44c",
+       "width": 976
+      }
      }
     }
    },
@@ -611,23 +683,23 @@
    "kind": "sar",
    "acquired": "2026-10-11T11:13:48Z",
    "source": "Copernicus Sentinel-1D IW GRDH 1SDV (Google Earth Engine COPERNICUS/S1_GRD)",
-   "pixelM": 10.0,
+   "pixelM": 10,
    "polarizations": [
     "VV",
     "VH"
    ],
    "rangesDb": {
     "vv": [
-     -20.0,
-     5.0
+     -20,
+     5
     ],
     "vh": [
-     -27.0,
-     -2.0
+     -27,
+     -2
     ],
     "ratio": [
-     0.0,
-     15.0
+     0,
+     15
     ]
    },
    "sourceFiles": [
@@ -648,11 +720,17 @@
       "height": 2000,
       "crs": "EPSG:32648",
       "bounds": [
-       392830.0,
-       2400440.0,
-       412830.0,
-       2420440.0
-      ]
+       392830,
+       2400440,
+       412830,
+       2420440
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-vv.utm.overview.webp",
+       "byteLength": 327944,
+       "sha256": "feb40d39cdd83da50a367ee4ca3da0916e124c28af231dcf3fd9cb4368ff5304",
+       "width": 1000
+      }
      },
      "web": {
       "url": "sentinel1-oct11-vv.web.webp",
@@ -669,7 +747,13 @@
         21.8859266,
         104.157239
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-vv.web.overview.webp",
+       "byteLength": 308178,
+       "sha256": "dc8928e3ffe119eda2be6d37898ed96ac0a1a0045c026d84d3e02abc42104b51",
+       "width": 1006
+      }
      }
     },
     "vh": {
@@ -681,11 +765,17 @@
       "height": 2000,
       "crs": "EPSG:32648",
       "bounds": [
-       392830.0,
-       2400440.0,
-       412830.0,
-       2420440.0
-      ]
+       392830,
+       2400440,
+       412830,
+       2420440
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-vh.utm.overview.webp",
+       "byteLength": 326136,
+       "sha256": "99d0f3e7030d56af63be9b518fb2bfcddfb37ce0c3dd8bfe7581dc29f68ebcd0",
+       "width": 1000
+      }
      },
      "web": {
       "url": "sentinel1-oct11-vh.web.webp",
@@ -702,7 +792,13 @@
         21.8859266,
         104.157239
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-vh.web.overview.webp",
+       "byteLength": 309038,
+       "sha256": "83a69fe8305936e4582dd1028279a87dc3a407c8dfce6715e8dc1ae62016ee0f",
+       "width": 1006
+      }
      }
     },
     "rgb": {
@@ -714,11 +810,17 @@
       "height": 2000,
       "crs": "EPSG:32648",
       "bounds": [
-       392830.0,
-       2400440.0,
-       412830.0,
-       2420440.0
-      ]
+       392830,
+       2400440,
+       412830,
+       2420440
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-rgb.utm.overview.webp",
+       "byteLength": 361598,
+       "sha256": "bc1a0990df1f03c0800b9f6a89685db93fd29110c3af10954d4fdfd2de9d708a",
+       "width": 1000
+      }
      },
      "web": {
       "url": "sentinel1-oct11-rgb.web.webp",
@@ -735,7 +837,13 @@
         21.8859266,
         104.157239
        ]
-      ]
+      ],
+      "overview": {
+       "url": "sentinel1-oct11-rgb.web.overview.webp",
+       "byteLength": 343274,
+       "sha256": "aab58bad61f40afd509c0f54d374d7711ecce70180ed00111a9b0fda97d72d34",
+       "width": 1006
+      }
      }
     }
    },
@@ -754,15 +862,15 @@
    "acquired": "2026-10-20T18:51:50Z",
    "acquiredBasis": "source filename UTC, not TIFF processing time",
    "source": "STRIX007 STORT sigma0, supplied single-VV GeoTIFF",
-   "pixelM": 5.0,
+   "pixelM": 5,
    "nativePixelM": 1.25,
    "polarizations": [
     "VV"
    ],
    "rangesDb": {
     "vv": [
-     -20.0,
-     5.0
+     -20,
+     5
     ]
    },
    "sourceFiles": [
@@ -778,8 +886,8 @@
     "resampling": "average positive power to 5 m before logarithm",
     "sourceNodata": 0,
     "stretchDb": [
-     -20.0,
-     5.0
+     -20,
+     5
     ],
     "sourceModified": false
    },
@@ -794,10 +902,16 @@
       "crs": "EPSG:32648",
       "bounds": [
        396288.75,
-       2404625.0,
+       2404625,
        408323.75,
-       2416470.0
-      ]
+       2416470
+      ],
+      "overview": {
+       "url": "strix007-oct20-vv.utm.overview.webp",
+       "byteLength": 39806,
+       "sha256": "cc6bd6e4141019551bb5c5d887e12cdd00ddedde85af30cb3558954de10a82fb",
+       "width": 1204
+      }
      },
      "web": {
       "url": "strix007-oct20-vv.web.webp",
@@ -814,7 +928,13 @@
         21.84983385035005,
         104.11346082331828
        ]
-      ]
+      ],
+      "overview": {
+       "url": "strix007-oct20-vv.web.overview.webp",
+       "byteLength": 37220,
+       "sha256": "fb19d1fd258966d1d4ca323b540e55afee883d20a123607870b21c5e607eec8f",
+       "width": 1211
+      }
      }
     }
    }

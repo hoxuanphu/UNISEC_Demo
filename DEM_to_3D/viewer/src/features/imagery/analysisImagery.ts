@@ -4,11 +4,13 @@ import { verifiedAssetBytes } from '../../data/ScenarioRepository';
 /** Display renderings of prepared EO scenes. They support interpretation; they are not analysis results. */
 type Bounds = [number, number, number, number];
 type LatLngBounds = [[number, number], [number, number]];
+/** A smaller rendering of the same scene and extent, for views that cannot show the original's pixels. */
+type Overview = { overview?: ScenarioAsset & { width: number } };
 export type ImageryRaster = {
   /** Terrain CRS (EPSG:32648) rendering: linear UVs on the 3D surface. */
-  terrain: ScenarioAsset & { bounds: Bounds; width: number };
+  terrain: ScenarioAsset & Overview & { bounds: Bounds; width: number };
   /** EPSG:3857 rendering: exact Leaflet image overlay. */
-  web: ScenarioAsset & { latLngBounds: LatLngBounds };
+  web: ScenarioAsset & Overview & { latLngBounds: LatLngBounds };
 };
 export type OpticalPart = ImageryRaster & {
   id: string;
@@ -56,6 +58,13 @@ function asset(value: unknown, base: string, field: string): ScenarioAsset {
   return { url: base + name, byteLength, sha256 };
 }
 
+function overview(value: unknown, base: string, field: string): Overview {
+  if (value === undefined) return {};
+  const file = asset(value, base, field);
+  const width = finite((value as Record<string, unknown>).width, `${field}.width`);
+  return width > 0 ? { overview: { ...file, width } } : fail(`${field}.width`);
+}
+
 function raster(value: unknown, base: string, field: string): ImageryRaster {
   if (!isRecord(value) || !isRecord(value.terrain) || !isRecord(value.web)) return fail(field);
   const bounds = value.terrain.bounds,
@@ -78,14 +87,16 @@ function raster(value: unknown, base: string, field: string): ImageryRaster {
     terrain: {
       ...asset(value.terrain, base, `${field}.terrain`),
       bounds: [left, bottom, right, top],
-      width: finite(value.terrain.width, `${field}.terrain.width`)
+      width: finite(value.terrain.width, `${field}.terrain.width`),
+      ...overview(value.terrain.overview, base, `${field}.terrain.overview`)
     },
     web: {
       ...asset(value.web, base, `${field}.web`),
       latLngBounds: [
         [south, west],
         [north, east]
-      ]
+      ],
+      ...overview(value.web.overview, base, `${field}.web.overview`)
     }
   };
 }
@@ -173,6 +184,29 @@ export function selectedRasters(layers: AnalysisLayer[], selection: AnalysisSele
   if (!layer) return [];
   if (layer.kind === 'sar') return [layer.modes[selection.sarMode] ?? layer.modes.vv];
   return layer.mosaic ? [layer.mosaic] : layer.parts;
+}
+
+/** The same scene drawn from its overviews, or null when any raster lacks one. */
+export function overviewRasters(rasters: ImageryRaster[]): ImageryRaster[] | null {
+  const smaller = rasters.flatMap(({ terrain, web }) =>
+    terrain.overview && web.overview
+      ? [
+          {
+            terrain: { ...terrain, ...terrain.overview, overview: undefined },
+            web: { ...web, ...web.overview, overview: undefined }
+          }
+        ]
+      : []
+  );
+  return rasters.length && smaller.length === rasters.length ? smaller : null;
+}
+
+/** True once a screen pixel covers clearly less ground than an overview pixel. */
+export function overviewTooCoarse(rasters: ImageryRaster[], groundMetresPerPixel: number): boolean {
+  return rasters.some(({ terrain }) => {
+    const pixel = terrain.overview && (terrain.bounds[2] - terrain.bounds[0]) / terrain.overview.width;
+    return !pixel || groundMetresPerPixel < pixel * 0.75;
+  });
 }
 
 /** Checksummed bytes become object URLs once per asset and are shared by 2D, 3D and GIS maps. */
