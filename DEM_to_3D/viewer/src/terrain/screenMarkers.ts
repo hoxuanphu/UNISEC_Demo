@@ -29,7 +29,7 @@ export type ScreenMarkerOptions = {
   appearance?: import('../features/map/layerAppearance').LayerAppearance;
   onPreviewFocus?: (point:{x:number;y:number})=>void;
   onExpandGroup?: (points: Array<{ x: number; y: number }>) => void;
-  canExpandGroup?: () => boolean;
+  canExpandGroup?: (points: Array<{x:number;y:number}>) => boolean;
 };
 type Marker = {
   id: string; hit: OverlayHit; name: string; symbol: MapSymbolName;
@@ -65,13 +65,32 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
   let chooserTrigger: HTMLButtonElement | null = null;
   let chooserKey = '';
   let chooserAnchor = { x: 0, y: 0 };
-  const groupCanExpand = (members: Marker[]) => options.presentation !== 'places' && Boolean(options.onExpandGroup && options.canExpandGroup?.() !== false &&
-    members.some(member => Math.hypot(member.point.x - members[0].point.x, member.point.y - members[0].point.y) > 1));
+  const groupCanExpand = (members: Marker[]) => options.presentation !== 'places' && Boolean(
+    options.onExpandGroup &&
+    members.some(member => Math.hypot(member.point.x - members[0].point.x, member.point.y - members[0].point.y) > 1) &&
+    options.canExpandGroup?.(members.map(member => member.point)) !== false
+  );
   const closeChooser = (restoreFocus = false): void => {
     chooser?.remove(); chooser = null; chooserKey = '';
     chooserTrigger?.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && !chooserTrigger?.hidden) chooserTrigger?.focus();
+    if (restoreFocus && !chooserTrigger?.hidden) chooserTrigger?.focus({ preventScroll: true });
     chooserTrigger = null;
+  };
+  const positionChooser = (button: HTMLButtonElement, selected: boolean): void => {
+    if (!chooser) return;
+    const width = Math.min(280, host.clientWidth - 16);
+    chooser.style.width = `${width}px`;
+    const height = Math.min(chooser.scrollHeight, 300, host.clientHeight - 16);
+    chooser.style.maxHeight = `${height}px`;
+    const r = button.getBoundingClientRect(), area = host.getBoundingClientRect();
+    const x = r.x - area.x, y = r.y - area.y;
+    chooserAnchor = { x:x+r.width/2, y:y+poiMetrics(r.width,selected).tip };
+    const protectedRects = controlRects().controls;
+    const candidates = [{ x: x + r.width + 8, y }, { x: x - width - 8, y }, { x, y: y + r.height + 8 }, { x, y: y - height - 8 }];
+    const inside = (p: { x: number; y: number }) => p.x >= 8 && p.y >= 8 && p.x + width <= host.clientWidth - 8 && p.y + height <= host.clientHeight - 8;
+    const position = candidates.find(p => inside(p) && !protectedRects.some(rect => overlaps({ ...p, width, height }, rect))) ??
+      { x: Math.max(8, Math.min(x, host.clientWidth - width - 8)), y: Math.max(8, Math.min(y + r.height + 8, host.clientHeight - height - 8)) };
+    chooser.style.left = `${position.x}px`; chooser.style.top = `${position.y}px`;
   };
   const openChooser = (marker: Marker, members: Marker[]): void => {
     if (chooserTrigger === marker.button) { closeChooser(true); return; }
@@ -103,23 +122,11 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
     });
     for (const type of ['pointerdown', 'mousedown', 'touchstart', 'mousemove', 'dblclick', 'wheel'])
       chooser.addEventListener(type, event => event.stopPropagation());
-    const width = Math.min(280, host.clientWidth - 16);
-    chooser.style.width = `${width}px`;
     // On phones a place picker belongs above the route sheet, not inside the
     // lower map stacking context where the sheet can intercept its buttons.
     (options.presentation === 'places' ? host.closest('.citizen-map') ?? layer : layer).appendChild(chooser);
-    const height = Math.min(chooser.scrollHeight, 300, host.clientHeight - 16);
-    chooser.style.maxHeight = `${height}px`;
-    const r = marker.button.getBoundingClientRect(), area = host.getBoundingClientRect();
-    const x = r.x - area.x, y = r.y - area.y;
-    chooserAnchor = {x:x+r.width/2,y:y+poiMetrics(r.width,marker.selected).tip};
-    const protectedRects = controlRects().controls;
-    const candidates = [{ x: x + r.width + 8, y }, { x: x - width - 8, y }, { x, y: y + r.height + 8 }, { x, y: y - height - 8 }];
-    const inside = (p: { x: number; y: number }) => p.x >= 8 && p.y >= 8 && p.x + width <= host.clientWidth - 8 && p.y + height <= host.clientHeight - 8;
-    const position = candidates.find(p => inside(p) && !protectedRects.some(rect => overlaps({ ...p, width, height }, rect))) ??
-      { x: Math.max(8, Math.min(x, host.clientWidth - width - 8)), y: Math.max(8, Math.min(y + r.height + 8, host.clientHeight - height - 8)) };
-    chooser.style.left = `${position.x}px`; chooser.style.top = `${position.y}px`;
-    chooser.querySelector<HTMLButtonElement>('.map-object-choice')?.focus();
+    positionChooser(marker.button, marker.selected);
+    chooser.querySelector<HTMLButtonElement>('.map-object-choice')?.focus({ preventScroll: true });
   };
   const dismiss = (event: PointerEvent): void => {
     if (chooser && !chooser.contains(event.target as Node) && !chooserTrigger?.contains(event.target as Node)) closeChooser();
@@ -138,7 +145,7 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
     const routePlace = hit.type !== 'hazard' && options.routePlaces?.some(stop=>Math.hypot(stop.x-pos.x,stop.y-pos.y)<2);
     const displayName = name;
     const button = document.createElement('button');
-    button.className = `map-pin ${kind}${selected ? ' is-selected' : ''}`;
+    button.className = `map-pin ${kind}${selected ? ' is-selected' : ''}${routePlace ? ' is-route-place' : ''}`;
     button.type = 'button';
     button.hidden = true;
     button.setAttribute('aria-label', displayName);
@@ -154,7 +161,7 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
       const members = groups.get(button.dataset.mapObject!) ?? [];
       if(event.target instanceof Element && event.target.closest('.map-pin-label')) options.onSelect(hit);
       else if (members.length > 1) {
-        if (groupCanExpand(members)) {
+        if (button.dataset.groupAction === 'zoom') {
           closeChooser(); options.onExpandGroup?.(members.map(member => member.point));
         } else openChooser(markers.find(m => m.button === button)!, members);
       }
@@ -278,9 +285,7 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
     groups = new Map(layout.map(group => [group.anchor.id, group.members.map(p => markerById.get(p.id)!)]));
     if (chooserTrigger) {
       const members = groups.get(chooserTrigger.dataset.mapObject!) ?? [];
-      const group = layout.find(g => g.anchor.id === chooserTrigger!.dataset.mapObject);
-      if (!group || members.map(m => m.id).sort().join(',') !== chooserKey ||
-          Math.hypot(group.anchor.x - chooserAnchor.x, group.anchor.y - chooserAnchor.y) > 1) closeChooser();
+      if (members.map(m => m.id).sort().join(',') !== chooserKey) closeChooser();
     }
     if (pendingFocusId) {
       const retained = layout.find(group => group.members.some(member => member.id === pendingFocusId));
@@ -299,8 +304,13 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
       const presentation = options.presentation === 'places' ? 'single' : markerPresentation(members, options.allowCounts?.() ?? false);
       const {half,tip}=poiMetrics(markerSize(options.presentation !== 'places' && clustered,marker.selected),marker.selected);
       const display = marker;
+      const expandable = clustered && groupCanExpand(members);
       const transform = `translate(${x - half}px,${y - tip}px)`;
       if (marker.button.style.transform !== transform) marker.button.style.transform = transform;
+      if (marker.button === chooserTrigger && Math.hypot(x - chooserAnchor.x, y - chooserAnchor.y) > 1) {
+        positionChooser(marker.button, marker.selected);
+        chooserAnchor = { x, y };
+      }
       const hoverLeft = `${x + 34 + marker.width < width - 8 ? 34 : -marker.width - 3}px`;
       const hoverTop = `${y - tip + 4 < 8 ? tip + 6 : 4}px`;
       if (marker.button.style.getPropertyValue('--hover-label-left') !== hoverLeft) marker.button.style.setProperty('--hover-label-left', hoverLeft);
@@ -314,14 +324,14 @@ export function createScreenMarkers(host: HTMLElement, options: ScreenMarkerOpti
       marker.button.classList.toggle('has-hazard', hiddenHazard);
       const accessibleName = clustered ? (presentation === 'cluster'
         ? `${group.members.length} ${categoryNames[marker.symbol][locale === 'vi' ? 0 : 1]}`
-        : `${display.name}. ${hiddenHazard ? (locale === 'vi' ? 'Có điểm nguy hiểm đã báo cáo trong nhóm. ' : 'Includes a reported hazard. ') : ''}${groupCanExpand(members) ? (locale === 'vi' ? 'Phóng để tách điểm' : 'Zoom to separate points') : (locale === 'vi' ? 'Chọn đối tượng tại đây' : 'Choose a feature here')}`) : marker.name;
+        : `${display.name}. ${hiddenHazard ? (locale === 'vi' ? 'Có điểm nguy hiểm đã báo cáo trong nhóm. ' : 'Includes a reported hazard. ') : ''}${expandable ? (locale === 'vi' ? 'Phóng để tách điểm' : 'Zoom to separate points') : (locale === 'vi' ? 'Chọn đối tượng tại đây' : 'Choose a feature here')}`) : marker.name;
       if (marker.button.getAttribute('aria-label') !== accessibleName) marker.button.setAttribute('aria-label', accessibleName);
       const description = clustered ? group.members.map(p => markerById.get(p.id)!.name).join(', ') : marker.name;
       if (marker.button.getAttribute('aria-description') !== description) marker.button.setAttribute('aria-description', description);
       marker.button.classList.toggle('is-preview', previewGroup?.anchor.id === marker.id);
-      const groupAction = clustered ? (groupCanExpand(members) ? 'zoom' : 'choose') : 'select';
+      const groupAction = clustered ? (expandable ? 'zoom' : 'choose') : 'select';
       if (marker.button.dataset.groupAction !== groupAction) marker.button.dataset.groupAction = groupAction;
-      if (clustered && !groupCanExpand(members)) {
+      if (clustered && !expandable) {
         if (marker.button.getAttribute('aria-haspopup') !== 'dialog') marker.button.setAttribute('aria-haspopup', 'dialog');
         const expanded = String(chooserTrigger === marker.button);
         if (marker.button.getAttribute('aria-expanded') !== expanded) marker.button.setAttribute('aria-expanded', expanded);

@@ -50,7 +50,15 @@ def run(url, chrome, output=None, lang="vi"):
         assert file.stat().st_size>10000, 'MP4 is empty'
         if output:
             output=Path(output);output.parent.mkdir(parents=True,exist_ok=True);downloads[0].save_as(output)
+        expect(page.locator('canvas.terrain-canvas')).to_be_visible()
+        # Release the terrain renderer before the decoder seeks through the exported file.
+        page.close()
+        page=browser.new_page()
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url+'/') else r.abort())
+        page.route(url+'/export-proof.html',lambda r:r.fulfill(content_type='text/html',body='<!doctype html><title>MP4 verification</title>'))
         page.route(url+'/export-proof.mp4',lambda r:r.fulfill(path=str(file),content_type='video/mp4'))
+        page.goto(url+'/export-proof.html')
         proof=page.evaluate("""async () => {
           const video=document.createElement('video');video.muted=true;
           const url=URL.createObjectURL(await (await fetch('/export-proof.mp4')).blob());

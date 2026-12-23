@@ -155,6 +155,39 @@ it('waits for a matching camera request already in flight before starting the fi
  }finally{view.dispose();load.mockRestore();vi.unstubAllGlobals();vi.useRealTimers();}
 });
 
+it('starts playback with the corridor and waits for the same detail request before export', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', {documentElement:{lang:'en'}, createElement:()=>({setAttribute:vi.fn(),remove:vi.fn()})});
+  const atlas = {zoom:16,minX:0,minY:0,maxX:2,maxY:2,texture:new THREE.CanvasTexture(document.createElement('canvas')),dispose:vi.fn()};
+  const detail = {...atlas, dispose:vi.fn()};
+  let publishDetail!: (value: typeof detail) => void;
+  const load = vi.spyOn(loader, 'loadImageryAtlas').mockResolvedValueOnce(atlas)
+    .mockImplementationOnce(() => new Promise(resolve => {publishDetail=resolve;}));
+  const publishBase=vi.fn(), prime=vi.fn();
+  const view=createViewImagery(()=>[],4,vi.fn(),vi.fn(),publishBase,prime);
+  try {
+    view.setEnabled(true);
+    const tiles=[{x:1,y:1,z:16}];
+    await view.prepare(tiles,[tiles,tiles],true);
+    expect(publishBase).toHaveBeenLastCalledWith(atlas);
+    expect(prime).not.toHaveBeenCalledWith(detail);
+    let exportReady=false;
+    const readyForExport=view.waitForFilmDetails().then(()=>{exportReady=true;});
+    await Promise.resolve();
+    expect(exportReady).toBe(false);
+    publishDetail(detail);
+    await readyForExport;
+    expect(exportReady).toBe(true);
+    expect(prime).toHaveBeenLastCalledWith(detail);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    view.dispose();
+    load.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 
 it('publishes local imagery first, refines the same overview tiles online, and films locally',async()=>{
  vi.useFakeTimers();vi.stubGlobal('document',{documentElement:{lang:'en'},createElement:()=>({setAttribute:vi.fn(),remove:vi.fn()})});

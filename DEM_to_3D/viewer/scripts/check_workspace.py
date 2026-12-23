@@ -60,7 +60,7 @@ def run(url, chrome, captures, prepared=False):
         page.on('request', lambda request: requests.append(request.url))
         page.goto(url+'/?map=2d&demoRole=manager')
         expect(page.locator('[data-map-object="community:NK"]')).to_be_visible(timeout=25000)
-        expect(page.locator('.leaflet-image-layer')).to_have_count(1, timeout=25000)
+        expect(page.locator('.map-2d-surface .leaflet-image-layer')).to_have_count(1, timeout=25000)
         assert not any('.glb' in request for request in requests), '2D requested a 3D model'
         if prepared:
             assert not any('/api/' in request for request in requests), 'Static deployment depends on an API'
@@ -82,8 +82,8 @@ def run(url, chrome, captures, prepared=False):
         assert abs(page.locator('.sidebar').bounding_box()['width'] - (before + 96)) < 2
         page.reload()
         expect(page.get_by_role('separator')).to_have_attribute('aria-valuenow', str(before + 96))
-        expect(page.locator('.leaflet-image-layer')).to_have_count(1, timeout=25000)
-        page.wait_for_function("document.querySelector('.leaflet-image-layer')?.complete")
+        expect(page.locator('.map-2d-surface .leaflet-image-layer')).to_have_count(1, timeout=25000)
+        page.wait_for_function("document.querySelector('.map-2d-surface .leaflet-image-layer')?.complete")
         page.get_by_role('separator').dblclick()
 
         page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
@@ -253,14 +253,15 @@ def run(url, chrome, captures, prepared=False):
         page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
         page.locator('#response-panel .community').filter(has=page.get_by_text('Nậm Khắt',exact=True)).click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-        expect(page.locator('.notification-popover')).to_be_visible()
-        page.get_by_role('button', name='Mở sự kiện', exact=True).click()
+        notifications = page.locator('.notification-popover')
+        expect(notifications).to_be_visible()
+        notifications.get_by_role('button', name=re.compile(r'^Sự kiện\b')).click()
         expect(page.locator('.incident-overview-heading')).to_be_visible()
         page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
         page.locator('#response-panel .community').filter(has=page.get_by_text('Nậm Khắt',exact=True)).click()
         page.get_by_role('button',name='Diễn biến sự kiện',exact=True).click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-        page.get_by_role('button', name='Xem chi tiết', exact=True).click()
+        notifications.get_by_role('button', name=re.compile(r'^Báo cáo mới\b')).click()
         expect(page.locator('.assessment-moment[aria-pressed="true"]')).to_contain_text('14:02')
         page.get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
         expect(page.locator('#response-details h1')).to_have_text('Nậm Khắt')

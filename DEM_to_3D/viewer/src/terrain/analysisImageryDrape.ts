@@ -24,7 +24,8 @@ async function composeTexture(rasters: ImageryRaster[], maxSize: number, anisotr
   const [left, , , top] = frame.bounds;
   const canvas = document.createElement('canvas');
   canvas.width = frame.width; canvas.height = frame.height;
-  const context = canvas.getContext('2d');
+  // Feathering reads the full raster before the texture is uploaded to WebGL.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Canvas 2D unavailable');
   context.imageSmoothingQuality = 'high';
   for (const raster of rasters) {

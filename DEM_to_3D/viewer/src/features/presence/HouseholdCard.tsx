@@ -70,7 +70,7 @@ export function HouseholdCard({ item, areaName, locale, onClose, workStatus, onW
     </dl>
     {(onWork || onDispatch || onDirections) && !cluster.rescued && <div className="household-card-actions">
       {onDispatch && !team ? <button type="button" className="button primary" onClick={onDispatch}><UiIcon name="priority" size={16}/>{t('Điều đội cứu hộ','Dispatch team')}</button> : onWork && <button type="button" className="button primary" onClick={onWork}><UiIcon name="priority" size={16}/>{workStatus && workStatus !== 'pending' ? t(...workStatusText[workStatus]) : team ? t('Cập nhật xử lý', 'Update task') : t('Giao việc xác minh', 'Assign a check')}</button>}
-      {onDirections && <button type="button" className="button" onClick={onDirections}><UiIcon name="route" size={16}/>{t('Điểm tiếp cận', 'Approach point')}</button>}
+      {onDirections && <button type="button" className="button" onClick={onDirections}><UiIcon name="route" size={16}/>{t('Đường tiếp cận', 'Road approach')}</button>}
     </div>}
   </aside>;
 }

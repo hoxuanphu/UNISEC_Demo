@@ -105,7 +105,8 @@ export function createTerrainLod(entries: Entry[], invalidate: () => void) {
           entry.group.traverseVisible(object => {
             if (!(object instanceof THREE.Mesh)) return;
             const geometry = object.geometry;
-            if (geometry !== source && geometry.getAttribute('position') !== source.getAttribute('position')) return;
+            // An imagery patch can share vertex positions and still draw only a subset of faces.
+            if (geometry.getAttribute('position') !== source.getAttribute('position') || geometry.index !== source.index) return;
             restore.set(object,geometry);
             object.geometry = lod.view(geometry);
           });

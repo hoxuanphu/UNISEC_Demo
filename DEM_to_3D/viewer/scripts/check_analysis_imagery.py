@@ -115,7 +115,7 @@ def run(url, chrome, captures):
         assert canvas.screenshot()!=before, 'Disabling Planet did not change the 3D view'
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa')).check()
-        expect(panel.locator('.analysis-active-details .analysis-note')).to_contain_text('chi tiết gốc')
+        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('Pixel 3,9 m, ghép 3 dải')
         page.keyboard.press('Escape')
         page.wait_for_timeout(1300)
         expect(panel).to_have_count(0)
@@ -126,7 +126,7 @@ def run(url, chrome, captures):
         latest=page.locator('img[alt="Ảnh phân tích"]').get_attribute('src')
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel.get_by_role('radio',name=re.compile('^PlanetScope đối chiếu')).check()
-        expect(panel.locator('.analysis-active-details .analysis-note')).to_contain_text('2 dải')
+        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('ghép 2 dải')
         expect(panel.get_by_role('radio',name=re.compile('^PlanetScope đối chiếu'))).to_be_checked()
         page.keyboard.press('Escape')
         page.wait_for_function("previous=>{const image=document.querySelector('img[alt=\"Ảnh phân tích\"]');return image?.src!==previous&&image?.complete&&image?.naturalWidth>0;}",arg=latest)

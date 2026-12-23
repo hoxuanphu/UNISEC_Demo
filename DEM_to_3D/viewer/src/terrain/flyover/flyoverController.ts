@@ -30,8 +30,10 @@ type Deps = {
   groundAt: (x: number, z: number) => number | undefined;
   /** Shows a prepared corridor image as the drape, or restores the user's choice with null. */
   setDrape: (image: { canvas: HTMLCanvasElement; bounds: readonly [number, number, number, number]; opacity?:number } | null) => void;
-  /** Resolves when surface heights beyond the DEMs (online relief) are as complete as they will get. */
+  /** Wait for the relief and the base imagery needed to frame playback. */
   ready: () => Promise<void>;
+  /** Wait for the detail pages before the first encoded frame. */
+  readyForExport?: () => Promise<void>;
   cancelPreparation?:()=>void;
   onFrame?: (target:THREE.Vector3,activeAreaId?:string)=>void;
   onResolution?: (width:number,height:number)=>void;
@@ -443,6 +445,8 @@ export function createFlyoverController(deps: Deps) {
         const p = await prepare();
         signal.throwIfAborted();loading.signal.throwIfAborted();
         if (!saved) { entered=await begin(p,()=>!disposed&&!signal.aborted); }
+        await deps.readyForExport?.();
+        signal.throwIfAborted();
         loading.signal.throwIfAborted();
         const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, QUALITY_HIGH, getFirstEncodableVideoCodec } = await import('mediabunny');
         const codec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width: W, height: H });

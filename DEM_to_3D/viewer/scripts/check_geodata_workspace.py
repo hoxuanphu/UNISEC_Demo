@@ -23,7 +23,8 @@ KML = '''<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Docum
 
 
 def open_import(page):
-    if page.locator('.geodata-import > button').get_attribute('aria-expanded') == 'true': return
+    if page.get_by_role('dialog', name='Nhập dữ liệu', exact=True).is_visible():
+        return
     gis_task(page)
     page.get_by_role('tab', name='Lớp', exact=True).click()
     trigger = page.locator('.geodata-import > button')

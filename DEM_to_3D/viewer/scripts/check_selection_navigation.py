@@ -28,7 +28,7 @@ def run(url, chrome, captures):
         page.locator('#response-panel').screenshot(path=str(captures/'overview.png'))
         scale = lambda: page.locator('.leaflet-control-scale-line').first.inner_text()
         before = scale()
-        row = page.locator('.incident-landslide-row').first
+        row = page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first
         selection = row.get_attribute('data-map-preview')
         title = row.locator('strong').inner_text()
         row.click()

@@ -22,7 +22,8 @@ def run(url, chrome=None, captures=None):
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel=page.locator('.layers-panel')
-        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['points','lines','areas','reference','raster','basemap']
+        expect(panel.locator('.layer-rescue')).to_be_visible()
+        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['rescue','points','lines','areas','reference','raster','basemap']
         optical=panel.get_by_role('group',name='Quang học',exact=True)
         radar=panel.get_by_role('group',name='SAR',exact=True)
         expect(optical.locator('legend')).to_be_visible()

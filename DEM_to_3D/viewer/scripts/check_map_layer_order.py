@@ -19,7 +19,8 @@ def run(url, chrome=None, captures=None):
             return panel
         panel=layers()
         def order(): return panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(n=>n.dataset.layerStack)')
-        expected=['points','lines','areas','reference','raster','basemap']
+        expected=['rescue','points','lines','areas','reference','raster','basemap']
+        expect(panel.locator('.layer-rescue')).to_be_visible()
         assert order()==expected,order()
         def ranks():
             return page.evaluate("""()=>Object.fromEntries(['reference','landslides','roads','boundary','route','roadStatus','analysis','imagery'].map(id=>[id,Number(getComputedStyle(document.querySelector('.leaflet-dear-'+id+'-pane')).zIndex)]))""")
@@ -27,7 +28,9 @@ def run(url, chrome=None, captures=None):
         assert rank['roadStatus']>rank['route']>rank['roads']
         page.reload(wait_until='domcontentloaded')
         expect(page.locator('.map-road-target').first).to_be_attached(timeout=30000)
-        panel=layers();assert order()==expected
+        panel=layers()
+        expect(panel.locator('.layer-rescue')).to_be_visible()
+        assert order()==expected
         if captures:
             captures.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(captures/'drawing-order.png'))
         panel.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()

@@ -130,9 +130,13 @@ def run(url, chrome, captures=None):
         panel.get_by_role("button", name="Khôi phục mặc định", exact=True).click()
         expect(panel.locator('.analysis-imagery input[type="radio"]:checked')).not_to_have_count(0)
         expect(page.locator('img[alt="Ảnh phân tích"]')).to_be_visible(timeout=30000)
+        page.close()
         # A new browser context has no in-memory imagery cache: exercise real failed requests.
         recovery = use_vietnamese(browser.new_page(viewport={"width":1440,"height":960}))
         recovery.on("pageerror",lambda error:errors.append(str(error)))
+        drape_diagnostics=[]
+        recovery.on("console",lambda message:drape_diagnostics.append(message.text)
+                    if message.type in ("warning","error") and "Prepared terrain imagery unavailable" in message.text else None)
         failures={"catalog":True,"raster":True}
         def network(route):
             request=route.request.url
@@ -165,7 +169,12 @@ def run(url, chrome, captures=None):
         expect(recovery.locator(".analysis-load-status")).to_contain_text("Chưa tải được lớp ảnh",timeout=30000)
         failures["terrain"]=False
         recovery.locator(".analysis-load-status").get_by_role("button",name="Thử lại",exact=True).click()
-        expect(recovery.locator(".analysis-load-status")).to_have_count(0,timeout=30000)
+        try:
+            expect(recovery.locator(".analysis-load-status")).to_have_count(0,timeout=30000)
+        except AssertionError:
+            print({"terrain":recovery.locator(".analysis-load-status").all_text_contents(),
+                   "diagnostics":drape_diagnostics},flush=True)
+            raise
         # Photo loading failures stay actionable; opening a full image must not reject unhandled.
         photo_failure={"thumb":True,"image":True}
         recovery.route("**/*.thumb.webp",lambda route:route.abort() if photo_failure["thumb"] else route.continue_())

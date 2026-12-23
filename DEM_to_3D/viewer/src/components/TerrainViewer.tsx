@@ -30,6 +30,7 @@ import { terrainSurfaceElevation } from '../terrain/terrainSurface';
 import { responseOverviewPoints } from '../features/map/responseOverview';
 import { renderOnDemand } from '../terrain/renderOnDemand';
 import { cameraPoseBesideDock, frameCameraPoints } from '../terrain/cameraFraming';
+import { markerSize } from '../terrain/poiFrame';
 import { terrainReferenceRoads } from '../terrain/terrainReferenceRoads';
 import { terrainLandslideAreas, disposeTerrainAreas } from '../features/landslides/terrainAreas';
 import type { GeometryRecord } from '../geo/vector/types';
@@ -191,8 +192,9 @@ export function TerrainViewer({
   // Controls remove document listeners through canvas.getRootNode(). Tear them
   // down before React detaches the host, while that root is still the document.
   useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host || (!models.length && !previewTerrain)) return undefined;
+    const container = hostRef.current;
+    if (!container || (!models.length && !previewTerrain)) return undefined;
+    const host = container;
     let invalidate = () => {};
     let balanceBasemapMaterials=()=>{};
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -535,7 +537,7 @@ export function TerrainViewer({
           ...sp, focusId, elevationAt, routePlaces: endpointsRef.current?.map(endpoint=>endpoint.point), metadata: primaryModel.metadata, grid: primaryModel.grid,
           interactive: !measureModeRef.current,
           transform: entries[0].group.matrixWorld, locale: localeRef.current,
-          canExpandGroup: () => camera.position.distanceTo(controls.target) > controls.minDistance * 1.15,
+          canExpandGroup: canSeparateMarkers,
           onExpandGroup: points => viewControlRef?.current?.frameProjected?.(points),
           onPreviewFocus:point=>viewControlRef?.current?.focusProjected(point,detailInset(host)),
           onSelect: hit => onSelectOverlayHitRef.current?.(hit)
@@ -678,6 +680,31 @@ export function TerrainViewer({
       }
       return basemap?.surfacePoint(point.x,point.y) ?? null;
     };
+    function projectedFrame(points: Array<{x:number;y:number}>, inset?: {right?:number;bottom?:number}) {
+      const worldPoints = withMinimumExtent(points).map(projectedWorld).filter((point): point is THREE.Vector3 => point !== null);
+      return frameCameraPoints(camera,controls.target,worldPoints,{
+        width:host.clientWidth,height:host.clientHeight,right:inset?.right ?? 0,bottom:inset?.bottom ?? 0,
+        minDistance:controls.minDistance,maxDistance:controls.maxDistance
+      });
+    }
+    // The selection frame retains geographic context. If it cannot separate
+    // the pins, offer the list immediately instead of repeatedly zooming.
+    function canSeparateMarkers(points: Array<{x:number;y:number}>) {
+      const pose = projectedFrame(points);
+      if (!pose || pose.position.distanceTo(pose.target) >= camera.position.distanceTo(controls.target)) return false;
+      const preview = camera.clone();
+      preview.position.copy(pose.position);
+      preview.lookAt(pose.target);
+      preview.updateMatrixWorld();
+      const bounds = new THREE.Box2();
+      for (const point of points) {
+        const screen = projectedWorld(point)?.project(preview);
+        if (!screen) return false;
+        bounds.expandByPoint(new THREE.Vector2(screen.x * host.clientWidth / 2, screen.y * host.clientHeight / 2));
+      }
+      const size = bounds.getSize(new THREE.Vector2());
+      return Math.max(size.x,size.y) >= markerSize(true,false);
+    }
     let visibleArea: Array<{x:number;y:number}> = [];
     const viewListeners = new Set<() => void>();
     const publishView = () => {
@@ -723,8 +750,7 @@ export function TerrainViewer({
           moveCamera(pose.position,pose.target);
         },
         frameProjected: (points, inset) => {
-          const worldPoints = withMinimumExtent(points).map(projectedWorld).filter((point): point is THREE.Vector3 => point !== null);
-          const pose = frameCameraPoints(camera,controls.target,worldPoints,{width:host.clientWidth,height:host.clientHeight,right:inset?.right ?? 0,bottom:inset?.bottom ?? 0,minDistance:controls.minDistance,maxDistance:controls.maxDistance});
+          const pose = projectedFrame(points,inset);
           if (pose) moveCamera(pose.position,pose.target,560);
         }
     };
@@ -759,9 +785,10 @@ export function TerrainViewer({
           const focus=[route[0],...(flyoverInputRef.current?.stops.map(stop=>stop.projected)??[]),route.at(-1)!];
           const pageAxis=window.matchMedia('(pointer: coarse)').matches?Math.min(8,axis):Math.min(12,axis);
           const windows=focus.map(p=>viewImageryTiles(frame,[{x:p.x-1200,y:p.y-1200},{x:p.x+1200,y:p.y+1200}],imagerySource.maxNativeZoom,pageAxis*pageAxis,pageAxis));
-          await Promise.all([reliefSettled,viewImagery?.prepare(viewImageryTiles(frame,points,imagerySource.maxNativeZoom,384,axis),windows)]);
+          await Promise.all([reliefSettled,viewImagery?.prepare(viewImageryTiles(frame,points,imagerySource.maxNativeZoom,384,axis),windows,true)]);
         } else await reliefSettled;
       },
+      readyForExport: async () => { await viewImagery?.waitForFilmDetails(); },
       cancelPreparation:()=>viewImagery?.release(),
       onFrame: (target,areaId)=>{
         contextLayer?.setActiveArea(areaId??null);
@@ -794,7 +821,9 @@ export function TerrainViewer({
         controls.target.copy(target); controls.enabled = !measureModeRef.current; controls.update();
         markerLayoutDirty = true; viewImagery?.release(); scheduleViewImagery(); invalidate();
       },
-      render: () => optionalOverlays.render(() => renderer.render(scene, camera)),
+      render: () => optionalOverlays.render(() =>
+        terrainLod.render(camera, renderer.domElement.height, false, () => renderer.render(scene, camera))
+      ),
       invalidate: () => invalidate(),
       restoreViewport: () => resize(),
       locale: () => localeRef.current === 'en' ? 'en' : 'vi',
@@ -1007,7 +1036,11 @@ export function TerrainViewer({
     };
     const resizeObserver = new ResizeObserver(() => {resize();scheduleViewImagery();});
     resizeObserver.observe(host);
-    const mapUiObserver = new MutationObserver(() => { markerLayoutDirty = true; invalidate(); });
+    const mapUiObserver = new MutationObserver(records => {
+      if (records.every(record => host.contains(record.target))) return;
+      markerLayoutDirty = true;
+      invalidate();
+    });
     const mapArea = host.closest('.map-area');
     const markLayoutDirty = () => { markerLayoutDirty = true; invalidate(); };
     mapArea?.addEventListener('dear:map-layout', markLayoutDirty);

@@ -15,6 +15,14 @@ def run(url,chrome,captures=None):
         page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(url+'/') else route.abort())
         page.goto(url+'/?map=2d&offline=1&demoRole=manager')
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
+        def show_response_symbols(visible):
+            page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+            page.get_by_label('Thiết bị định vị',exact=True).set_checked(visible)
+            page.get_by_label('Hộ dân cần hỗ trợ',exact=True).set_checked(visible)
+            page.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()
+
+        # Keep the hazard visible where it coincides with higher priority response symbols.
+        show_response_symbols(False)
         page.locator('.workspace-nav').get_by_role('button',name='Đường sá',exact=True).click()
         page.locator('#response-panel .impact-row').filter(has_text='đoạn 3').click()
         page.locator('#response-details').get_by_role('button',name='Mặt cắt địa hình',exact=True).click()
@@ -39,17 +47,20 @@ def run(url,chrome,captures=None):
         position_before=slider.input_value()
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
-        expect(page.locator('.map-pin[data-map-object="hazard:LS-01"]')).to_be_visible(timeout=30000)
         expect(slider).to_have_value(position_before)
-        for value in [1000,7300]:
+        # LS-01 lies near chainage 5.3 km. At that scale response symbols can cover it.
+        for value in [1000,5300,7300]:
             slider.evaluate("(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));el.dispatchEvent(new Event('input',{bubbles:true}));}",value)
             page.wait_for_function("""()=>{
                 const el=document.querySelector('.map-profile-point');if(!el||el.hidden)return false;
                 const point=el.getBoundingClientRect(),map=document.querySelector('canvas.terrain-canvas').getBoundingClientRect(),dock=document.querySelector('#response-details').getBoundingClientRect();
                 return point.left>=map.left+10 && point.right<Math.min(map.right,dock.left)-10 && point.top>=map.top && point.bottom<map.bottom;
             }""")
+            if value == 5300:
+                expect(page.locator('.map-pin[data-map-object="hazard:LS-01"]')).to_be_visible(timeout=30000)
         if captures:page.screenshot(path=str(captures/'profile-3d.png'))
         page.get_by_role('button',name='Đóng mặt cắt',exact=True).click()
+        show_response_symbols(True)
         page.get_by_role('button',name='Công cụ bổ sung',exact=True).click()
         page.get_by_role('button',name='Xem tuyến 3D',exact=True).click()
         page.get_by_role('button',name='Bắt đầu xem',exact=True).click()

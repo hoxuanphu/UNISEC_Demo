@@ -86,7 +86,7 @@ export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, init
 }
 
 /** A/B stay at the chosen coordinates, including a failed network match. */
-export function journeyMarkers(journey: ReturnType<typeof useRoadJourney>) {
+export function journeyMarkers(journey: Pick<ReturnType<typeof useRoadJourney>, 'open' | 'start' | 'end'>) {
   if (!journey.open) return [];
   return [journey.start, journey.end].flatMap((endpoint, index) =>
     endpoint

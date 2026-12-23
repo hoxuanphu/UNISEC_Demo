@@ -76,7 +76,8 @@ def run(url, chrome):
         expect(page.locator('#response-panel')).to_have_css('visibility','visible')
         map_tool(page, 'Đo trên bản đồ 2D').click()
         expect(card).to_be_visible()
-        card.get_by_role('button',name='Đóng điểm GIS',exact=True).click()
+        card.get_by_role('button',name='Đóng chi tiết',exact=True).click()
+        expect(card).to_have_count(0)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         layers=page.locator('.layers-panel')
         layers.locator('.layer-context > summary').click()
@@ -91,7 +92,7 @@ def run(url, chrome):
         expect(page.locator('.map-pin.bridge')).to_have_count(0)
         expect(page.locator('.map-pin.crossing')).to_have_count(0)
         page.keyboard.press('Escape')
-        page.locator('.incident-landslide-row').first.click()
+        page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
         expect(page.locator('.map-pin.landslide.is-selected')).to_have_count(1)
         if page.locator('.workspace').get_attribute('data-response-layout') == 'dock':
             expect(page.locator('#response-panel')).to_have_css('visibility','visible')
@@ -124,6 +125,7 @@ def run(url, chrome):
         # Inspect the published village route separately from the local A/B map.
         nav=page.locator('.citizen-mobile-switch')
         nav.get_by_role('button',name='Thông tin đường',exact=True).click()
+        page.get_by_role('button',name='Đường chính',exact=True).click()
         page.get_by_role('button',name='Đường về thôn, bản',exact=True).click()
         nav.get_by_role('button',name='Bản đồ',exact=True).click()
         # All access sections are blocked after the accepted field report. A
@@ -131,7 +133,7 @@ def run(url, chrome):
         expect(page.locator('.map-road-route-line')).to_have_count(0)
         blocked=page.locator('.map-road-network-line[data-road-status="blocked"]')
         expect(blocked.first).to_be_attached()
-        assert blocked.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")==="#d96552")')
+        assert blocked.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")==="#f56457")')
         page.locator('.citizen-map-layers summary').click()
         page.get_by_label('Vùng và điểm sạt lở',exact=True).uncheck()
         expect(page.locator('.landslide-area')).to_have_count(0)

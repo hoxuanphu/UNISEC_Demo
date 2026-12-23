@@ -21,7 +21,9 @@ export function CameraCapture({ locale, onCapture, onClose }: {
   const active = useRef(false);
   const [state, setState] = useState<"opening" | "live" | "capturing" | "error">("opening");
   const gps = useDeviceLocation();
-  useEffect(() => { void gps.request(); }, [gps.request]);
+  useEffect(() => {
+    if (state === 'live') void gps.request();
+  }, [state, gps.request]);
   useNativeDialog(dialog);
   useEffect(() => {
     active.current = true;

@@ -21,7 +21,12 @@ def run(url,chrome=None,captures=None):
         marker=page.locator('.simulated-resident')
         expect(panel.locator('.route-simulation-control')).to_have_count(0)
         expect(marker).to_have_count(0)
-        expect(page.locator('.tracked-device')).to_have_count(11,timeout=30000)
+        devices=page.locator('.tracked-device')
+        expect(devices).to_have_count(9,timeout=30000)
+        expect(devices.and_(page.locator('[data-device-role="resident"]'))).to_have_count(5)
+        expect(devices.and_(page.locator('[data-device-role="rescue"]'))).to_have_count(4)
+        device_ids=devices.evaluate_all('nodes=>nodes.map(n=>n.dataset.deviceId).sort()')
+        assert len(set(device_ids))==9
         expect(page.locator('.resident-route-arrow')).to_have_count(0)
         before=page.locator('.tracked-device').evaluate_all('nodes=>nodes.map(n=>n.dataset.worldX+","+n.dataset.worldY).join("|")')
         page.wait_for_function("before=>[...document.querySelectorAll('.tracked-device')].map(n=>n.dataset.worldX+','+n.dataset.worldY).join('|')!==before",arg=before)
@@ -41,7 +46,8 @@ def run(url,chrome=None,captures=None):
         canvas=page.locator('canvas.terrain-canvas');expect(canvas).to_be_visible(timeout=60000)
         expect(page.locator('.terrain-loading')).to_have_count(0,timeout=60000)
         expect(marker).to_have_count(0)
-        expect(page.locator('.tracked-device')).to_have_count(11)
+        expect(devices).to_have_count(9)
+        assert devices.evaluate_all('nodes=>nodes.map(n=>n.dataset.deviceId).sort()')==device_ids
         assert int(page.locator('.tracked-device').first.get_attribute('data-signal'))>=signal
         canvas.evaluate('n=>n.dataset.retained="yes"')
         end.select_option('local:place-25');expect(canvas).to_have_attribute('data-retained','yes')
@@ -49,7 +55,8 @@ def run(url,chrome=None,captures=None):
             page.set_viewport_size({'width':width,'height':844})
             switch=page.locator('.mobile-view-switch').get_by_role('button',name='Bản đồ',exact=True)
             if switch.is_visible():switch.click()
-            expect(page.locator('.tracked-device')).to_have_count(11)
+            expect(devices).to_have_count(9)
+            assert devices.evaluate_all('nodes=>nodes.map(n=>n.dataset.deviceId).sort()')==device_ids
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             panel.get_by_role('button',name='Mặt cắt địa hình',exact=True).click();expect(profile).to_be_visible();separated()
             if captures:page.screenshot(path=str(captures/f'profile-person-{width}.png'))

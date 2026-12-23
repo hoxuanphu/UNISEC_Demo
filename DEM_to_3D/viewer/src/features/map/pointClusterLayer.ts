@@ -127,7 +127,7 @@ export function attachPointClusters(
     marker.bindTooltip(selected ? tipTitle : tip, {
       direction: 'top',
       offset: [0, selected ? -30 : -size / 2],
-      permanent: false,
+      permanent: !!selected,
       className: options.tooltipClass
     });
     marker.on('add', () =>
@@ -161,7 +161,7 @@ export function attachPointClusters(
     marker.on('click', (event: L.LeafletMouseEvent) => {
       if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
       clearHull();
-      marker.closeTooltip();
+      if (!selected) marker.closeTooltip();
       options.onOpenGroup(members.map((member) => member.id));
     });
     return marker;

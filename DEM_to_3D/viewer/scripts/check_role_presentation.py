@@ -1,4 +1,4 @@
-"""Verify role changes use desktop/fullscreen coordination and a working mobile resident view."""
+"""Verify role changes use the full desktop viewport and a working mobile resident view."""
 import argparse,json
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
@@ -17,8 +17,7 @@ def run(base,chrome=None,captures=None):
         page.get_by_role('radio',name='Response coordinator',exact=False).check()
         page.get_by_role('button',name='Enter app',exact=True).click()
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
-        if page.evaluate('document.fullscreenEnabled'):
-            page.wait_for_function('document.fullscreenElement === document.documentElement')
+        assert page.evaluate('document.fullscreenElement === null')
         switch=page.locator('.app-header').get_by_role('button',name='Switch role',exact=True)
         expect(switch).to_have_count(0)
         page.get_by_role('button',name='Account',exact=True).click()
@@ -48,7 +47,7 @@ def run(base,chrome=None,captures=None):
                 nav.get_by_role('button',name='Map',exact=True).click()
                 expect(page.locator('.citizen-map')).to_be_visible()
                 expect(page.locator('.citizen-map .leaflet-container')).to_be_visible()
-                nav.get_by_role('button',name='Road information',exact=True).click()
+                nav.get_by_role('button',name='Directions',exact=True).click()
                 expect(page.locator('.citizen-panel')).to_be_visible()
                 expect(page.locator('.citizen-map')).not_to_be_visible()
                 page.get_by_role('button',name='Report',exact=True).click()
@@ -70,7 +69,7 @@ def run(base,chrome=None,captures=None):
         assert page.locator('.workspace').bounding_box()['width']==page.viewport_size['width']
         assert not errors,errors
         browser.close()
-    print('Role presentation passed: editable resident default, visible role switch, coordinator fullscreen, mobile layout/map/form at 320–1440px, persistence and return to coordination.')
+    print('Role presentation passed: editable resident default, visible role switch, full-width coordination, mobile layout/map/form at 320–1440px, persistence and return to coordination.')
 
 
 if __name__=='__main__':

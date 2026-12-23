@@ -41,7 +41,7 @@ def run(url, captures, chrome=None):
             marker=page.locator(selector)
             expect(marker).to_have_count(1,timeout=60000)
             expect(marker).to_be_visible(timeout=60000)
-            expected={'width':34 if selected else 28,'height':46 if selected else 28}
+            expected={'width':34 if selected else 30,'height':46 if selected else 30}
             actual=marker.locator('.field-map-symbol > svg').evaluate('e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height}}')
             assert actual==expected,(selector,actual,expected)
             expect(marker.locator('b')).to_have_text('!')
@@ -86,7 +86,7 @@ def run(url, captures, chrome=None):
         page.get_by_role('radio',name='Điều phối viên',exact=False).check()
         page.get_by_role('button',name='Vào ứng dụng',exact=True).click()
         page.goto(url+'/?map=2d&offline=1&gisPoint='+oid)
-        expect(page.locator('.incident-landslide-row')).to_have_count(3,timeout=45000)
+        expect(page.locator('.incident-landslide-row[data-map-preview^="hazard:"]')).to_have_count(3,timeout=45000)
         symbol('.field-map-marker.map-selected-reference')
         areas(.22)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()

@@ -4,7 +4,7 @@
  * moves apart. The order answers a coordinator's questions in turn: who needs help, who
  * is helping, then why (landslides, closures), then places. Context loses nothing by
  * yielding: road lines keep their condition colour and landslide areas stay drawn.
- * Selected objects and your own position never yield.
+ * Selected objects, route endpoints and your own position never yield.
  */
 const ranks: ReadonlyArray<readonly [selector: string, rank: number]> = [
   ['.tracked-device.is-self', 100],     // you, on the resident's phone
@@ -28,7 +28,7 @@ const ranks: ReadonlyArray<readonly [selector: string, rank: number]> = [
   ['.household-alert', 55],             // already rescued: a record, yields to everything live
   ['.road-risk-sign', 50],
 ];
-const selected = '.is-selected';
+const protectedSymbol = '.is-selected, .map-pin.is-route-place';
 const candidates = ranks.map(([selector]) => selector).join(',');
 /** Room kept between symbols, in screen pixels. */
 const GAP = 2;
@@ -61,7 +61,7 @@ export function declutterSymbols(host: HTMLElement): void {
     if (element.hidden || element.closest('[hidden]') || getComputedStyle(element).display === 'none' || getComputedStyle(element).visibility === 'hidden') return [];
     const box = symbolBox(element);
     if (!box) return [];
-    const rank = element.matches(selected) ? 100 : ranks.find(([selector]) => element.matches(selector))![1];
+    const rank = element.matches(protectedSymbol) ? 100 : ranks.find(([selector]) => element.matches(selector))![1];
     return [{ element, box, rank, order }];
   }).sort((a, b) => b.rank - a.rank || a.order - b.order);
   // Place pins resolve among themselves (groups with a count); here they only meet other layers.

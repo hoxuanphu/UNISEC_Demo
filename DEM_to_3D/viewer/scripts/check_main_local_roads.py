@@ -29,7 +29,12 @@ def run(url, chrome, captures):
         warning_ids=page.locator('.road-condition-sign').evaluate_all('nodes=>nodes.map(n=>[n.dataset.roadId,n.dataset.roadCondition]).sort()')
         page.wait_for_timeout(700)
         assert 'workspace=routes' not in page.url
-        assert roads.evaluate_all('nodes=>nodes.every(n=>parseFloat(n.getAttribute("stroke-width"))<=(n.dataset.roadCondition==="open"?1.8:2.4))'), 'Ordinary context stays thin, warnings stay readable below route emphasis'
+        assert roads.evaluate_all('''nodes=>nodes.every(n=>{
+            const width=parseFloat(n.getAttribute('stroke-width'));
+            if(n.dataset.roadCondition==='blocked') return width===4.6;
+            if(n.dataset.roadCondition!=='open') return width===3.8;
+            return width>=1.6 && width<=2.8;
+        })'''), 'Context roads stay thin across zoom levels and warnings use their designated widths'
         if captures:
             captures.mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(captures/'main-local-roads-light.png'))
@@ -59,9 +64,11 @@ def run(url, chrome, captures):
         layers.get_by_label('Đường trong xã Chế Tạo',exact=True).check()
         expect(roads).to_have_count(count)
         layers.get_by_label('Tình trạng đường',exact=True).uncheck()
-        assert roads.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")!=="#d96552")')
+        assert roads.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")!=="#f56457")')
         layers.get_by_label('Tình trạng đường',exact=True).check()
-        assert roads.evaluate_all('nodes=>nodes.filter(n=>n.dataset.roadCondition==="blocked").every(n=>n.getAttribute("stroke")==="#d96552")')
+        blocked = roads.and_(page.locator('[data-road-condition="blocked"]'))
+        expect(blocked.first).to_be_attached()
+        assert blocked.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")==="#f56457")')
         layers.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()
         # Both villages connect through the actual local graph, not an invented
         # straight line or an incident road elsewhere in the commune.
@@ -83,7 +90,7 @@ def run(url, chrome, captures):
         assert page.locator('.map-road-target[data-route-segment]').evaluate_all('nodes=>nodes.every(n=>n.dataset.roadId.startsWith("local-"))')
         assert page.locator('.map-road-route-line').evaluate_all('nodes=>nodes.every(n=>n.dataset.roadStatus!=="blocked")')
         assert page.locator('.map-road-route-line').evaluate_all('''nodes=>nodes.length>0&&nodes.every(n=>
-            n.getAttribute('stroke')===(n.dataset.roadCondition==='open'?'#2f80ed':'#d7a34c')&&!n.getAttribute('stroke-dasharray'))''')
+            n.getAttribute('stroke')===(n.dataset.roadCondition==='open'?'#2f80ed':'#f4c052')&&!n.getAttribute('stroke-dasharray'))''')
         assert page.locator('.map-road-route-line[data-road-condition="risk"]').count()>0
         if captures:page.screenshot(path=str(captures/'main-local-journey.png'))
         alternatives=panel.locator('.journey-alternatives')

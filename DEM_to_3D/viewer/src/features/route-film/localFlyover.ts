@@ -27,7 +27,11 @@ function routeLandslides(route:ScenarioRoute,areas:ContextArea[]) {
 
 /** The same area IDs drive map selection, stop highlights and illustrative photos. */
 export function localRouteStops(route:ScenarioRoute,areas:ContextArea[]) {
-  const candidates=routeLandslides(route,areas).sort((a,b)=>Number(b.difficult)-Number(a.difficult)||a.offset-b.offset||a.area.id.localeCompare(b.area.id));
+  return selectRouteStops(route,routeLandslides(route,areas));
+}
+
+function selectRouteStops(route:ScenarioRoute,landslides:ReturnType<typeof routeLandslides>) {
+  const candidates=[...landslides].sort((a,b)=>Number(b.difficult)-Number(a.difficult)||a.offset-b.offset||a.area.id.localeCompare(b.area.id));
   const selected:typeof candidates=[];
   for(const candidate of candidates){
     if(selected.every(item=>Math.abs(item.station-candidate.station)>Math.max(300,route.lengthKm*1000/8)))selected.push(candidate);
@@ -55,7 +59,8 @@ function difficultSections(route:ScenarioRoute) {
 export function buildLocalFlyover(network:LocalNetwork,context:MapContextGeometry,route:ScenarioRoute|null,
   start:JourneyEndpoint|null,end:JourneyEndpoint|null,photos:Map<string,PreparedPhotoPoint>,households:HouseholdAccess[]=[]):FlyoverInput|null {
   if(!route||!start||!end)return null;
-  const stops=localRouteStops(route,context.areas).map(({area})=>({id:area.id,name:area.name,projected:area.center,status:'suspected' as const,
+  const landslides=routeLandslides(route,context.areas);
+  const stops=selectRouteStops(route,landslides).map(({area})=>({id:area.id,name:area.name,projected:area.center,status:'suspected' as const,
     photo:illustrativePhotoForArea(area.id,photos),photoRole:'illustrative' as const,photoCaption:['Ảnh tham chiếu · Chế Tạo','Reference photo · Chế Tạo'] as [string,string]}));
   // Real road vertices, not unoccupied rectangle corners. Preserve each road's
   // extrema so the final frame includes its full extent without excessive empty land.
@@ -67,7 +72,7 @@ export function buildLocalFlyover(network:LocalNetwork,context:MapContextGeometr
   });
   const from=placeName(start.label??'A'),to=placeName(end.label??'B');
   const km=(locale:string)=>route.lengthKm.toLocaleString(locale,{maximumFractionDigits:1});
-  const slides=routeLandslides(route,context.areas).length,difficult=difficultSections(route);
+  const slides=landslides.length,difficult=difficultSections(route);
   const alerts=households.filter(item=>item.isolated&&!item.cluster.rescued).map(item=>({id:item.cluster.id,projected:item.projected,people:item.cluster.people}));
   return {key:JSON.stringify([route.id,stops.map(stop=>[stop.id,stop.photo?.image.sha256]),network.source.sha256,alerts]),
     route:route.points,start:from,end:to,stops,alerts,

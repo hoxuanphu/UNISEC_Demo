@@ -570,7 +570,7 @@ export function ResponseWorkspace({
   // Whatever is chosen on the map comes into view; on phones its card covers the lower half, so keep it above.
   const focusMapOn=(points:Array<{x:number;y:number}>)=>requestAnimationFrame(()=>viewControlRef.current?.frameProjected?.(points,matchMedia('(max-width: 600px)').matches?{bottom:400}:undefined));
   const inspectLocalArea=(id:string)=>{
-    journey.setOpen(false);
+    journey.setPicking(null);
     navigation.dispatch({type:'view',view:navigation.view,list:true});
     setGisCardId(null);setGisGroupIds([]);setLocalRoadId(null);setLocalAreaId(id);setHouseholdId(null);resetTools();setMobileView('map');
     const area=localNetwork.context?.areas.find(item=>item.id===id);
@@ -674,6 +674,9 @@ export function ResponseWorkspace({
   const roadJourney = useRoadJourney(journeyRoads, undefined, 'conditions');
   const approachRoute = useHouseholdApproach(roadJourney, analysisModels, localNetwork.network, gis.records);
   const journey = {...roadJourney, route:approachRoute};
+  const {open:journeyOpen,start:journeyStart,end:journeyEnd}=roadJourney;
+  const journeyMapEndpoints=useMemo(() => journeyMarkers({open:journeyOpen,start:journeyStart,end:journeyEnd}),
+    [journeyOpen,journeyStart,journeyEnd]);
   const journeyTerrainEndpoints = useMemo(() => journey.open ? [journey.start, journey.end].flatMap((endpoint, index) => endpoint ? [{label: index === 0 ? 'A' : 'B', point: endpoint.origin, anchor: endpoint.source.startsWith('household:') ? undefined : endpoint.anchor?.point}] : []) : [], [journey.open, journey.start, journey.end]);
   const framedJourney = useRef<{route: typeof journey.route; start: typeof journey.start; end: typeof journey.end; sequence: number; canvas: Element} | null>(null);
   useEffect(() => {
@@ -1380,7 +1383,7 @@ export function ResponseWorkspace({
                 pointPickActive={journey.open && !!journey.picking}
                 onPointPick={journey.pick}
                 onMapContextMenu={snapshotReady ? openMapMenu : undefined}
-                journeyEndpoints={journeyMarkers(journey)}
+                journeyEndpoints={journeyMapEndpoints}
                 journeyFitRequest={journey.fitSequence}
                 locationOpen={locationOpen}
                 locationPoint={locationPoint}
@@ -1525,7 +1528,7 @@ export function ResponseWorkspace({
             helipad={(()=>{const pad=localNetwork.network?.places.filter(place=>place.kind==='hlz').map(place=>({place,d:Math.hypot(place.projected.x-household.projected.x,place.projected.y-household.projected.y)})).sort((a,b)=>a.d-b.d)[0];
               return pad?{name:[pad.place.name.replace(/^Helipad$/,'Bãi đáp'),pad.place.name] as [string,string],distanceKm:pad.d/1000}:undefined;})()}
             team={(()=>{const sent=householdTeams.find(entry=>entry.householdId===household.cluster.id);return sent&&deviceFeed?{feed:deviceFeed,id:sent.plan.id,onShow:point=>focusMapOn([point])}:undefined;})()}/>}
-          {mapCaseAvailable&&localArea&&<LocalAreaCard key={localArea.id} area={localArea} photos={fieldPhotos} locale={locale} onClose={()=>setLocalAreaId(null)} linkToJourney/>}
+          {!otherMapTool&&!activeDialog&&!guidanceTarget&&localArea&&<LocalAreaCard key={localArea.id} area={localArea} photos={fieldPhotos} locale={locale} onClose={()=>setLocalAreaId(null)} linkToJourney/>}
           {mapCaseAvailable&&localRoad&&layers.roads&&layers.localRoads!==false&&<LocalRoadCard road={localRoad} locale={locale} onClose={()=>setLocalRoadId(null)} onDirections={()=>{setLocalRoadId(null);resetTools();journey.setOpen(true);}}/>}
           {mapMode === '3d' && terrain3DBusy
             ? terrainLoading(progress3D)

@@ -82,15 +82,19 @@ def run(url,chrome=None,captures=None):
         rescue=page.locator('.tracked-device[data-device-role="rescue"]').first
         assert civilian.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')=='rgb(49, 134, 230)'
         assert rescue.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundColor')=='rgb(38, 166, 91)'
-        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>n.getBoundingClientRect().width<=14)')
-        assert devices.locator('.tracked-device-dot').evaluate_all('nodes=>nodes.every(n=>getComputedStyle(n).backgroundImage==="none")'), 'Role colours must remain solid even in mixed groups'
+        assert devices.locator('.tracked-device-dot').evaluate_all('''nodes=>nodes.every(n=>{
+            const style=getComputedStyle(n);
+            return style.width==='20px' && style.height==='20px' && style.backgroundImage.startsWith('url("data:image/svg+xml');
+        })'''), 'Each role symbol must have a fixed disc and a glyph'
+        assert civilian.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundImage') != rescue.locator('.tracked-device-dot').evaluate('n=>getComputedStyle(n).backgroundImage')
         def anchored_symbols():
             expect(page.locator('.tracked-devices')).not_to_have_class(re.compile(r'\bis-zooming\b'),timeout=10000)
             assert page.locator('.tracked-devices svg,.tracked-device-leaders').count()==0
-            assert devices.evaluate_all('''nodes=>nodes.filter(n=>!n.hidden).every(n=>{
-                const b=n.getBoundingClientRect(),host=n.parentElement.getBoundingClientRect();
-                return Math.abs(b.x+b.width/2-host.x-Number(n.dataset.screenX))<.8&&Math.abs(b.y+b.height/2-host.y-Number(n.dataset.screenY))<.8;
-            })'''), 'A visible dot has been displaced from its projection'
+            offsets=devices.evaluate_all('''nodes=>nodes.filter(n=>n.checkVisibility({visibilityProperty:true})).map(n=>{
+                const b=n.querySelector('.tracked-device-dot').getBoundingClientRect(),host=n.parentElement.getBoundingClientRect();
+                return {id:n.dataset.deviceId,x:b.x+b.width/2-host.x-Number(n.dataset.screenX),y:b.y+b.height/2-host.y-Number(n.dataset.screenY)};
+            })''')
+            assert offsets and all(abs(dot['x'])<.8 and abs(dot['y'])<.8 for dot in offsets), offsets
         anchored_symbols()
         page.keyboard.press('Escape')
         # Hiding just this layer preserves roads and warnings. The same IDs return afterwards.
@@ -100,8 +104,9 @@ def run(url,chrome=None,captures=None):
         choice.check();expect(devices).to_have_count(9)
         page.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()
         assert page.locator('.road-closure-sign').count()==warnings
+        map_controls=page.get_by_role('group',name='Điều khiển bản đồ',exact=True)
         for name in ['Phóng to','Phóng to','Thu nhỏ','Thu nhỏ']:
-            page.get_by_role('button',name=name,exact=True).click();page.wait_for_timeout(400);anchored_symbols()
+            map_controls.get_by_role('button',name=name,exact=True).click();page.wait_for_timeout(400);anchored_symbols()
         pulse=devices.locator('.location-signal-dot').first
         assert pulse.evaluate('n=>getComputedStyle(n,"::after").animationName')=='location-signal'
         assert .93<=float(pulse.evaluate('n=>getComputedStyle(n).opacity'))<=1
@@ -121,7 +126,7 @@ def run(url,chrome=None,captures=None):
         expect(canvas).to_have_attribute('data-device-renderer','retained')
         anchored_symbols()
         for name in ['Phóng to','Thu nhỏ']:
-            page.get_by_role('button',name=name,exact=True).click();page.wait_for_timeout(400);anchored_symbols()
+            map_controls.get_by_role('button',name=name,exact=True).click();page.wait_for_timeout(400);anchored_symbols()
         card=open_device('.tracked-device[data-device-role="rescue"]');expect(card).to_contain_text('Đội cứu hộ')
         if captures:page.screenshot(path=str(captures/'live-devices-rescue-3d.png'))
         card.locator('button.panel-close').click()

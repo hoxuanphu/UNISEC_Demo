@@ -30,7 +30,8 @@ def run(url,chrome,captures):
    marker=fixture.locator('.map-pin:visible');expect(marker).to_have_count(1)
    before=marker.bounding_box();marker.click()
    chooser=fixture.locator('.map-object-chooser');expect(chooser).to_be_visible()
-   page.evaluate('fixtureRenderer.update(p=>p)')
+   # Pending camera movement keeps the same members and should move their open chooser.
+   page.evaluate('fixtureRenderer.update(p=>({x:p.x+5,y:p.y}))')
    # Real mutation outside the renderer forces collision/layout refresh.
    page.evaluate("""()=>{const note=document.createElement('span');note.id='fixture-note';note.textContent='Layout';document.querySelector('#selection-fixture').append(note);}""")
    page.wait_for_timeout(250);expect(chooser).to_be_visible()

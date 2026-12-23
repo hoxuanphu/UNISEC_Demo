@@ -1,4 +1,3 @@
-import type { ScenarioRoute } from '../../types/dear';
 import { useResidentGuidance } from '../tracking/residentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import {mergeLocationFeeds, rescueOnly, residentDeviceId} from '../tracking/residentLocation';
@@ -292,7 +291,10 @@ export function CitizenWorkspace({
   const routeSimulation=useRouteSimulation(hasLocalNetwork?null:displayedRoute, tab === 'roads' && !picking && !journey.picking, identity.name);
   const displayedRoads = roadMode === 'local' ? local.network?.roads ?? [] : snapshot.roads;
   // Other ways between the chosen points, and a closure sign on every blocked road shown.
-  const alternativeRoutes=useMemo<ScenarioRoute[]>(()=>[],[]);
+  const alternativeRoutes = useMemo(
+    () => tab === 'roads' && roadMode !== 'village' && (!guidance.entry || proposing) ? journey.alternatives : [],
+    [tab, roadMode, guidance.entry, proposing, journey.alternatives]
+  );
   const comparisonRoute = useMemo(() => roadMode === 'local' && tab === 'roads' && (!guidance.entry||proposing) && layerOptions.status && local.network
     ? northernComparisonRoute(local.network, localJourney.start, localJourney.end) : null,
     [roadMode, tab, layerOptions.status, local.network, localJourney.start, localJourney.end,guidance.entry,proposing]);
@@ -387,6 +389,13 @@ export function CitizenWorkspace({
     position(p.latitude, p.longitude, "map");
   };
   const roadView = tab === "roads";
+  const { open: journeyOpen, start: journeyStart, end: journeyEnd } = journey;
+  const showJourneyEndpoints = roadView && (!guidance.entry || proposing);
+  const mapJourneyEndpoints = useMemo(() => showJourneyEndpoints
+    ? journeyMarkers({ open: journeyOpen, start: journeyStart, end: journeyEnd }).filter(marker => !navigating || marker.label === 'B')
+    : [], [showJourneyEndpoints, journeyOpen, journeyStart, journeyEnd, navigating]);
+  const showLocalSites = roadMode === 'local' && layerOptions.communities;
+  const mapLayers = useMemo(() => ({...citizenLayers, hlz: showLocalSites}), [citizenLayers, showLocalSites]);
   const showRoadMode = (mode: "village" | "journey" | "local") => {
     gps.cancel();
     incidentJourney.setPicking(null);
@@ -566,7 +575,7 @@ export function CitizenWorkspace({
                   </button>
                 </div>}
                 {hasLocalNetwork && roadMode !== 'local' && <div className="citizen-subtabs" role="group" aria-label={t('Đường chính', 'Main road')}>
-                  <button type="button" className="text-button" aria-pressed={roadMode === 'village'} onClick={() => showRoadMode('village')}>{t('Đường về bản', 'Village access')}</button>
+                  <button type="button" className="text-button" aria-pressed={roadMode === 'village'} onClick={() => showRoadMode('village')}>{t('Đường về thôn, bản', 'Village access')}</button>
                   <button type="button" className="text-button" aria-pressed={roadMode === 'journey'} onClick={() => showRoadMode('journey')}>{t('Tìm đường', 'Find a route')}</button>
                 </div>}
                 {roadMode === "village" ? (
@@ -664,9 +673,9 @@ export function CitizenWorkspace({
                       <button
                         type="button"
                         className="button"
-                        disabled={navigationGps.busy}
+                        disabled={gps.busy}
                         onClick={async () => {
-                          const p = await navigationGps.request();
+                          const p = await gps.request();
                           if (p) {
                             position(p.latitude, p.longitude, "device");
                             setAccuracy(p.accuracy);
@@ -674,7 +683,7 @@ export function CitizenWorkspace({
                         }}
                       >
                         <UiIcon name="myLocation" size={20} />
-                        {navigationGps.busy ? m.locating : m.myLocation}
+                        {gps.busy ? m.locating : m.myLocation}
                       </button>
                       <button
                         type="button"
@@ -690,7 +699,7 @@ export function CitizenWorkspace({
                         {m.chooseOnMap}
                       </button>
                     </div>
-                    {residentLocation ? null : gpsError}
+                    {gpsError}
                     {lat && lon && (
                       <p className="citizen-position-value">
                         <UiIcon name="check" size={16} />
@@ -965,7 +974,7 @@ export function CitizenWorkspace({
                   setMapOnMobile(false);
                 } else position(latitude, longitude, "map");
               }}
-              journeyEndpoints={roadView&&(!guidance.entry||proposing) ? journeyMarkers(journey).filter(marker => !navigating || marker.label === 'B') : []}
+              journeyEndpoints={mapJourneyEndpoints}
               journeyFitRequest={journey.fitSequence}
               onSelectOverlayHit={onHit}
               scenarioProps={{
@@ -979,7 +988,7 @@ export function CitizenWorkspace({
                 // In a search the A and B pins mark the places; a second selected pin would cover them.
                 selectedCommunityId: roadView && roadMode === "village" ? community : null,
                 selectedObjectId: placeHazard ? `hazard:${placeHazard.id}` : shownRoadId && roadView ? `road:${shownRoadId}` : null,
-                layers: {...citizenLayers, hlz: roadMode === 'local' && layerOptions.communities},
+                layers: mapLayers,
                 appearance: defaultLayerAppearance,
               }}
             />

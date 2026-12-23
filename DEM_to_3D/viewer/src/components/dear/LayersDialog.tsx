@@ -96,15 +96,21 @@ export function LayersDialog({ coverage, locale, layers, appearance, mapMode, on
           <div className="layer-row" key={key}><label><input type="checkbox" checked={coverage.layers[key]} onChange={()=>coverage.toggle(key)}/><i className={`coverage-key is-${key}`} aria-hidden="true"/><span>{label}</span></label></div>)}</div>
       </details>}
 
-      {((analysisImagery && analysisImagery.catalogState !== 'off') || terrainOverlays) && <details className="layer-section layer-analysis" data-layer-stack="raster"><summary>{t('Ảnh phủ', 'Image overlay')}<small title={imageName}>{imageName}</small></summary>
+      {tiers.map(tier => tier.id === 'reference'
+        ? <details key={tier.id} className="layer-section layer-context" data-layer-stack={tier.id}>
+            <summary>{tier.name}</summary>{tier.rows}
+          </details>
+        : <fieldset className="map-layer-group layer-tier" data-layer-stack={tier.id} key={tier.id}>
+            <legend>{tier.name}</legend>{tier.rows}
+          </fieldset>)}
+      {((analysisImagery && analysisImagery.catalogState !== 'off') || terrainOverlays) && <details className="layer-section layer-analysis" data-layer-stack="raster" open><summary>{t('Ảnh phủ', 'Image overlay')}<small title={imageName}>{imageName}</small></summary>
         {analysisImagery?.catalogState==='loading' && <p className="analysis-note" role="status">{t('Đang tải danh sách ảnh','Loading imagery catalog')}</p>}
         {analysisImagery?.catalogState==='error' && <p className="analysis-note" role="status">{t('Chưa tải được danh sách ảnh.','Imagery catalog could not be loaded.')} <button type="button" className="text-button" onClick={analysisImagery.retryCatalog}>{t('Thử lại','Retry')}</button></p>}
         {analysisImagery && analysisImagery.catalogState!=='off' && <AnalysisImageryControl locale={locale} layers={analysisImagery.layers} selection={analysisImagery.selection} onChange={analysisImagery.setSelection} onFit={onShowAnalysisImagery} externalActive={externalRasterActive}/>}
         {terrainOverlays && mapMode === '3d' && <SarRasterControl locale={locale} mapMode={mapMode} overlays={terrainOverlays} onActivate={()=>analysisImagery?.setSelection({...analysisImagery.selection,layer:null})}/>}
       </details>}
 
-      {tiers.map(tier => <fieldset className="map-layer-group layer-tier" data-layer-stack={tier.id} key={tier.id}><legend>{tier.name}</legend>{tier.rows}</fieldset>)}
-      <details className="layer-section layer-basemap" data-layer-stack="basemap"><summary>{t('Bản đồ nền', 'Base map')}<small>{layers.imagery ? t('Ảnh nền', 'Imagery') : t('Địa hình', 'Terrain')}</small></summary>
+      <details className="layer-section layer-basemap" data-layer-stack="basemap" open><summary>{t('Bản đồ nền', 'Base map')}<small>{layers.imagery ? t('Ảnh nền', 'Imagery') : t('Địa hình', 'Terrain')}</small></summary>
         <fieldset className="basemap-choices"><legend>{t('Chọn bản đồ nền', 'Choose a basemap')}</legend>
           {bases.map(([imagery, label]) => <label className={'basemap-choice ' + (layers.imagery === imagery ? 'is-active' : '')} key={String(imagery)}>
             <span className={'basemap-preview ' + (imagery ? 'is-imagery' : 'is-terrain')} aria-hidden="true">

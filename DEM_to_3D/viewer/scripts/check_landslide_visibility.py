@@ -91,7 +91,8 @@ def run(url, chrome, captures):
         page.wait_for_timeout(600)
         if captures:
             page.screenshot(path=str(captures / 'selected-extent-dark.png'))
-        card.get_by_role('button', name='Đóng điểm GIS', exact=True).click()
+        card.get_by_role('button', name='Đóng chi tiết', exact=True).click()
+        expect(card).to_have_count(0)
         page.get_by_role('button', name='Chuyển sang 3D', exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
         page.wait_for_timeout(1500)

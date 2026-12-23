@@ -97,7 +97,8 @@ def run(url, captures, only=None, chrome=None):
             workspace.locator('.geodata-feature').first.click()
             workspace.get_by_role('button',name='Về bản đồ ứng phó',exact=True).click()
             expect(detail.locator('h2')).to_be_visible()
-            detail.get_by_role('button',name='Đóng điểm GIS',exact=True).click()
+            detail.get_by_role('button',name='Đóng chi tiết',exact=True).click()
+            expect(detail).to_have_count(0)
             expect(detail).to_have_count(0)
             expect(page.locator('.map-pin.is-selected')).to_have_count(0)
         def responsive(page,ctx):
