@@ -206,6 +206,13 @@ export function scheduleSorties(plans: DevicePlan[]): DevicePlan[] {
   });
 }
 
+type Planned = {
+  roads: RoadSegment[];
+  links: readonly LocalRoadAreaLink[];
+  bases: readonly RescueBase[];
+  plans: DevicePlan[];
+};
+let recentPlans: Planned[] = [];
 /** Closed edges remain closed. A rendezvous is on the connected, unblocked side of the closure.
  * With assembly points (`bases`), a team sets out from the nearest on open roads; without, from
  * half a kilometre back. */
@@ -213,6 +220,22 @@ export function buildDevicePlans(
   roads: RoadSegment[],
   links: readonly LocalRoadAreaLink[] = [],
   bases: readonly RescueBase[] = []
+): DevicePlan[] {
+  // The map, the resident's own position and their advice all start from the same plans.
+  const same = (a: readonly unknown[], b: readonly unknown[]) => a === b || (!a.length && !b.length);
+  let known = recentPlans.find(
+    (entry) => entry.roads === roads && same(entry.links, links) && same(entry.bases, bases)
+  );
+  if (!known) {
+    known = { roads, links, bases, plans: planDevices(roads, links, bases) };
+    recentPlans = [known, ...recentPlans.slice(0, 3)];
+  }
+  return known.plans;
+}
+function planDevices(
+  roads: RoadSegment[],
+  links: readonly LocalRoadAreaLink[],
+  bases: readonly RescueBase[]
 ): DevicePlan[] {
   const candidates = [...new Map(roads.map((road) => [road.id, road])).values()]
     .filter((road) => !isCutSection(road.id) && measure(road))

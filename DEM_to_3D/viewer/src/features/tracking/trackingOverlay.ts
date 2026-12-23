@@ -212,6 +212,7 @@ export function createTrackingOverlay(
     if (card.style.top !== top) card.style.top = top;
   }
   let zooming = false;
+  const drawn = new Map<string, string>();
   function update() {
     if (zooming) return;
     const enabled = interactive();
@@ -234,7 +235,25 @@ export function createTrackingOverlay(
       const marker = markers.get(device.id);
       if (!marker) continue;
       const at = projected.get(device.id),
-        group = membership.get(device.id);
+        group = membership.get(device.id),
+        active = selectedId() ?? selected;
+      // The feed ticks 30 times a second; touch the page only when a dot visibly changes.
+      const state = [
+        at && Math.round(at.x * 2),
+        at && Math.round(at.y * 2),
+        enabled,
+        active,
+        group?.members.join(),
+        device.roadId,
+        device.roadStatus,
+        device.state,
+        device.closureRoadId,
+        device.missionId,
+        device.targetId,
+        device.updatedAt
+      ].join('|');
+      if (drawn.get(device.id) === state) continue;
+      drawn.set(device.id, state);
       marker.hidden = group?.id !== device.id;
       marker.disabled = !enabled;
       marker.tabIndex = enabled && !marker.hidden ? 0 : -1;
@@ -250,7 +269,6 @@ export function createTrackingOverlay(
       marker.dataset.signal = String(device.updatedAt);
       marker.dataset.groupLeader = group?.id ?? '';
       marker.dataset.members = JSON.stringify(group?.members ?? []);
-      const active = selectedId() ?? selected;
       marker.classList.toggle('is-selected', !!active && !!group?.members.includes(active));
       // A resident held before a closure: drawn above the closure sign, with a red ring.
       marker.classList.toggle(

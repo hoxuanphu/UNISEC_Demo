@@ -165,7 +165,7 @@ export function withLocalRoadConditions(network: LocalNetwork, mappedRecords: Ge
         dx = Math.max(box.minX - b.maxX, b.minX - box.maxX, 0),
         dy = Math.max(box.minY - b.maxY, b.minY - box.maxY, 0);
       if (Math.hypot(dx, dy) > northernRoadConditions.maxDistanceM) continue;
-      const contact = roadAreaContact(road.points, area.ring, area.projectedHoles);
+      const contact = roadAreaContact(road.points, area.ring, area.projectedHoles, northernRoadConditions.maxDistanceM);
       if (!contact || contact.distanceM > northernRoadConditions.maxDistanceM) continue;
       if (!contacts.has(area.id) || contact.distanceM < contacts.get(area.id)!.distanceM)
         contacts.set(area.id, { ...contact, state: area.state });

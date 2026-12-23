@@ -84,9 +84,9 @@ export function selectedRoadJourney(
   )
     return null;
   const split = roads.flatMap((road) => {
-    const marks = [start, end].filter((p) => p.roadId === road.id),
-      length = projectedPathLength(road.points);
+    const marks = [start, end].filter((p) => p.roadId === road.id);
     if (!marks.length) return [road];
+    const length = projectedPathLength(road.points);
     const cuts = [{ station: 0, point: road.points[0] }, ...marks, { station: length, point: road.points.at(-1)! }]
       .sort((a, b) => a.station - b.station)
       .filter((p, i, all) => !i || p.station - all[i - 1].station > 0.001);

@@ -12,8 +12,14 @@ const parameter = (p: Point, a: Point, b: Point) => {
 };
 
 /** Nearest road/polygon pair in their shared projected CRS, including crossings.
- * Proximity establishes a display association, not evidence of a blocked road. */
-export function roadAreaContact(road: Point[], ring: Point[], holes: Point[][] = []): RoadAreaContact | null {
+ * Proximity establishes a display association, not evidence of a blocked road. Road segments farther
+ * than `withinM` from the area are skipped, so the result is exact only up to that distance. */
+export function roadAreaContact(
+  road: Point[],
+  ring: Point[],
+  holes: Point[][] = [],
+  withinM = Infinity
+): RoadAreaContact | null {
   if (road.length < 2 || ring.length < 3) return null;
   const rings = [ring, ...holes.filter((hole) => hole.length >= 3)].map((points) =>
     points[0].x === points.at(-1)!.x && points[0].y === points.at(-1)!.y ? points : [...points, points[0]]
@@ -21,6 +27,10 @@ export function roadAreaContact(road: Point[], ring: Point[], holes: Point[][] =
   const polygon = { type: 'Polygon' as const, coordinates: rings.map((points) => points.map((p) => [p.x, p.y])) };
   let best: RoadAreaContact | null = null,
     station = 0;
+  const left = Math.min(...ring.map((p) => p.x)) - withinM,
+    right = Math.max(...ring.map((p) => p.x)) + withinM,
+    bottom = Math.min(...ring.map((p) => p.y)) - withinM,
+    top = Math.max(...ring.map((p) => p.y)) + withinM;
   const consider = (roadPoint: Point, areaPoint: Point, at: number) => {
     const distanceM = Math.hypot(roadPoint.x - areaPoint.x, roadPoint.y - areaPoint.y);
     if (!best || distanceM < best.distanceM) best = { roadPoint, areaPoint, station: at, distanceM };
@@ -30,6 +40,15 @@ export function roadAreaContact(road: Point[], ring: Point[], holes: Point[][] =
       b = road[i],
       d = subtract(b, a),
       length = Math.hypot(d.x, d.y);
+    if (
+      Math.max(a.x, b.x) < left ||
+      Math.min(a.x, b.x) > right ||
+      Math.max(a.y, b.y) < bottom ||
+      Math.min(a.y, b.y) > top
+    ) {
+      station += length;
+      continue;
+    }
     if (pointInPolygon([a.x, a.y], polygon)) consider(a, a, station);
     if (pointInPolygon([b.x, b.y], polygon)) consider(b, b, station + length);
     for (const closed of rings)
