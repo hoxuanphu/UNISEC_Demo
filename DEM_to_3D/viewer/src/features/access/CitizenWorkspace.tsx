@@ -42,7 +42,6 @@ import { visibleMapRecords } from '../map/visibleMapRecords';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import { observationCode } from '../observations/recordIdentity';
 import { accessMessages } from './locales';
 import type { ScenarioRevision } from './useScenarioRevision';
 import { useRoadJourney } from '../routes/useRoadJourney';
@@ -64,14 +63,14 @@ import { useMeasurementSession } from '../measurement';
 import { Map2D } from '../map/Map2D';
 import { defaultLayerAppearance } from '../map/layerAppearance';
 import { ObservationEditor } from '../observations/ObservationEditor';
-import { annotateRecord, observationOf, type FieldObservation } from '../observations/model';
+import { observationOf, type FieldObservation } from '../observations/model';
 import { PhotoGallery } from '../observations/PhotoGallery';
 import { photoLocation, observationTimeLabel } from '../observations/captureMetadata';
 import { reportPhotoContext } from '../observations/photoSummary';
 import { observationLabel } from '../observations/labels';
-import { validateGeometry } from '../../geo/vector/validateGeometry';
 import type { GeometryRecord } from '../../geo/vector/types';
-import { newSubmission, submissionOf, canEditSubmission, submissionKey, type Submission } from './submissions';
+import { fieldReport, helpRequest, routeProposal } from './residentReports';
+import { submissionOf, canEditSubmission, submissionKey, type Submission } from './submissions';
 import { LanguageSwitch } from '../../shared/ui/LanguageSwitch';
 import { MapAttribution } from '../../components/dear/MapAttribution';
 import { UserGuide } from '../help/UserGuide';
@@ -295,6 +294,7 @@ export function CitizenWorkspace({
     localSites.find((site) => `site:${site.id}` === source)?.name[locale === 'vi' ? 0 : 1] ??
     label;
   // One tap asks for rescue where the resident is; the request joins their reports for the coordinators.
+  const sender = { identity, locale, deviceId: residentLocation ? residentDeviceId : undefined };
   const helpInFlight = useRef(false);
   const sendHelp = async () => {
     if (helpInFlight.current) return;
@@ -304,37 +304,8 @@ export function CitizenWorkspace({
     try {
       const p = await navigationGps.request();
       if (!p) return;
-      const id = crypto.randomUUID(),
-        now = new Date().toISOString();
       try {
-        gis.add([
-          annotateRecord(
-            {
-              ...draft,
-              id,
-              name: `${observationLabel('help', locale)} ${observationCode(id)}`,
-              feature: {
-                ...draft.feature,
-                geometry: validateGeometry({ type: 'Point', coordinates: [p.longitude, p.latitude] }),
-                properties: {
-                  ...draft.feature.properties,
-                  [submissionKey]: newSubmission(identity, 'device', residentLocation ? residentDeviceId : undefined)
-                }
-              }
-            },
-            {
-              schema: 'field-observation/v1',
-              kind: 'help',
-              note: '',
-              observer: identity.name,
-              observedAt: now,
-              accuracyM: p.accuracy ?? null,
-              status: 'unreviewed',
-              updatedAt: now,
-              photos: []
-            }
-          )
-        ]);
+        gis.add([helpRequest(sender, p)]);
       } catch {
         setMessage(m.couldNotSaveTheReportCheckCoordinates);
       }
@@ -350,46 +321,14 @@ export function CitizenWorkspace({
     const chosen = localJourney.route,
       origin = selfPoint();
     if (!chosen || !origin) return;
-    const geo = roadGeographic(origin),
-      id = crypto.randomUUID(),
-      now = new Date().toISOString();
+    const end = localJourney.end;
     try {
       gis.add([
-        annotateRecord(
-          {
-            ...draft,
-            id,
-            name: t('Đề xuất tuyến', 'Route proposal'),
-            feature: {
-              ...draft.feature,
-              geometry: validateGeometry({ type: 'Point', coordinates: [geo.longitude, geo.latitude] }),
-              properties: {
-                ...draft.feature.properties,
-                [submissionKey]: newSubmission(identity, 'device', residentDeviceId),
-                dearRouteProposal: {
-                  schema: 1,
-                  name: [localJourney.end?.label ?? chosen.name[0], localJourney.end?.label ?? chosen.name[1]],
-                  roadIds: chosen.segs.map((road) => road.id),
-                  end: localJourney.end?.origin
-                }
-              }
-            }
-          },
-          {
-            schema: 'field-observation/v1',
-            kind: 'other',
-            note: t(
-              `Đề xuất: ${localJourney.end?.label ?? chosen.name[0]}`,
-              `Proposed destination: ${localJourney.end?.label ?? chosen.name[1]}`
-            ),
-            observer: identity.name,
-            observedAt: now,
-            accuracyM: null,
-            status: 'unreviewed',
-            updatedAt: now,
-            photos: []
-          }
-        )
+        routeProposal({ ...sender, deviceId: residentDeviceId }, roadGeographic(origin), {
+          name: [end?.label ?? chosen.name[0], end?.label ?? chosen.name[1]],
+          roadIds: chosen.segs.map((road) => road.id),
+          end: end?.origin
+        })
       ]);
       setProposalSent(true);
     } catch {
@@ -739,22 +678,11 @@ export function CitizenWorkspace({
       return false;
     }
     try {
-      const record = annotateRecord(
-        {
-          ...draft,
-          name: `${observationLabel(observation.kind, locale)} ${observationCode(draft.id)}`,
-          feature: {
-            ...draft.feature,
-            geometry: validateGeometry(draft.feature.geometry),
-            properties: {
-              ...draft.feature.properties,
-              [submissionKey]: {
-                ...newSubmission(identity, source, residentLocation ? residentDeviceId : undefined),
-                ...(source === 'community' ? { locationCommunityId: locationCommunity } : {})
-              }
-            }
-          }
-        },
+      const record = fieldReport(
+        sender,
+        draft.id,
+        { longitude: Number(lon), latitude: Number(lat) },
+        { locationSource: source, ...(source === 'community' ? { locationCommunityId: locationCommunity } : {}) },
         observation
       );
       gis.add([record]);
