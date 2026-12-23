@@ -33,12 +33,10 @@ export function networkContext(network: LocalNetwork): MapContextGeometry {
         source: 'demo'
       };
     }),
-    closures: network.sourceRoads
-      .filter((road) => road.color === 'ff0000ff')
-      .map((road) => {
-        const [lon, lat] = road.coordinates[Math.floor(road.coordinates.length / 2)];
-        return { id: `closure-${road.placemarkIndex}`, point: roadProjected(lat, lon) };
-      })
+    closures: network.closures.map(({ id, longitude, latitude }) => ({
+      id,
+      point: roadProjected(latitude, longitude)
+    }))
   };
 }
 

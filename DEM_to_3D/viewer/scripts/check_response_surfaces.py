@@ -16,7 +16,7 @@ def run(url, chrome=None, captures=None):
    expect(page.locator('.incident-household-row').first).to_be_visible(timeout=45000)
    page.wait_for_function('JSON.parse(localStorage.getItem("dear.gis.v2")||"{}").records?.length>0')
    page.evaluate("""async()=>{
-    const network=await(await fetch('/scenarios/che-tao/local-network.json')).json();
+    const network=await(await fetch('/scenarios/che-tao/local-network.source.json')).json();
     const coordinates=network.sourceRoads[0].coordinates[Math.floor(network.sourceRoads[0].coordinates.length/2)];
     const data=JSON.parse(localStorage.getItem('dear.gis.v2')),at=new Date().toISOString();
     for(let i=0;i<2;i++)data.records.push({id:'surface-help-'+i,name:'Needs rescue GN-'+i,role:'reference',visible:true,source:{name:'Resident app',format:'coordinate',importedAt:at},feature:{type:'Feature',geometry:{type:'Point',coordinates},properties:{dearObservation:{schema:'field-observation/v1',kind:'help',note:'',observedAt:at,observer:'Resident '+i,accuracyM:null,status:'unreviewed',updatedAt:at,photos:[]},dearSubmission:{schema:'field-submission/v1',authorId:'surface-person-'+i,authorName:'Resident '+i,role:'resident',homeCommunityId:null,submittedAt:at,locationSource:'map',review:{status:'pending',note:'',reviewer:'',reviewedAt:''}}}}});

@@ -39,12 +39,8 @@ export type LocalNetwork = {
       reason: string;
     }>;
   };
-  sourceRoads: Array<{
-    placemarkIndex: number;
-    sourceName: string;
-    color: string;
-    coordinates: number[][];
-  }>;
+  /** Roads drawn red in the source KMZ. Its original lines stay in local-network.source.json. */
+  closures: Array<{ id: string; longitude: number; latitude: number }>;
   roads: RoadSegment[];
   conditions?: {
     source: 'authored-scenario';
@@ -71,6 +67,8 @@ export function validateLocalNetwork(value: unknown): LocalNetwork {
     !d.source ||
     !/^[a-f0-9]{64}$/.test(d.source.sha256) ||
     d.topology?.crossingsConnected !== false ||
+    !Array.isArray(d.closures) ||
+    !d.closures.every((c) => typeof c.id === 'string' && Number.isFinite(c.longitude) && Number.isFinite(c.latitude)) ||
     !Array.isArray(d.roads) ||
     !d.roads.length ||
     d.roads.length > 500 ||

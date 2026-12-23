@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import data from '../../public/scenarios/che-tao/local-network.json';
+import source from '../../public/scenarios/che-tao/local-network.source.json';
 import incident from '../../public/scenarios/che-tao/v0.3/incident.json';
 import { validateIncidentPacket } from './incidentPacket';
 import { validateLocalNetwork } from './localNetwork';
@@ -12,7 +13,9 @@ const select = (name: string) => {
 };
 describe('prepared Chế Tạo demo network', () => {
   it('keeps local source coordinates, provenance and explicit demo semantics', () => {
-    expect(network.sourceRoads).toHaveLength(21);
+    expect(source.sourceRoads).toHaveLength(21);
+    expect(source.source).toEqual(network.source);
+    expect(network.closures.map((closure) => closure.id)).toEqual(['closure-18']);
     expect(network.roads).toHaveLength(42);
     expect(network.topology.excluded).toContainEqual({ placemarkIndex: 67, reason: 'outside-che-tao-aoi' });
     expect(network.source.observedAt).toBeNull();
