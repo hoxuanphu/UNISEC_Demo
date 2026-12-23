@@ -56,12 +56,13 @@
 /* Named endpoints, with an origin dot and destination pin. */
 .journey-stops { display:grid; grid-template-columns:minmax(0,1fr) 30px; gap:6px; align-items:center; }
 .journey-stop { grid-column:1; position:relative; display:grid; grid-template-columns:22px minmax(0,1fr) 34px; align-items:start; gap:8px; padding:4px 0; }
-.journey-stop-symbol { display:grid; place-items:center; height:38px; margin-top:19px; color:var(--journey-a); }
+.journey-stop-symbol { display:grid; place-items:center; height:34px; margin-top:22px; color:var(--journey-a); }
 .journey-stop-symbol svg { width:22px; height:22px; }
 .journey-stop-symbol.is-end { color:var(--journey-b); }
 .journey-stop:first-child::after { content:""; position:absolute; left:10px; top:50px; height:calc(100% - 24px); border-left:1.5px dotted var(--ws-muted); opacity:.6; }
-.journey-stop-field > label { color:var(--ws-muted); font-size:12px; line-height:18px; margin-bottom:3px; }
-.journey-stop .journey-pick { margin-top:21px; }
+/* Label 18 + gap 4: the marker and the pick button start on the select's own line. */
+.journey-stop-field > label { color:var(--ws-muted); font-size:12px; line-height:18px; margin:0; }
+.journey-stop .journey-pick { margin-top:22px; }
 .journey-swap {
   grid-column: 2;
   grid-row: 1 / span 2;

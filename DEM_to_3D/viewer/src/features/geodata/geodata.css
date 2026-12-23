@@ -59,7 +59,7 @@
 .geodata-feature > span:last-child { display: grid; gap: 3px; min-width: 0; }
 .geodata-feature strong { font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
 .geodata-feature small { color: var(--ws-muted); font-size: 11px; }
-.geodata-symbol { width: 18px; text-align: center; font-size: 20px; flex-shrink: 0; }
+.geodata-symbol { display: grid; place-items: center; width: 18px; flex-shrink: 0; }
 .geodata-properties { margin: 0 0 12px; font-size: 12px; }
 .geodata-properties > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 5px 0; }
 .geodata-properties dt { color: var(--ws-muted); }

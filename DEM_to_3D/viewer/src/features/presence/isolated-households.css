@@ -57,6 +57,8 @@
 .household-card dl > div { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ws-line); font-size: 13px; }
 .household-card dt { color: var(--ws-muted); }
 .household-card dd { margin: 0; }
+.household-card dd .text-button { min-height: 0; padding: 0; font: inherit; text-align: left; }
+.household-card dl > div:last-child { border-bottom: 0; }
 .household-card dd ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
 .household-card .household-team { display: inline-grid; gap: 2px; min-height: 0; padding: 0; text-align: left; font-size: 13px; color: var(--ws-text); }
 .household-team strong { display:inline-flex; align-items:center; gap:6px; font-weight:600; }

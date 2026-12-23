@@ -441,7 +441,7 @@ h3 {
 .map-source-status button { flex: none; border: 0; padding: 0; color: var(--select-ink); background: transparent; }
 .basemap-status { position: absolute; top: 64px; left: 16px; z-index: 8; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 88px); padding: 6px 10px; border: 1px solid var(--map-control-line); border-radius: var(--radius-control); background: var(--glass); color: var(--ws-muted); font-size: 11px; box-shadow: var(--shadow-float); }
 .map-area:has(.layers-panel) .basemap-status { display: none; }
-.map-reference { position: absolute; z-index: 4; color: var(--ws-text); background: var(--glass); border-radius: var(--radius-xs); font-size: 10px; pointer-events: none; }
+.map-reference { position: absolute; z-index: 14; color: var(--ws-text); background: var(--glass); border-radius: var(--radius-xs); font-size: 10px; pointer-events: none; }
 .map-reference[hidden] { display: none; }
 .map-profile-point { position: absolute; top: 0; left: 0; z-index: 7; width: 10px; height: 10px; border-radius: 50%; background: var(--ws-brand); border: 2px solid white; box-shadow: 0 0 0 2px #183338a6; pointer-events: none; }
 .map-profile-point[hidden] { display: none; }
@@ -546,7 +546,7 @@ h3 {
 .workspace summary { list-style: none; display: flex; align-items: center; gap: 12px; }
 .workspace summary::-webkit-details-marker { display: none; }
 .workspace summary::after { content: ''; flex: none; margin: 0 3px 0 auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); opacity: .65; }
-.workspace details[open] > summary::after { transform: rotate(45deg); }
+.workspace details[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
 .feature-reference dl { margin-top: 8px; }
 .evidence-document-status { margin: 16px 0 0; }
 .evidence-title { font-size: 16px; line-height: 1.4; }
@@ -710,8 +710,9 @@ dialog.timeline-dialog::backdrop { background: var(--modal-backdrop); }
 .terrain-shading { border: 0; padding: 0; }
 .map-2d-surface { position: absolute; inset: 0; z-index: 0; background: var(--ws-map); font-family: var(--font-sans); }
 .map-2d .map-marker-layer { z-index: 3; }
-.map-2d-surface .leaflet-control-scale { margin: 0; }
-.map-2d-surface .leaflet-control-scale-line { padding: 1px 4px; color: var(--ws-text); background: transparent; border-color: var(--ws-text); font-size: 10px; text-shadow: none; }
+.map-2d > .leaflet-control-scale { margin: 0; }
+.geodata-map .leaflet-control-scale { padding: 2px 5px; border-radius: var(--radius-xs); background: var(--glass); }
+:is(.map-2d > .leaflet-control-scale, .geodata-map) .leaflet-control-scale-line { padding: 1px 4px; color: var(--ws-text); background: transparent; border-color: var(--ws-text); font-size: 10px; text-shadow: none; }
 .map-2d-surface .leaflet-interactive { cursor: pointer; }
 .map-2d-surface.leaflet-dragging, .map-2d-surface.leaflet-drag-target { cursor: grabbing; }
 .panel-resize-handle { position: absolute; top: 0; bottom: 0; left: calc(var(--panel-width, var(--size-panel-left)) - 4px); z-index: 18; width: 8px; cursor: col-resize; touch-action: none; }

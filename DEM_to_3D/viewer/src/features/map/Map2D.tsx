@@ -146,6 +146,8 @@ export function Map2D(props: Props): JSX.Element {
     const scale = L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 100 }).addTo(map);
     scale.getContainer()?.classList.add('map-reference', 'map-scale');
     scale.getContainer()?.setAttribute('aria-label', propsRef.current.locale === 'en' ? 'Map scale' : 'Thước tỷ lệ bản đồ');
+    // Beside the north arrow, above the symbol layers that sit over the Leaflet surface.
+    const scaleBar = scale.getContainer(); if (scaleBar) host.appendChild(scaleBar);
     const north = document.createElement('div'); north.className = 'map-reference map-north'; north.title = 'North';
     north.innerHTML = '<span>N</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 5 17-5-4-5 4Z" fill="currentColor"/></svg>'; host.appendChild(north);
     let markers: ReturnType<typeof createScreenMarkers> | null = null;
@@ -268,15 +270,15 @@ export function Map2D(props: Props): JSX.Element {
         }
         const passable = !scenario.selectedRoute || routeStatus(scenario.selectedRoute) !== 'blocked';
         const contextIds = new Set(scenario.contextRoads?.map(road=>road.id));
+        const duplicates = duplicateRoadIds(scenario.roads.filter(road => layers.roads && showRoad(roadCondition(road), false, appearance.roads)), scenario.contextRoads ?? []);
         routeRoadDisplay([...scenario.roads,...(scenario.contextRoads??[])], scenario.selectedRoute, Boolean(layers.route && (!propsRef.current.routeGuidance || passable))).forEach(({road, sourceId, routeSelected}) => {
           if (contextIds.has(sourceId) && layers.localRoads===false && !routeSelected) return;
-        const duplicates = duplicateRoadIds(scenario.roads.filter(road => layers.roads && showRoad(roadCondition(road), false, appearance.roads)), scenario.contextRoads ?? []);
           const inspected = scenario.selectedObjectId === `road:${sourceId}`;
           const selected = routeSelected || inspected;
           if (!layers.roads && !routeSelected) return;
+          if (duplicates.has(road.id) && !selected) return;
           if (!showRoad(roadCondition(road), Boolean(selected), appearance.roads)) return;
           const points = road.points.map(ll).filter((p): p is L.LatLng => p !== null);
-          if (duplicates.has(road.id) && !selected) return;
           const warning = layers.status && roadCondition(road) !== 'open';
           addRoadLayers({ road, sourceId, points, layer: overlay!, selected: Boolean(routeSelected), inspected, warning: Boolean(warning), zoom: map.getZoom(), contextZoom:contextIds.has(sourceId)?map.getZoom():undefined,
             imagery: Boolean(layers.imagery), resident: propsRef.current.routeGuidance || contextIds.has(sourceId) && routeSelected,
@@ -384,7 +386,7 @@ export function Map2D(props: Props): JSX.Element {
       host.removeEventListener('contextmenu', contextMenu);
       const center = map.getCenter(); propsRef.current.viewportRef.current = { center: [center.lat, center.lng], zoom: map.getZoom() };
       map.off('moveend resize',keepProfileFocus);map.off('dragstart',releaseProfileFocus);surface.removeEventListener('wheel',releaseProfileFocus);
-      removeLeafletMap(map); north.remove(); surface.remove(); mapRef.current = null; runtime.current = null; focusLayer.current = null;
+      removeLeafletMap(map); north.remove(); scaleBar?.remove(); surface.remove(); mapRef.current = null; runtime.current = null; focusLayer.current = null;
       // The 3D layout effect can already have installed its controls before this
       // passive cleanup runs. Only release the controller owned by this map.
       if (props.viewControlRef?.current === viewApi) props.viewControlRef.current = null;

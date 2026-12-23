@@ -135,10 +135,12 @@
 
 /* Left-panel lists sit in one card each. */
 .workspace-shell #response-panel .incident-landslide-list { margin-inline: -6px; }
-.workspace-shell #response-panel .incident-landslide-row { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 8px 6px; border-radius: 6px; }
-.workspace-shell #response-panel .incident-landslide-row + .incident-landslide-row { box-shadow: 0 -1px 0 var(--card-line); }
-.workspace-shell #response-panel .incident-landslide-row:hover { box-shadow: none; }
-.workspace-shell #response-panel .incident-landslide-row:hover + .incident-landslide-row { box-shadow: none; }
+.workspace-shell #response-panel .incident-landslide-row { position: relative; grid-template-columns: max-content minmax(0, 1fr) auto; padding: 8px 6px; border-radius: 6px; }
+.workspace-shell #response-panel .resident-road-group > .incident-landslide-row { width: calc(100% + 12px); margin-inline: -6px; }
+/* A straight rule as wide as the text, not one bent round the row's corners. */
+.workspace-shell #response-panel .incident-landslide-row + .incident-landslide-row::before { content: ''; position: absolute; top: 0; left: 6px; right: 6px; height: 1px; background: var(--card-line); }
+.workspace-shell #response-panel .incident-landslide-row:is(:hover, [aria-current='true'])::before,
+.workspace-shell #response-panel .incident-landslide-row:is(:hover, [aria-current='true']) + .incident-landslide-row::before { content: none; }
 .workspace-shell #response-panel .photo-thumb { width: 44px; height: 44px; border-radius: 6px; }
 .workspace-shell #response-panel .incident-overview .incident-work-row { width: calc(100% + 12px); min-height: 44px; margin: 0 -6px; padding: 10px 6px; border-radius: 6px; }
 .workspace-shell #response-panel .incident-overview .incident-report-review { margin: 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); border-radius: 10px; background: var(--warning-soft); }
