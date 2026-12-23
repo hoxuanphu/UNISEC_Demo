@@ -1,7 +1,5 @@
 import { roadHazardIds } from '../domain/roads/roadHazards';
-import Ajv from 'ajv';
-import addFormats from 'ajv-formats';
-import schema from './incident-v1.schema.json';
+import validate from 'virtual:validate-incident';
 import type {
   AnalysisArea,
   Community,
@@ -34,9 +32,6 @@ export type IncidentPacket = {
   routingAssumptions: RoutingAssumptions;
 };
 
-const ajv = new Ajv({ allErrors: true, strict: true });
-addFormats(ajv);
-const validate = ajv.compile<IncidentPacket>(schema);
 const check = (condition: boolean, message: string) => {
   if (!condition) throw new Error(`Invalid incident packet: ${message}`);
 };
@@ -48,7 +43,10 @@ function unique(items: Array<{ id: string }>, field: string): Set<string> {
 
 /** Shared validation boundary for prepared packets and API snapshots. */
 export function validateIncidentPacket(value: unknown): IncidentPacket {
-  if (!validate(value)) throw new Error(`Invalid incident packet: ${ajv.errorsText(validate.errors)}`);
+  if (!validate(value)) {
+    const errors = (validate.errors ?? []).map(({ instancePath, message }) => `data${instancePath} ${message}`);
+    throw new Error(`Invalid incident packet: ${errors.join(', ')}`);
+  }
   const communities = unique(value.communities, 'community'),
     hazards = unique(value.hazards, 'hazard');
   unique(value.roads, 'road');
