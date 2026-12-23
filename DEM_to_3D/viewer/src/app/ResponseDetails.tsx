@@ -40,16 +40,39 @@ type Props = Pick<
   | 'workTasks'
   | 'workEntries'
   | 'onOpenWork'
-> & { onDispatchReport?:(record:GeometryRecord)=>void; onCompareImagery?:()=>void; gisRecords?: GeometryRecord[]; gisRecord?: GeometryRecord; gisRoads: ComponentProps<typeof ResponseObservationCard>['roads']; onCloseGis: () => void; onEditGis: () => void; onBackToGisGroup?: () => void; visible: boolean; onReturnFocus: () => void; onEditScenario?: (target:ScenarioTarget)=>void; mappedAreas?: GeometryRecord[]; onOpenMappedArea?: (id: string) => void;
-  onSetRoadStatus?: ComponentProps<typeof ObjectDetailView>['onSetRoadStatus']; onRevertEdit?: (editId: string) => boolean;
-  signals?: Record<string, CommunitySignal>; fieldPhotos?: Map<string, PreparedPhotoPoint>;
+> & {
+  onDispatchReport?: (record: GeometryRecord) => void;
+  onCompareImagery?: () => void;
+  gisRecords?: GeometryRecord[];
+  gisRecord?: GeometryRecord;
+  gisRoads: ComponentProps<typeof ResponseObservationCard>['roads'];
+  onCloseGis: () => void;
+  onEditGis: () => void;
+  onBackToGisGroup?: () => void;
+  visible: boolean;
+  onReturnFocus: () => void;
+  onEditScenario?: (target: ScenarioTarget) => void;
+  mappedAreas?: GeometryRecord[];
+  onOpenMappedArea?: (id: string) => void;
+  onSetRoadStatus?: ComponentProps<typeof ObjectDetailView>['onSetRoadStatus'];
+  onRevertEdit?: (editId: string) => boolean;
+  signals?: Record<string, CommunitySignal>;
+  fieldPhotos?: Map<string, PreparedPhotoPoint>;
   /** Objects the workspace details itself, such as a rescue team; null for the others. */
   renderObject?: (objectId: string, close: () => void) => JSX.Element | null;
-  siteContent?: ComponentProps<typeof ObjectDetailView>['siteContent'] };
+  siteContent?: ComponentProps<typeof ObjectDetailView>['siteContent'];
+};
 
 /** One detail surface: map dock on wide screens, the information pane on compact screens. */
 export function ResponseDetails({
-  onDispatchReport,onCompareImagery,gisRecords, gisRecord, gisRoads, onCloseGis, onEditGis, onBackToGisGroup,
+  onDispatchReport,
+  onCompareImagery,
+  gisRecords,
+  gisRecord,
+  gisRoads,
+  onCloseGis,
+  onEditGis,
+  onBackToGisGroup,
   fieldPhotos,
   locale,
   navigation,
@@ -82,23 +105,19 @@ export function ResponseDetails({
   onEditScenario,
   visible,
   onReturnFocus,
-  mappedAreas, onOpenMappedArea, renderObject, siteContent
+  mappedAreas,
+  onOpenMappedArea,
+  renderObject,
+  siteContent
 }: Props): JSX.Element | null {
   const { view, selectedRouteType, detailTab } = navigation;
-  const {
-    roads,
-    hazards,
-    evidence,
-    routes,
-    assessments,
-    communities,
-    responseSites
-  } = snapshot;
+  const { roads, hazards, evidence, routes, assessments, communities, responseSites } = snapshot;
   const objectId = selectedMapObject(navigation);
   const panelRef = useRef<HTMLElement>(null);
   const focusedDetail = useRef('');
-  const detailKey = gisRecord ? `gis:${gisRecord.id}` :
-    view === 'priority' && community
+  const detailKey = gisRecord
+    ? `gis:${gisRecord.id}`
+    : view === 'priority' && community
       ? `community:${community.id}`
       : objectId
         ? `object:${objectId}`
@@ -118,15 +137,23 @@ export function ResponseDetails({
     }
   }, [detailKey, visible]);
 
-  useEffect(()=>{
-    if(!visible||!objectId||!/^(device|team):/.test(objectId))return;
-    const dismiss=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('[role="dialog"],dialog[open],.tracked-device-card:not([hidden])'))return;
-      event.preventDefault();onNavigate({type:'close-object'});onResetTools();onReturnFocus();
+  useEffect(() => {
+    if (!visible || !objectId || !/^(device|team):/.test(objectId)) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"],dialog[open],.tracked-device-card:not([hidden])')
+      )
+        return;
+      event.preventDefault();
+      onNavigate({ type: 'close-object' });
+      onResetTools();
+      onReturnFocus();
     };
-    document.addEventListener('keydown',dismiss);
-    return()=>document.removeEventListener('keydown',dismiss);
-  },[visible,objectId,onNavigate,onResetTools,onReturnFocus]);
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [visible, objectId, onNavigate, onResetTools, onReturnFocus]);
 
   const openCommunities = () => {
     onNavigate({
@@ -138,31 +165,46 @@ export function ResponseDetails({
     onReturnFocus();
   };
 
-  const customContent = view !== 'priority' && objectId ? renderObject?.(objectId, () => {
-    onNavigate({ type: 'close-object' });
-    onResetTools();
-    onReturnFocus();
-  }) : null;
+  const customContent =
+    view !== 'priority' && objectId
+      ? renderObject?.(objectId, () => {
+          onNavigate({ type: 'close-object' });
+          onResetTools();
+          onReturnFocus();
+        })
+      : null;
   let content: JSX.Element;
   if (!ready) return null;
   if (gisRecord) {
-    content = <ResponseObservationCard onRespond={onDispatchReport?()=>onDispatchReport(gisRecord):undefined} onCompare={onCompareImagery} key={gisRecord.id} docked record={gisRecord} records={gisRecords} fieldPhotos={fieldPhotos} locale={locale}
-      roads={gisRoads} onRoad={id => onInspectObject('road:'+id)} onClose={onCloseGis}
-      onEdit={onEditGis} onBack={onBackToGisGroup}/>;
+    content = (
+      <ResponseObservationCard
+        onRespond={onDispatchReport ? () => onDispatchReport(gisRecord) : undefined}
+        onCompare={onCompareImagery}
+        key={gisRecord.id}
+        docked
+        record={gisRecord}
+        records={gisRecords}
+        fieldPhotos={fieldPhotos}
+        locale={locale}
+        roads={gisRoads}
+        onRoad={(id) => onInspectObject('road:' + id)}
+        onClose={onCloseGis}
+        onEdit={onEditGis}
+        onBack={onBackToGisGroup}
+      />
+    );
   } else if (view === 'priority' && community && routePair) {
     content = (
       <CommunityDetailView
         community={community}
-        originName={responseSites.find(site => site.kind === 'staging')?.name[locale === 'vi' ? 0 : 1]}
+        originName={responseSites.find((site) => site.kind === 'staging')?.name[locale === 'vi' ? 0 : 1]}
         terrainCovered={terrainCoverage?.get(community.id) ?? null}
         assessment={assessments.get(community.id)!}
         hazards={hazards}
         evidence={evidence}
         locale={locale}
         detailTab={detailTab}
-        onChangeDetailTab={(detailTab) =>
-          onNavigate({ type: 'filters', values: { detailTab } })
-        }
+        onChangeDetailTab={(detailTab) => onNavigate({ type: 'filters', values: { detailTab } })}
         onClose={() => {
           onNavigate({ type: 'close-community' });
           onResetTools();
@@ -215,7 +257,8 @@ export function ResponseDetails({
         scenarioEdits={scenarioEdits}
         onSetRoadStatus={onSetRoadStatus}
         verification={(() => {
-          const task = objectId && /^(road|hazard):/.test(objectId) ? workTasks.find(item => item.id === objectId) : undefined;
+          const task =
+            objectId && /^(road|hazard):/.test(objectId) ? workTasks.find((item) => item.id === objectId) : undefined;
           return task ? { taskId: task.id, ...workState(task, workEntries) } : undefined;
         })()}
         onOpenWork={onOpenWork}
@@ -233,11 +276,30 @@ export function ResponseDetails({
       aria-label={locale === 'vi' ? 'Chi tiết đang chọn' : 'Selected details'}
     >
       {content}
-      {!gisRecord && onEditScenario && detailKey && (() => {
-        const target:ScenarioTarget|null = view==='priority'&&community ? {type:'community',id:community.id} : objectId && ['road','hazard','poi'].includes(objectId.split(':')[0]) ?
-          {type:objectId.split(':')[0]==='poi'?'site':objectId.split(':')[0] as 'road'|'hazard',id:objectId.slice(objectId.indexOf(':')+1)} : null;
-        return target && <div className="response-detail-edit"><button className="button" onClick={()=>onEditScenario(target)}><UiIcon name="edit" size={16}/>{locale==='vi'?'Sửa trong GIS':'Edit in GIS'}</button></div>;
-      })()}
+      {!gisRecord &&
+        onEditScenario &&
+        detailKey &&
+        (() => {
+          const target: ScenarioTarget | null =
+            view === 'priority' && community
+              ? { type: 'community', id: community.id }
+              : objectId && ['road', 'hazard', 'poi'].includes(objectId.split(':')[0])
+                ? {
+                    type: objectId.split(':')[0] === 'poi' ? 'site' : (objectId.split(':')[0] as 'road' | 'hazard'),
+                    id: objectId.slice(objectId.indexOf(':') + 1)
+                  }
+                : null;
+          return (
+            target && (
+              <div className="response-detail-edit">
+                <button className="button" onClick={() => onEditScenario(target)}>
+                  <UiIcon name="edit" size={16} />
+                  {locale === 'vi' ? 'Sửa trong GIS' : 'Edit in GIS'}
+                </button>
+              </div>
+            )
+          );
+        })()}
     </aside>
   );
 }

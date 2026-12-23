@@ -7,8 +7,13 @@ describe('incident observation times', () => {
     expect(localClock('2026-09-29T17:10:00+00:00')).toBe('00:10');
   });
   it('changes a source time only when its update is applied', () => {
-    const source = { id: 'field', name: ['Field', 'Field'] as [string, string], note: ['Observation', 'Observation'] as [string, string],
-      observedAt: '2026-09-29T08:58:00+07:00', observedAtUpdated: '2026-09-29T09:40:00+07:00' };
+    const source = {
+      id: 'field',
+      name: ['Field', 'Field'] as [string, string],
+      note: ['Observation', 'Observation'] as [string, string],
+      observedAt: '2026-09-29T08:58:00+07:00',
+      observedAtUpdated: '2026-09-29T09:40:00+07:00'
+    };
     expect(sourceObservedAt(source, false)).toBe(source.observedAt);
     expect(sourceObservedAt(source, true)).toBe(source.observedAtUpdated);
     expect(sourceObservedAt({ ...source, observedAtUpdated: undefined }, true)).toBe(source.observedAt);

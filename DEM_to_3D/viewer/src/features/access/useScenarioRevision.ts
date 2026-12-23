@@ -7,26 +7,35 @@ const initial: ScenarioRevision = { applied: false, at: null };
 export function readScenarioRevision(value: string | null): ScenarioRevision {
   try {
     const parsed: unknown = JSON.parse(value ?? 'null');
-    if (parsed && typeof parsed === 'object' && 'applied' in parsed && typeof parsed.applied === 'boolean' &&
-      'at' in parsed && (parsed.at === null || typeof parsed.at === 'string' && Number.isFinite(Date.parse(parsed.at)))) {
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'applied' in parsed &&
+      typeof parsed.applied === 'boolean' &&
+      'at' in parsed &&
+      (parsed.at === null || (typeof parsed.at === 'string' && Number.isFinite(Date.parse(parsed.at))))
+    ) {
       return { applied: parsed.applied, at: parsed.at };
     }
-  } catch { /* Invalid storage is not a valid scenario update. */ }
+  } catch {
+    /* Invalid storage is not a valid scenario update. */
+  }
   return initial;
 }
-export const scenarioRevisionStore = (datasetVersion: string) => browserRecordStore<ScenarioRevision>({
-  key: 'dear.scenario-revision.v1:' + datasetVersion,
-  empty: initial,
-  // The current demo session remains usable when the revision cannot be saved.
-  keepUnsaved: true,
-  decode: readScenarioRevision,
-});
+export const scenarioRevisionStore = (datasetVersion: string) =>
+  browserRecordStore<ScenarioRevision>({
+    key: 'dear.scenario-revision.v1:' + datasetVersion,
+    empty: initial,
+    // The current demo session remains usable when the revision cannot be saved.
+    keepUnsaved: true,
+    decode: readScenarioRevision
+  });
 
 export function useScenarioRevision(datasetVersion: string) {
   const store = useMemo(() => scenarioRevisionStore(datasetVersion), [datasetVersion]);
   const { value: revision } = useRecord(store);
   const change = (applied: boolean) => {
-    store.update(latest => ({ applied, at: applied ? (latest.at ?? new Date().toISOString()) : null }));
+    store.update((latest) => ({ applied, at: applied ? (latest.at ?? new Date().toISOString()) : null }));
   };
   return { revision, change };
 }

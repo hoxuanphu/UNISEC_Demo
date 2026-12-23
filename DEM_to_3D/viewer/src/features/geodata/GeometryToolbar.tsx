@@ -44,10 +44,7 @@ export function GeometryToolbar({
 }: Props): JSX.Element {
   const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
   return (
-    <div
-      className="geodata-workbench-toolbar"
-      aria-label={t('Công cụ GIS', 'GIS tools')}
-    >
+    <div className="geodata-workbench-toolbar" aria-label={t('Công cụ GIS', 'GIS tools')}>
       {leading}
       <div className="geodata-tool-group">
         <button
@@ -94,39 +91,31 @@ export function GeometryToolbar({
       </div>
       <div className="geodata-tool-group" hidden={!editor.active}>
         <label className="geodata-snap">
-          <input
-            type="checkbox"
-            checked={snapping}
-            onChange={(event) => onSnap(event.target.checked)}
-          />
+          <input type="checkbox" checked={snapping} onChange={(event) => onSnap(event.target.checked)} />
           {t('Hút vào điểm gần', 'Snap to nearby points')}
         </label>
       </div>
       <div className="geodata-drawing-bar" hidden={!editor.active}>
         <strong>
-          {drawingLabel ? `${drawingLabel}, ${editor.draft.vertices.length} ${t('đỉnh', 'vertices')}` : fieldAreaName
-            ? t('Vùng nghi ảnh hưởng: ', 'Suspected affected area: ') +
-              fieldAreaName
-            : editor.mode === 'edit'
-              ? t('Kéo điểm để sửa ranh giới', 'Drag points to edit boundary')
-              : editor.mode === 'rectangle'
-                ? t('Hai góc đối diện', 'Two opposite corners')
-                : `${editor.draft.vertices.length} ${t('đỉnh', 'vertices')}`}
+          {drawingLabel
+            ? `${drawingLabel}, ${editor.draft.vertices.length} ${t('đỉnh', 'vertices')}`
+            : fieldAreaName
+              ? t('Vùng nghi ảnh hưởng: ', 'Suspected affected area: ') + fieldAreaName
+              : editor.mode === 'edit'
+                ? t('Kéo điểm để sửa ranh giới', 'Drag points to edit boundary')
+                : editor.mode === 'rectangle'
+                  ? t('Hai góc đối diện', 'Two opposite corners')
+                  : `${editor.draft.vertices.length} ${t('đỉnh', 'vertices')}`}
         </strong>
         <button className="button" onClick={onCancel}>
           {t('Hủy', 'Cancel')}
         </button>
         <button
           className="button primary"
-          disabled={
-            editor.mode !== 'edit' &&
-            editor.draft.vertices.length < (editor.mode === 'rectangle' ? 2 : 3)
-          }
+          disabled={editor.mode !== 'edit' && editor.draft.vertices.length < (editor.mode === 'rectangle' ? 2 : 3)}
           onClick={onFinish}
         >
-          {editor.mode === 'edit'
-            ? t('Áp dụng', 'Apply')
-            : t('Kết thúc', 'Finish')}
+          {editor.mode === 'edit' ? t('Áp dụng', 'Apply') : t('Kết thúc', 'Finish')}
         </button>
       </div>
     </div>

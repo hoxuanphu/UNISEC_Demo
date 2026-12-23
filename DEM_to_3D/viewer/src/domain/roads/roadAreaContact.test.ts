@@ -4,7 +4,11 @@ const p = (x: number, y: number) => ({ x, y });
 const square = [p(0, 0), p(10, 0), p(10, 10), p(0, 10), p(0, 0)];
 describe('road association with an existing landslide extent', () => {
   it('finds the polygon edge nearest the road, including an edge interior', () => {
-    expect(roadAreaContact([p(4, -5), p(6, -5)], square)).toMatchObject({ distanceM: 5, areaPoint: p(4, 0), roadPoint: p(4, -5) });
+    expect(roadAreaContact([p(4, -5), p(6, -5)], square)).toMatchObject({
+      distanceM: 5,
+      areaPoint: p(4, 0),
+      roadPoint: p(4, -5)
+    });
   });
   it('detects a narrow crossing between road vertices', () => {
     const contact = roadAreaContact([p(-5, 5), p(15, 5)], square)!;

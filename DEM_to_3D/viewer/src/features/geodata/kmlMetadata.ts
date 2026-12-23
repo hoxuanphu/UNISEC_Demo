@@ -3,13 +3,17 @@ import type { Locale } from '../../types/dear';
 /** Geometry-level KML metadata carried through the flat working feature model. */
 export const kmlAltitudeModeKey = 'kmlAltitudeMode';
 export const kmlAltitudeModes = [
-  'clampToGround', 'relativeToGround', 'absolute', 'clampToSeaFloor', 'relativeToSeaFloor'
+  'clampToGround',
+  'relativeToGround',
+  'absolute',
+  'clampToSeaFloor',
+  'relativeToSeaFloor'
 ] as const;
-export type KmlAltitudeMode = typeof kmlAltitudeModes[number];
+export type KmlAltitudeMode = (typeof kmlAltitudeModes)[number];
 
 export function kmlAltitudeMode(properties: Record<string, unknown>): KmlAltitudeMode | undefined {
   const value = properties[kmlAltitudeModeKey];
-  return kmlAltitudeModes.includes(value as KmlAltitudeMode) ? value as KmlAltitudeMode : undefined;
+  return kmlAltitudeModes.includes(value as KmlAltitudeMode) ? (value as KmlAltitudeMode) : undefined;
 }
 
 export function kmlAltitudeLabel(mode: KmlAltitudeMode | undefined, locale: Locale): string {

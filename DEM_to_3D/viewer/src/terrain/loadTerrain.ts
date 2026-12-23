@@ -29,22 +29,30 @@ export function validateGltfMeshCounts(root: import('three').Object3D, meshMetad
     vertexCount += position.count;
     const indexCount = mesh.geometry.getIndex()?.count;
     const meshTriangles = (indexCount ?? position.count) / 3;
-    if (!Number.isInteger(meshTriangles)) throw new TerrainAssetError('GLB mesh position/index count is not triangular');
+    if (!Number.isInteger(meshTriangles))
+      throw new TerrainAssetError('GLB mesh position/index count is not triangular');
     triangleCount += meshTriangles;
   });
   if (vertexCount !== meshMetadata.vertex_count) {
     throw new TerrainAssetError(`GLB vertex_count ${vertexCount} does not match metadata ${meshMetadata.vertex_count}`);
   }
   if (triangleCount !== meshMetadata.triangle_count) {
-    throw new TerrainAssetError(`GLB triangle_count ${triangleCount} does not match metadata ${meshMetadata.triangle_count}`);
+    throw new TerrainAssetError(
+      `GLB triangle_count ${triangleCount} does not match metadata ${meshMetadata.triangle_count}`
+    );
   }
 }
 
 function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer, url: string): Promise<GLTF> {
-  return new Promise((resolve, reject) => loader.parse(buffer, new URL(url, window.location.href).href, resolve, reject));
+  return new Promise((resolve, reject) =>
+    loader.parse(buffer, new URL(url, window.location.href).href, resolve, reject)
+  );
 }
 
-export async function loadTerrainData(urls: Pick<TerrainAssetUrls, 'metadata' | 'grid'>, signal?: AbortSignal): Promise<TerrainData> {
+export async function loadTerrainData(
+  urls: Pick<TerrainAssetUrls, 'metadata' | 'grid'>,
+  signal?: AbortSignal
+): Promise<TerrainData> {
   // Read and validate metadata first.  This lets us reject a mismatched sidecar
   // URL before opening either binary request and avoids partially initialized
   // asset work when a caller accidentally mixes export versions.
@@ -71,7 +79,7 @@ export async function loadTerrain(
   signal?: AbortSignal,
   mesh?: Promise<ArrayBuffer>
 ): Promise<LoadedTerrain> {
-  const { metadata, grid, gridBuffer } = data ?? await loadTerrainData(urls, signal);
+  const { metadata, grid, gridBuffer } = data ?? (await loadTerrainData(urls, signal));
   if (metadata.mesh?.file && !assetUrlMatchesFilename(urls.glb, metadata.mesh.file)) {
     throw new TerrainAssetError(`GLB URL does not match metadata mesh.file (${metadata.mesh.file})`);
   }

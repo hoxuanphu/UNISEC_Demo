@@ -1,11 +1,23 @@
 import type { GeometryRecord, VectorFeature, VectorGeometry } from '../../geo/vector/types';
-import { canFinish, horizontalLength, radiusRing, rectangleRing, type MeasurePoint, type SketchMode } from '../measurement/core';
+import {
+  canFinish,
+  horizontalLength,
+  radiusRing,
+  rectangleRing,
+  type MeasurePoint,
+  type SketchMode
+} from '../measurement/core';
 
 export type DrawKind = 'point' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'note';
 export const drawKinds: DrawKind[] = ['point', 'line', 'polygon', 'rectangle', 'circle', 'note'];
 /** Each shape is sketched with the matching measurement mode, so it shares vertex editing. */
 export const kindMode: Record<DrawKind, SketchMode> = {
-  point: 'location', line: 'distance', polygon: 'area', rectangle: 'rectangle', circle: 'radius', note: 'location'
+  point: 'location',
+  line: 'distance',
+  polygon: 'area',
+  rectangle: 'rectangle',
+  circle: 'radius',
+  note: 'location'
 };
 
 const position = (point: MeasurePoint): [number, number] => [point.lng, point.lat];
@@ -37,6 +49,12 @@ export function drawnFeature(kind: DrawKind, points: MeasurePoint[], name: strin
 
 /** A reference record for the GIS session; drawings are never an assessment area by themselves. */
 export function drawingRecord(feature: VectorFeature, name: string, sourceName: string): GeometryRecord {
-  return { id: crypto.randomUUID(), name: name.slice(0, 160), feature, role: 'reference', visible: true,
-    source: { name: sourceName, format: 'drawing', importedAt: new Date().toISOString() } };
+  return {
+    id: crypto.randomUUID(),
+    name: name.slice(0, 160),
+    feature,
+    role: 'reference',
+    visible: true,
+    source: { name: sourceName, format: 'drawing', importedAt: new Date().toISOString() }
+  };
 }

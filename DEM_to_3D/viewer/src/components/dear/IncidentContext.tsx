@@ -62,7 +62,16 @@ export function IncidentContext({
             {available ? (
               <>
                 {snapshotDisplay === 'full' && t('Dữ liệu đến ', 'Data as of ')}
-                <time dateTime={snapshot}>{snapshotDisplay === 'full' ? time : date.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric' })}</time>
+                <time dateTime={snapshot}>
+                  {snapshotDisplay === 'full'
+                    ? time
+                    : date.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                        timeZone: 'Asia/Bangkok',
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric'
+                      })}
+                </time>
               </>
             ) : (
               t('Chưa tải dữ liệu', 'Data not loaded')
@@ -82,17 +91,10 @@ export function IncidentContext({
           data-popover
         >
           <header>
-            <strong>
-              {incident.title
-                ? t(...incident.title)
-                : t('Cứu trợ', 'Relief')}
-            </strong>
+            <strong>{incident.title ? t(...incident.title) : t('Cứu trợ', 'Relief')}</strong>
             <button
               className="icon-button"
-              aria-label={t(
-                'Đóng thông tin sự kiện',
-                'Close incident information'
-              )}
+              aria-label={t('Đóng thông tin sự kiện', 'Close incident information')}
               onClick={() => setOpen(false)}
             >
               <UiIcon name="close" />
@@ -112,18 +114,12 @@ export function IncidentContext({
             </div>
           </dl>
           <div className="header-context-links">
-            <button
-              disabled={!available}
-              onClick={() => run(onOpenTimeline)}
-            >
+            <button disabled={!available} onClick={() => run(onOpenTimeline)}>
               <UiIcon name="history" />
               <span>{t('Nhật ký sự kiện', 'Incident journal')}</span>
               <UiIcon name="next" size={14} />
             </button>
-            <button
-              disabled={!available}
-              onClick={() => run(onOpenData)}
-            >
+            <button disabled={!available} onClick={() => run(onOpenData)}>
               <UiIcon name="info" />
               <span>{t('Nguồn dữ liệu', 'Data sources')}</span>
               <UiIcon name="next" size={14} />

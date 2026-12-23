@@ -32,7 +32,7 @@ export function selectVerticesAlongLine(
   end: ProjectedPoint,
   metadata: TerrainMetadata,
   tolerance = vertexTolerance(metadata),
-  epsilon = 1e-6,
+  epsilon = 1e-6
 ): VertexProfilePoint[] {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
@@ -46,10 +46,21 @@ export function selectVerticesAlongLine(
     const offset = Math.abs(dx * py - dy * px) / lineLength;
     if (t < -epsilon || t > 1 + epsilon || offset > tolerance) return [];
     const pixel = projectedToPixel(metadata, vertex.projected.x, vertex.projected.y);
-    return [{ ...vertex, t: Math.min(1, Math.max(0, t)), distance: Math.min(1, Math.max(0, t)) * lineLength, offset, row: Math.round(pixel.row), column: Math.round(pixel.column) }];
+    return [
+      {
+        ...vertex,
+        t: Math.min(1, Math.max(0, t)),
+        distance: Math.min(1, Math.max(0, t)) * lineLength,
+        offset,
+        row: Math.round(pixel.row),
+        column: Math.round(pixel.column)
+      }
+    ];
   });
   candidates.sort((left, right) => left.distance - right.distance || left.id.localeCompare(right.id));
-  return candidates.filter((candidate, index) => index === 0 || candidate.distance - candidates[index - 1].distance > epsilon);
+  return candidates.filter(
+    (candidate, index) => index === 0 || candidate.distance - candidates[index - 1].distance > epsilon
+  );
 }
 
 export function extractProjectedVertices(root: THREE.Object3D, metadata: TerrainMetadata): ProjectedVertex[] {
@@ -65,7 +76,12 @@ export function extractProjectedVertices(root: THREE.Object3D, metadata: Terrain
       position.fromBufferAttribute(attribute, index).applyMatrix4(mesh.matrixWorld);
       const scene: ScenePoint = { x: position.x, y: position.y, z: position.z };
       const converted = sceneToProjected(metadata, scene);
-      vertices.push({ id: `${mesh.uuid}:${index}:${ordinal++}`, projected: converted.projected, elevation: converted.elevation, scene });
+      vertices.push({
+        id: `${mesh.uuid}:${index}:${ordinal++}`,
+        projected: converted.projected,
+        elevation: converted.elevation,
+        scene
+      });
     }
   });
   return vertices;

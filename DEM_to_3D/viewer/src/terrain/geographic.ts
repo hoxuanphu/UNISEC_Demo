@@ -22,7 +22,11 @@ function validateReferenceMetadata(metadata: TerrainMetadata, modelName: string)
   if (!metreUnits.has(metadata.crs.linear_unit.toLowerCase())) {
     throw new TerrainAssetError(`Model ${modelName} must use metre CRS units for geographic merge`);
   }
-  if (metadata.scene_axes.x !== 'east' || metadata.scene_axes.y !== 'up' || metadata.scene_axes.z !== 'negative_north') {
+  if (
+    metadata.scene_axes.x !== 'east' ||
+    metadata.scene_axes.y !== 'up' ||
+    metadata.scene_axes.z !== 'negative_north'
+  ) {
     throw new TerrainAssetError(`Model ${modelName} has unsupported scene axes for geographic merge`);
   }
 }
@@ -31,12 +35,18 @@ function assertSameCrs(reference: TerrainMetadata, candidate: TerrainMetadata, m
   const referenceAuthority = reference.crs.authority.toUpperCase();
   const candidateAuthority = candidate.crs.authority.toUpperCase();
   if (referenceAuthority !== candidateAuthority || reference.crs.code !== candidate.crs.code) {
-    throw new TerrainAssetError(`Model ${modelName} CRS ${candidate.crs.authority}:${candidate.crs.code} does not match reference CRS ${reference.crs.authority}:${reference.crs.code}`);
+    throw new TerrainAssetError(
+      `Model ${modelName} CRS ${candidate.crs.authority}:${candidate.crs.code} does not match reference CRS ${reference.crs.authority}:${reference.crs.code}`
+    );
   }
 }
 
 /** Place baked GLBs in a shared display frame; their metadata and analysis heights stay unchanged. */
-export function createGeographicPlacements(models: readonly Pick<LoadedModel, 'name' | 'metadata'>[], referenceIndex = 0, displayExaggeration?: number): GeographicPlacement[] {
+export function createGeographicPlacements(
+  models: readonly Pick<LoadedModel, 'name' | 'metadata'>[],
+  referenceIndex = 0,
+  displayExaggeration?: number
+): GeographicPlacement[] {
   if (models.length === 0) return [];
   if (!Number.isInteger(referenceIndex) || referenceIndex < 0 || referenceIndex >= models.length) {
     throw new TerrainAssetError(`Geographic merge reference index ${referenceIndex} is invalid`);
@@ -55,9 +65,9 @@ export function createGeographicPlacements(models: readonly Pick<LoadedModel, 'n
       position: {
         x: metadata.world_origin.x - reference.world_origin.x,
         y: (metadata.elevation.base_elevation - reference.elevation.base_elevation) * exaggeration,
-        z: reference.world_origin.y - metadata.world_origin.y,
+        z: reference.world_origin.y - metadata.world_origin.y
       },
-      scaleY: exaggeration / metadata.elevation.exaggeration,
+      scaleY: exaggeration / metadata.elevation.exaggeration
     };
   });
 }

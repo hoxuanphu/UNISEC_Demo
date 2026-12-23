@@ -31,14 +31,10 @@ export function PhotoLightbox({
   const ref = useRef<HTMLDialogElement>(null);
   useNativeDialog(ref);
   const current = photos[Math.max(0, Math.min(index, photos.length - 1))];
-  const step = (delta: number) =>
-    onIndex((index + delta + photos.length) % photos.length);
+  const step = (delta: number) => onIndex((index + delta + photos.length) % photos.length);
   const { photo } = current;
   const captured = photo.exif.DateTimeOriginal
-    ? String(photo.exif.DateTimeOriginal).replace(
-        /^(\d{4}):(\d{2}):(\d{2})/,
-        '$1-$2-$3'
-      ) +
+    ? String(photo.exif.DateTimeOriginal).replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3') +
       (photoCaptureTime(photo)?.instant ? ' ' + String(photo.exif.OffsetTimeOriginal ?? 'UTC') : '')
     : '';
   return (
@@ -73,12 +69,7 @@ export function PhotoLightbox({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('Đóng ảnh', 'Close photo')}
-          onClick={onClose}
-        >
+        <button type="button" className="icon-button" aria-label={t('Đóng ảnh', 'Close photo')} onClick={onClose}>
           <UiIcon name="close" />
         </button>
       </header>
@@ -111,16 +102,11 @@ export function PhotoLightbox({
           {photo.width} × {photo.height} px
         </span>
         {[photo.exif.Make, photo.exif.Model].some(Boolean) && (
-          <span>
-            {[photo.exif.Make, photo.exif.Model].filter(Boolean).join(' ')}
-          </span>
+          <span>{[photo.exif.Make, photo.exif.Model].filter(Boolean).join(' ')}</span>
         )}
       </p>
       {photos.length > 1 && (
-        <ol
-          className="photo-lightbox-strip"
-          aria-label={t('Tất cả ảnh của nhóm', 'All photos in group')}
-        >
+        <ol className="photo-lightbox-strip" aria-label={t('Tất cả ảnh của nhóm', 'All photos in group')}>
           {photos.map((entry, position) => (
             <li key={entry.recordId + entry.photo.id}>
               <button

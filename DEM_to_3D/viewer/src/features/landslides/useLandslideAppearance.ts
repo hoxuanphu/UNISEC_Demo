@@ -5,7 +5,9 @@ function read(): number {
   try {
     const stored = localStorage.getItem(landslideFillOpacityKey);
     return stored === null ? defaultLandslideFillOpacity : landslideFillOpacity(Number(stored));
-  } catch { return defaultLandslideFillOpacity; }
+  } catch {
+    return defaultLandslideFillOpacity;
+  }
 }
 let current = read();
 const listeners = new Set<() => void>();
@@ -19,12 +21,19 @@ function subscribe(listener: () => void) {
     listener();
   };
   window.addEventListener('storage', storage);
-  return () => { listeners.delete(listener); window.removeEventListener('storage', storage); };
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', storage);
+  };
 }
 function setFillOpacity(value: number) {
   current = landslideFillOpacity(value);
-  try { localStorage.setItem(landslideFillOpacityKey, String(current)); } catch { /* Keep the session preference. */ }
-  listeners.forEach(listener => listener());
+  try {
+    localStorage.setItem(landslideFillOpacityKey, String(current));
+  } catch {
+    /* Keep the session preference. */
+  }
+  listeners.forEach((listener) => listener());
 }
 /** One display preference across resident, response, GIS and terrain views. */
 export function useLandslideAppearance() {

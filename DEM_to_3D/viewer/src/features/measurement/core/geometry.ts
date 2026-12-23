@@ -21,16 +21,19 @@ export function projectedMeasurementPoint(x: number, y: number): MeasurePoint | 
 /** Clockwise from grid north, not magnetic or geographic north. */
 export function gridBearing(a: MeasurePoint, b: MeasurePoint): number | null {
   if (Math.hypot(b.x - a.x, b.y - a.y) < 0.1) return null;
-  return (Math.atan2(b.x - a.x, b.y - a.y) * 180 / Math.PI + 360) % 360;
+  return ((Math.atan2(b.x - a.x, b.y - a.y) * 180) / Math.PI + 360) % 360;
 }
 
 /** Interior angle at the second point, in the horizontal grid plane. */
 export function interiorAngle(points: MeasurePoint[]): number | null {
   if (points.length !== 3) return null;
   const [a, b, c] = points;
-  const ux = a.x - b.x, uy = a.y - b.y, vx = c.x - b.x, vy = c.y - b.y;
+  const ux = a.x - b.x,
+    uy = a.y - b.y,
+    vx = c.x - b.x,
+    vy = c.y - b.y;
   if (Math.hypot(ux, uy) < 0.1 || Math.hypot(vx, vy) < 0.1) return null;
-  return Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy) * 180 / Math.PI;
+  return (Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy) * 180) / Math.PI;
 }
 
 export function minimumPoints(mode: SketchMode): number {
@@ -52,9 +55,14 @@ export function canFinish(mode: SketchMode, points: MeasurePoint[]): boolean {
 
 export function radiusRing(points: MeasurePoint[]): MeasurePoint[] {
   if (points.length !== 2) return [];
-  const radius = horizontalLength(points), center = points[0];
-  const ring = Array.from({ length: 72 }, (_, i) => projectedMeasurementPoint(
-    center.x + radius * Math.cos(i * Math.PI / 36), center.y + radius * Math.sin(i * Math.PI / 36)));
+  const radius = horizontalLength(points),
+    center = points[0];
+  const ring = Array.from({ length: 72 }, (_, i) =>
+    projectedMeasurementPoint(
+      center.x + radius * Math.cos((i * Math.PI) / 36),
+      center.y + radius * Math.sin((i * Math.PI) / 36)
+    )
+  );
   return ring.every((point): point is MeasurePoint => point !== null) ? ring : [];
 }
 
@@ -73,7 +81,11 @@ export function horizontalLength(points: MeasurePoint[], closed = false): number
   }, 0);
 }
 
-export function measurementPreviewPoints(mode: SketchMode, points: MeasurePoint[], hover?: MeasurePoint): MeasurePoint[] {
+export function measurementPreviewPoints(
+  mode: SketchMode,
+  points: MeasurePoint[],
+  hover?: MeasurePoint
+): MeasurePoint[] {
   if (!hover) return points;
   const coincides = (point?: MeasurePoint) => point && Math.hypot(point.x - hover.x, point.y - hover.y) < 0.1;
   if (coincides(points.at(-1)) || (mode === 'area' && points.length >= 3 && coincides(points[0]))) return points;
@@ -86,19 +98,32 @@ function intersects(a: MeasurePoint, b: MeasurePoint, c: MeasurePoint, d: Measur
   const side = [orientation(a, b, c), orientation(a, b, d), orientation(c, d, a), orientation(c, d, b)];
   if (side[0] * side[1] < 0 && side[2] * side[3] < 0) return true;
   const within = (p: MeasurePoint, start: MeasurePoint, end: MeasurePoint) =>
-    p.x >= Math.min(start.x, end.x) && p.x <= Math.max(start.x, end.x) &&
-    p.y >= Math.min(start.y, end.y) && p.y <= Math.max(start.y, end.y);
-  return (side[0] === 0 && within(c, a, b)) || (side[1] === 0 && within(d, a, b)) ||
-    (side[2] === 0 && within(a, c, d)) || (side[3] === 0 && within(b, c, d));
+    p.x >= Math.min(start.x, end.x) &&
+    p.x <= Math.max(start.x, end.x) &&
+    p.y >= Math.min(start.y, end.y) &&
+    p.y <= Math.max(start.y, end.y);
+  return (
+    (side[0] === 0 && within(c, a, b)) ||
+    (side[1] === 0 && within(d, a, b)) ||
+    (side[2] === 0 && within(a, c, d)) ||
+    (side[3] === 0 && within(b, c, d))
+  );
 }
 
 export function horizontalArea(points: MeasurePoint[]): number | null {
   if (points.length < 3) return null;
-  if (points.some((point, i) => Math.hypot(point.x - points[(i + 1) % points.length].x, point.y - points[(i + 1) % points.length].y) < 0.1)) return null;
+  if (
+    points.some(
+      (point, i) =>
+        Math.hypot(point.x - points[(i + 1) % points.length].x, point.y - points[(i + 1) % points.length].y) < 0.1
+    )
+  )
+    return null;
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
       if (j === i + 1 || (i === 0 && j === points.length - 1)) continue;
-      if (intersects(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length])) return null;
+      if (intersects(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length]))
+        return null;
     }
   }
   // Use a local origin to avoid subtracting large UTM products.

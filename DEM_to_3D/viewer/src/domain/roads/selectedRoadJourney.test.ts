@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadSegment } from '../../types/dear';
 import { nearestRoadAnchor, selectedRoadJourney } from './selectedRoadJourney';
-const road = (
-  id: string,
-  points: { x: number; y: number }[],
-  status: RoadSegment['status'] = 'open'
-): RoadSegment => ({
+const road = (id: string, points: { x: number; y: number }[], status: RoadSegment['status'] = 'open'): RoadSegment => ({
   id,
   points,
   status,
@@ -26,11 +22,7 @@ describe('arbitrary selected positions on a prepared road network', () => {
   it('connects selected positions on different explicitly joined roads', () => {
     const roads = [road('A', [p(0), p(100)]), road('B', [p(100), p(200)])];
     expect(
-      selectedRoadJourney(
-        roads,
-        nearestRoadAnchor(roads, p(25))!,
-        nearestRoadAnchor(roads, p(175))!
-      )?.lengthKm
+      selectedRoadJourney(roads, nearestRoadAnchor(roads, p(25))!, nearestRoadAnchor(roads, p(175))!)?.lengthKm
     ).toBeCloseTo(0.15);
   });
   it('flags blocked geometry and excludes it when avoidance is selected', () => {
@@ -41,10 +33,7 @@ describe('arbitrary selected positions on a prepared road network', () => {
     expect(selectedRoadJourney(roads, a, b, true)).toBeNull();
   });
   it('does not connect crossing roads or accept distant/identical points', () => {
-    const roads = [
-        road('A', [p(0), p(100)]),
-        road('B', [p(50, -50), p(50, 50)])
-      ],
+    const roads = [road('A', [p(0), p(100)]), road('B', [p(50, -50), p(50, 50)])],
       a = nearestRoadAnchor(roads, p(10))!,
       b = nearestRoadAnchor(roads, p(50, 40))!;
     expect(selectedRoadJourney(roads, a, b)).toBeNull();

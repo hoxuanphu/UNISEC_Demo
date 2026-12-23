@@ -1,4 +1,4 @@
-import type {ResponsePriority} from '../../domain/landslides/responsePriority';
+import type { ResponsePriority } from '../../domain/landslides/responsePriority';
 /** Read-only reference geometry, separate from incident findings and routing state. */
 export type ContextArea = {
   id: string;
@@ -8,7 +8,7 @@ export type ContextArea = {
   center: { x: number; y: number };
   radius: number;
   source: 'demo';
-  responsePriority?:ResponsePriority;
+  responsePriority?: ResponsePriority;
 };
-export type ContextClosure = { id: string; point: {x:number;y:number} };
+export type ContextClosure = { id: string; point: { x: number; y: number } };
 export type MapContextGeometry = { areas: ContextArea[]; closures: ContextClosure[] };

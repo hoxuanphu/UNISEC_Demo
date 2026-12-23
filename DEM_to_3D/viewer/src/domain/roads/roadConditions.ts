@@ -16,9 +16,13 @@ export const isRoadCutOff = (road: Pick<RoadSegment, 'status' | 'landslideAreaId
 export function routeCondition(route: Pick<ScenarioRoute, 'status' | 'segs'>): RoadCondition {
   const conditions = route.segs.map(roadCondition);
   if (!conditions.length) return route.status;
-  return conditions.includes('blocked') ? 'blocked'
-    : conditions.includes('risk') ? 'risk'
-    : conditions.includes('uncertain') ? 'uncertain' : 'open';
+  return conditions.includes('blocked')
+    ? 'blocked'
+    : conditions.includes('risk')
+      ? 'risk'
+      : conditions.includes('uncertain')
+        ? 'uncertain'
+        : 'open';
 }
 
 export const routeStatus = (route: Pick<ScenarioRoute, 'status' | 'segs'>): RoadStatus => {
@@ -29,17 +33,22 @@ export const routeStatus = (route: Pick<ScenarioRoute, 'status' | 'segs'>): Road
 /** The same priorities apply to village access and a journey chosen on the map.
  * The detour limit is applied by the caller before comparing these measures. */
 export function routeConditionMetrics(roads: RoadSegment[]) {
-  return roads.reduce((sum, road) => {
-    const length = projectedPathLength(road.points), condition = roadCondition(road);
-    sum.length += length;
-    if (condition === 'blocked') sum.blocked += length;
-    if (condition === 'risk') sum.risk += length;
-    if (condition === 'risk' || condition === 'uncertain') sum.uncertain += length;
-    return sum;
-  }, { length: 0, blocked: 0, risk: 0, uncertain: 0 });
+  return roads.reduce(
+    (sum, road) => {
+      const length = projectedPathLength(road.points),
+        condition = roadCondition(road);
+      sum.length += length;
+      if (condition === 'blocked') sum.blocked += length;
+      if (condition === 'risk') sum.risk += length;
+      if (condition === 'risk' || condition === 'uncertain') sum.uncertain += length;
+      return sum;
+    },
+    { length: 0, blocked: 0, risk: 0, uncertain: 0 }
+  );
 }
 
 export function compareRoadConditions(a: RoadSegment[], b: RoadSegment[]) {
-  const x = routeConditionMetrics(a), y = routeConditionMetrics(b);
+  const x = routeConditionMetrics(a),
+    y = routeConditionMetrics(b);
   return x.blocked - y.blocked || x.risk - y.risk || x.uncertain - y.uncertain || x.length - y.length;
 }

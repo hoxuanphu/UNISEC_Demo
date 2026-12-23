@@ -1,18 +1,19 @@
-import { useMemo, useState } from "react";
-import type { RoadSegment } from "../../types/dear";
-import { roadGeographic, roadProjected } from "../../geo/projection";
-import { type JourneyPreference } from "../../domain/roads/selectedRoadJourney";
-import { analyseRoadJourney, type JourneySelection } from "../../domain/roads/journeyAnalysis";
-export {
-  JOURNEY_ACCESS_LIMIT_M,
-  type JourneyEndpoint,
-} from "../../domain/roads/journeyAnalysis";
+import { useMemo, useState } from 'react';
+import type { RoadSegment } from '../../types/dear';
+import { roadGeographic, roadProjected } from '../../geo/projection';
+import { type JourneyPreference } from '../../domain/roads/selectedRoadJourney';
+import { analyseRoadJourney, type JourneySelection } from '../../domain/roads/journeyAnalysis';
+export { JOURNEY_ACCESS_LIMIT_M, type JourneyEndpoint } from '../../domain/roads/journeyAnalysis';
 
 /** Keep chosen locations; derive their road connections from current geometry/status. */
-export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, initialPreference: JourneyPreference = 'distance') {
+export function useRoadJourney(
+  roads: RoadSegment[],
+  accessLimitM?: number,
+  initialPreference: JourneyPreference = 'distance'
+) {
   const [preference, setPreference] = useState<JourneyPreference>(initialPreference);
   const [open, setOpenState] = useState(false),
-    [picking, setPicking] = useState<"start" | "end" | null>(null),
+    [picking, setPicking] = useState<'start' | 'end' | null>(null),
     [startSelection, setStart] = useState<JourneySelection | null>(null),
     [endSelection, setEnd] = useState<JourneySelection | null>(null),
     [avoidBlocked, setAvoidBlocked] = useState(true),
@@ -22,28 +23,33 @@ export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, init
     if (!value) setPicking(null);
   };
   const setPoint = (
-    side: "start" | "end",
+    side: 'start' | 'end',
     origin: { x: number; y: number },
-    source = "map",
+    source = 'map',
     label?: string,
-    roadIds?: readonly string[],
+    roadIds?: readonly string[]
   ) => {
     const selection = { origin, source, label, roadIds };
-    if (side === "start") setStart(selection);
+    if (side === 'start') setStart(selection);
     else setEnd(selection);
     setPicking(null);
-    if (side === "start" ? endSelection : startSelection)
-      setFitSequence((value) => value + 1);
+    if (side === 'start' ? endSelection : startSelection) setFitSequence((value) => value + 1);
   };
   const pick = (latitude: number, longitude: number, roadId?: string) => {
     // A deliberate click on a road pins its identity, even beside another network.
     // Clicking empty ground retains the normal nearest-road matching policy.
-    if (picking) setPoint(picking, roadProjected(latitude, longitude), 'map', undefined,
-      roadId && roads.some(road => road.id === roadId) ? [roadId] : undefined);
+    if (picking)
+      setPoint(
+        picking,
+        roadProjected(latitude, longitude),
+        'map',
+        undefined,
+        roadId && roads.some((road) => road.id === roadId) ? [roadId] : undefined
+      );
   };
   const analysis = useMemo(
     () => analyseRoadJourney(roads, startSelection, endSelection, avoidBlocked, accessLimitM, preference),
-    [roads, startSelection, endSelection, avoidBlocked, accessLimitM, preference],
+    [roads, startSelection, endSelection, avoidBlocked, accessLimitM, preference]
   );
   // A chosen alternative stays chosen only while it exists for the current endpoints.
   const [choice, setChoice] = useState<string | null>(null);
@@ -72,8 +78,8 @@ export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, init
       setEnd(startSelection);
       setPicking(null);
     },
-    clear: (side: "start" | "end") => {
-      if (side === "start") setStart(null);
+    clear: (side: 'start' | 'end') => {
+      if (side === 'start') setStart(null);
       else setEnd(null);
       setPicking(null);
     },
@@ -81,7 +87,7 @@ export function useRoadJourney(roads: RoadSegment[], accessLimitM?: number, init
     setAvoidBlocked,
     preference,
     setPreference,
-    close: () => setOpen(false),
+    close: () => setOpen(false)
   };
 }
 
@@ -93,17 +99,14 @@ export function journeyMarkers(journey: ReturnType<typeof useRoadJourney>) {
       ? [
           {
             ...roadGeographic(endpoint.origin),
-            label: index === 0 ? "A" : "B",
+            label: index === 0 ? 'A' : 'B',
             name: endpoint.label,
             source: endpoint.source,
             // A named place already has its own symbol: the pin stands on top of it.
             place: /^(community|site):/.test(endpoint.source),
-            road:
-              endpoint.anchor && endpoint.anchor.distance > 1
-                ? roadGeographic(endpoint.anchor.point)
-                : undefined,
-          },
+            road: endpoint.anchor && endpoint.anchor.distance > 1 ? roadGeographic(endpoint.anchor.point) : undefined
+          }
         ]
-      : [],
+      : []
   );
 }

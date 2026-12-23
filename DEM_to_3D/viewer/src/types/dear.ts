@@ -1,13 +1,7 @@
 export type Locale = 'vi' | 'en';
 export type FontChoice = 'modern' | 'plex' | 'classic' | 'source';
 
-export type IncidentTimelineItem = [
-  time: string,
-  viTitle: string,
-  enTitle: string,
-  viDesc: string,
-  enDesc: string
-];
+export type IncidentTimelineItem = [time: string, viTitle: string, enTitle: string, viDesc: string, enDesc: string];
 
 export type IncidentSource = {
   id: string;
@@ -152,7 +146,8 @@ export type ImpactTab = 'roads' | 'hazards';
 export type CommunityFilter = 'all' | 'priority' | 'monitor';
 
 export type ActiveDialog =
-  | 'help' | 'fieldReports'
+  | 'help'
+  | 'fieldReports'
   | null
   | 'timeline'
   | 'data'

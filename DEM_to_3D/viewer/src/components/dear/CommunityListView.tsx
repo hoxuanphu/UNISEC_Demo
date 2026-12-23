@@ -32,7 +32,6 @@ export const CommunityListView: React.FC<Props> = ({
   routes,
   extra
 }) => {
-
   const t = (vi: string, en: string) => (locale === 'en' ? en : vi);
 
   const filtered = [...communities]
@@ -53,7 +52,7 @@ export const CommunityListView: React.FC<Props> = ({
         <h1>{t('Địa bàn', 'Communities')}</h1>
 
         <div className="search-box">
-          <UiIcon name="search" size={18}/>
+          <UiIcon name="search" size={18} />
           <input
             type="search"
             aria-label={t('Tìm địa bàn', 'Find community')}
@@ -64,25 +63,13 @@ export const CommunityListView: React.FC<Props> = ({
         </div>
 
         <div className="filters">
-          <button
-            className="filter"
-            aria-pressed={filter === 'all'}
-            onClick={() => onChangeFilter('all')}
-          >
+          <button className="filter" aria-pressed={filter === 'all'} onClick={() => onChangeFilter('all')}>
             {t('Tất cả', 'All')}
           </button>
-          <button
-            className="filter"
-            aria-pressed={filter === 'priority'}
-            onClick={() => onChangeFilter('priority')}
-          >
+          <button className="filter" aria-pressed={filter === 'priority'} onClick={() => onChangeFilter('priority')}>
             {t('Ưu tiên cao', 'High priority')}
           </button>
-          <button
-            className="filter"
-            aria-pressed={filter === 'monitor'}
-            onClick={() => onChangeFilter('monitor')}
-          >
+          <button className="filter" aria-pressed={filter === 'monitor'} onClick={() => onChangeFilter('monitor')}>
             {t('Theo dõi', 'Monitor')}
           </button>
         </div>
@@ -102,7 +89,7 @@ export const CommunityListView: React.FC<Props> = ({
         ) : (
           filtered.map((c) => (
             <button
-              data-map-preview={'community:'+c.id}
+              data-map-preview={'community:' + c.id}
               key={c.id}
               className={`community ${selectedId === c.id ? 'active' : ''}`}
               onClick={() => onSelectCommunity(c.id)}
@@ -113,7 +100,9 @@ export const CommunityListView: React.FC<Props> = ({
                   {c.prio === 1 ? t('Ưu tiên cao', 'High priority') : t('Theo dõi', 'Monitor')}
                 </StatusText>
               </span>
-              {(routes.get(c.id)?.direct || routes.get(c.id)?.candidate) && <p>{t(...communityAccessText(routes.get(c.id)))}</p>}
+              {(routes.get(c.id)?.direct || routes.get(c.id)?.candidate) && (
+                <p>{t(...communityAccessText(routes.get(c.id)))}</p>
+              )}
             </button>
           ))
         )}

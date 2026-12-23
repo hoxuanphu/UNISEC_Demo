@@ -57,7 +57,9 @@
   background: var(--ws-tint);
   box-shadow: inset 3px 0 var(--select);
 }
-.demo-role-options input { accent-color: var(--select); }
+.demo-role-options input {
+  accent-color: var(--select);
+}
 .demo-role-options span {
   display: grid;
   gap: 6px;

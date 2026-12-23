@@ -19,6 +19,11 @@ describe('selected route review', () => {
   });
   it('does not inherit another route’s uncertainty when reviewing a route with no reported blockage', () => {
     const route = routes.get('NK')!.candidate!;
-    expect(routeNextAction({ ...route, status: 'open', segs: route.segs.map(road => ({ ...road, status: 'open' })) }, initialHazards)[0]).toBe('Xác minh khả năng đi qua toàn tuyến');
+    expect(
+      routeNextAction(
+        { ...route, status: 'open', segs: route.segs.map((road) => ({ ...road, status: 'open' })) },
+        initialHazards
+      )[0]
+    ).toBe('Xác minh khả năng đi qua toàn tuyến');
   });
 });

@@ -36,14 +36,18 @@ export function CitizenRouteCard({
   const name = (value: [string, string]) => (vi ? value[0] : value[1]);
   // "1 giờ 15", "45 phút": short enough for a range on one line.
   const duration = (minutes: number) => {
-    const total = Math.round(minutes), h = Math.floor(total / 60), n = total % 60;
+    const total = Math.round(minutes),
+      h = Math.floor(total / 60),
+      n = total % 60;
     if (!h) return fill(m.minutes, { n });
     return n ? (vi ? `${h} giờ ${n}` : `${h} h ${n}`) : fill(m.hours, { h });
   };
   const eta = route.eta;
-  const time = eta && (eta.minMinutes === eta.maxMinutes
-    ? duration(eta.minMinutes)
-    : `${duration(eta.minMinutes)} ${vi ? 'đến' : 'to'} ${duration(eta.maxMinutes)}`);
+  const time =
+    eta &&
+    (eta.minMinutes === eta.maxMinutes
+      ? duration(eta.minMinutes)
+      : `${duration(eta.minMinutes)} ${vi ? 'đến' : 'to'} ${duration(eta.maxMinutes)}`);
   const verdict = { open: m.routeOpen, uncertain: m.routeUncertain, blocked: m.routeBlocked }[route.status];
   const advice = { open: m.adviceOpen, uncertain: m.adviceUncertain, blocked: m.adviceBlocked }[route.status];
   const routeName = name(route.name);
@@ -59,23 +63,44 @@ export function CitizenRouteCard({
       <h2>{routeName}</h2>
       <p className="citizen-route-advice">{advice}</p>
       <dl className="citizen-route-figures">
-        <div><dt>{vi ? 'Quãng đường' : 'Distance'}</dt><dd>{km} km</dd></div>
-        {time && <div><dt>{eta.mode === 'foot' ? (vi ? 'Đi bộ' : 'On foot') : (vi ? 'Đi xe' : 'By car')}</dt><dd>{time}</dd></div>}
+        <div>
+          <dt>{vi ? 'Quãng đường' : 'Distance'}</dt>
+          <dd>{km} km</dd>
+        </div>
+        {time && (
+          <div>
+            <dt>{eta.mode === 'foot' ? (vi ? 'Đi bộ' : 'On foot') : vi ? 'Đi xe' : 'By car'}</dt>
+            <dd>{time}</dd>
+          </div>
+        )}
       </dl>
       {problems.length > 0 && (
         <div className="citizen-route-problems">
-          <h3>{m.watchOut}{origin && <small>{vi ? `Km tính từ ${origin}` : `Km from ${origin}`}</small>}</h3>
+          <h3>
+            {m.watchOut}
+            {origin && <small>{vi ? `Km tính từ ${origin}` : `Km from ${origin}`}</small>}
+          </h3>
           <ul>
             {problems.map((road) => {
               const count = hazardCount(road);
               return (
                 <li key={road.id} data-status={road.status}>
-                  <button type="button" onClick={() => onShowSection(road)} aria-label={`${sectionName(road)}. ${vi ? 'Xem trên bản đồ' : 'Show on map'}`}>
+                  <button
+                    type="button"
+                    onClick={() => onShowSection(road)}
+                    aria-label={`${sectionName(road)}. ${vi ? 'Xem trên bản đồ' : 'Show on map'}`}
+                  >
                     <span className="citizen-route-problem-name">
                       <strong>{sectionName(road)}</strong>
-                      {count > 0 && <small>{vi ? `${count} điểm sạt lở` : `${count} landslide ${count === 1 ? 'point' : 'points'}`}</small>}
+                      {count > 0 && (
+                        <small>
+                          {vi ? `${count} điểm sạt lở` : `${count} landslide ${count === 1 ? 'point' : 'points'}`}
+                        </small>
+                      )}
                     </span>
-                    <span className="citizen-route-problem-state">{road.status === 'blocked' ? (vi ? 'Bị chặn' : 'Blocked') : (vi ? 'Cần xác minh' : 'To verify')}</span>
+                    <span className="citizen-route-problem-state">
+                      {road.status === 'blocked' ? (vi ? 'Bị chặn' : 'Blocked') : vi ? 'Cần xác minh' : 'To verify'}
+                    </span>
                     <UiIcon name="next" size={16} />
                   </button>
                 </li>

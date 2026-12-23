@@ -9,6 +9,8 @@ describe('analysis area versus terrain footprint', () => {
     expect(withinArea({ x: 398300, y: 2405000 }, preparedPacket.aoi.points)).toBe(true);
   });
   it('includes all prepared communities, including Lao Mải outside the DEM', () => {
-    expect(preparedPacket.communities.every(community => withinArea(community.projected, preparedPacket.aoi.points))).toBe(true);
+    expect(
+      preparedPacket.communities.every((community) => withinArea(community.projected, preparedPacket.aoi.points))
+    ).toBe(true);
   });
 });

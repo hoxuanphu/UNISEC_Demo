@@ -13,9 +13,11 @@ const ON_NETWORK_M = 300;
  * its open road, so every team leaving it starts from the same spot.
  */
 export function rescueBases(sites: readonly ResponseSite[], roads: readonly RoadSegment[]): RescueBase[] {
-  const open = roads.filter(road => !isRoadCutOff(road));
-  return sites.filter(site => site.kind === 'staging').flatMap(site => {
-    const anchor = nearestRoadAnchor(open, site.projected, ON_NETWORK_M);
-    return anchor ? [{ id: site.id, name: site.name, projected: anchor.point }] : [];
-  });
+  const open = roads.filter((road) => !isRoadCutOff(road));
+  return sites
+    .filter((site) => site.kind === 'staging')
+    .flatMap((site) => {
+      const anchor = nearestRoadAnchor(open, site.projected, ON_NETWORK_M);
+      return anchor ? [{ id: site.id, name: site.name, projected: anchor.point }] : [];
+    });
 }

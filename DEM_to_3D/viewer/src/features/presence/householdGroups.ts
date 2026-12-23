@@ -10,7 +10,8 @@ const touching = (a: Anchor, b: Anchor) => Math.hypot(a.x - b.x, a.y - b.y) < ME
 export function householdGroups(anchors: readonly Anchor[], selectedId?: string | null): HouseholdGroup[] {
   const groups: HouseholdGroup[] = [];
   for (const anchor of [...anchors].sort((a, b) => a.id.localeCompare(b.id))) {
-    const group = anchor.id === selectedId ? undefined : groups.find(item => item.id !== selectedId && touching(anchor, item));
+    const group =
+      anchor.id === selectedId ? undefined : groups.find((item) => item.id !== selectedId && touching(anchor, item));
     if (group) group.members.push(anchor.id);
     else groups.push({ ...anchor, members: [anchor.id] });
   }

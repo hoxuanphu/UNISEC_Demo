@@ -1,21 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Locale } from "../../types/dear";
-import { readFieldPhoto } from "../observations/photo";
-import { photoCaptureTime, photoLocation, deviceLocal } from "../observations/captureMetadata";
-import {
-  photoLimits,
-  type FieldObservation,
-  type FieldPhoto,
-  type AppPhotoCapture,
-} from "../observations/model";
-import { VoiceRecorder } from "../observations/VoiceRecorder";
-import type { FieldVoice } from "../observations/voice";
-import { PhotoPreview } from "../observations/PhotoPreview";
-import { UiIcon } from "../../shared/ui/UiIcon";
-import { CameraCapture, canStreamCamera } from "./CameraCapture";
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Locale } from '../../types/dear';
+import { readFieldPhoto } from '../observations/photo';
+import { photoCaptureTime, photoLocation, deviceLocal } from '../observations/captureMetadata';
+import { photoLimits, type FieldObservation, type FieldPhoto, type AppPhotoCapture } from '../observations/model';
+import { VoiceRecorder } from '../observations/VoiceRecorder';
+import type { FieldVoice } from '../observations/voice';
+import { PhotoPreview } from '../observations/PhotoPreview';
+import { UiIcon } from '../../shared/ui/UiIcon';
+import { CameraCapture, canStreamCamera } from './CameraCapture';
 
 /** A native picker remains available when the browser cannot stream its camera. */
-const nativeCapture = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+const nativeCapture = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 export function CitizenReportForm({
   locale,
   observer,
@@ -23,7 +18,7 @@ export function CitizenReportForm({
   accuracy,
   active,
   onSave,
-  onPhotosChange,
+  onPhotosChange
 }: {
   locale: Locale;
   observer: string;
@@ -33,15 +28,15 @@ export function CitizenReportForm({
   onSave: (o: FieldObservation) => boolean;
   onPhotosChange: (photos: FieldPhoto[]) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === "vi" ? vi : en);
+  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
   const [photos, setPhotos] = useState<FieldPhoto[]>([]),
     [voice, setVoice] = useState<FieldVoice>(),
-    [note, setNote] = useState(""),
-    [observed, setObserved] = useState(""),
+    [note, setNote] = useState(''),
+    [observed, setObserved] = useState(''),
     [unknownZone, setUnknownZone] = useState(false),
     [busy, setBusy] = useState(false),
     [voiceBusy, setVoiceBusy] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useState(''),
     [preview, setPreview] = useState<FieldPhoto | null>(null),
     [cameraOpen, setCameraOpen] = useState(false);
   const camera = useRef<HTMLInputElement>(null),
@@ -70,19 +65,19 @@ export function CitizenReportForm({
     onPhotosChange(next);
     if (!timeTouched.current) {
       const capture = next.map(photoCaptureTime).find(Boolean);
-      setObserved(capture ? capture.instant ? deviceLocal(capture.instant) : capture.local : '');
+      setObserved(capture ? (capture.instant ? deviceLocal(capture.instant) : capture.local) : '');
       setUnknownZone(!!capture && !capture.instant);
     }
   }
   async function attach(files: File[], capture?: AppPhotoCapture) {
     if (reading.current) return;
     if (photos.length + files.length > photoLimits.count) {
-      setError(t("Mỗi báo cáo tối đa 3 ảnh.", "Up to 3 photos per report."));
+      setError(t('Mỗi báo cáo tối đa 3 ảnh.', 'Up to 3 photos per report.'));
       return;
     }
     reading.current = true;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       const added: FieldPhoto[] = [];
       for (const f of files) added.push(await readFieldPhoto(f, capture));
@@ -92,19 +87,16 @@ export function CitizenReportForm({
       if (alive.current)
         setError(
           t(
-            "Không đọc được ảnh. Thử ảnh khác, tối đa 8 MB mỗi ảnh.",
-            "Could not read photo. Try another image, up to 8 MB each.",
-          ),
+            'Không đọc được ảnh. Thử ảnh khác, tối đa 8 MB mỗi ảnh.',
+            'Could not read photo. Try another image, up to 8 MB each.'
+          )
         );
     } finally {
       reading.current = false;
       if (alive.current) setBusy(false);
     }
   }
-  const photoInput = (
-    ref: React.RefObject<HTMLInputElement>,
-    capture?: "environment",
-  ) => (
+  const photoInput = (ref: React.RefObject<HTMLInputElement>, capture?: 'environment') => (
     <input
       ref={ref}
       type="file"
@@ -113,13 +105,11 @@ export function CitizenReportForm({
       multiple={!capture}
       hidden
       aria-label={
-        capture
-          ? t("Chụp ảnh hiện trường", "Take a field photo")
-          : t("Chọn ảnh hiện trường", "Choose field photos")
+        capture ? t('Chụp ảnh hiện trường', 'Take a field photo') : t('Chọn ảnh hiện trường', 'Choose field photos')
       }
       onChange={(e) => {
         const files = Array.from(e.target.files ?? []);
-        e.target.value = "";
+        e.target.value = '';
         if (files.length) void attach(files);
       }}
     />
@@ -131,51 +121,48 @@ export function CitizenReportForm({
         e.preventDefault();
         if (busy || voiceBusy) return;
         if (!photos.length && !voice && !note.trim()) {
-          setError(
-            t(
-              "Thêm ảnh, ghi âm hoặc viết điều bạn thấy.",
-              "Add a photo, a recording or a message.",
-            ),
-          );
+          setError(t('Thêm ảnh, ghi âm hoặc viết điều bạn thấy.', 'Add a photo, a recording or a message.'));
           return;
         }
         const date = observed ? new Date(observed) : null;
         if (date && !Number.isFinite(date.getTime())) {
-          setError(
-            t("Kiểm tra thời gian xảy ra.", "Check the observation time."),
-          );
+          setError(t('Kiểm tra thời gian xảy ra.', 'Check the observation time.'));
           return;
         }
         const value: FieldObservation = {
-          schema: "field-observation/v1",
-          kind: "other",
+          schema: 'field-observation/v1',
+          kind: 'other',
           note: note.trim(),
           observer,
-          observedAt: unknownZone ? "" : (date?.toISOString() ?? ""),
+          observedAt: unknownZone ? '' : (date?.toISOString() ?? ''),
           ...(unknownZone && observed
             ? {
-                observedLocalTime:
-                  observed.length === 16 ? observed + ":00" : observed,
+                observedLocalTime: observed.length === 16 ? observed + ':00' : observed
               }
             : {}),
           accuracyM: accuracy,
-          status: "unreviewed",
+          status: 'unreviewed',
           updatedAt: new Date().toISOString(),
           photos,
-          ...(voice ? { voice } : {}),
+          ...(voice ? { voice } : {})
         };
-        if (onSave(value)) setError("");
+        if (onSave(value)) setError('');
         else
           setError(
             t(
-              "Chưa lưu được báo cáo. Kiểm tra vị trí và dung lượng lưu trữ.",
-              "Could not save report. Check the location and storage space.",
-            ),
+              'Chưa lưu được báo cáo. Kiểm tra vị trí và dung lượng lưu trữ.',
+              'Could not save report. Check the location and storage space.'
+            )
           );
       }}
     >
       <section className="citizen-card" aria-labelledby="citizen-photo-title">
-        <h2 id="citizen-photo-title">{t("Ảnh", "Photos")}<small>{photos.length}/{photoLimits.count}</small></h2>
+        <h2 id="citizen-photo-title">
+          {t('Ảnh', 'Photos')}
+          <small>
+            {photos.length}/{photoLimits.count}
+          </small>
+        </h2>
         <div className="citizen-capture-actions">
           {(nativeCapture() || canStreamCamera()) && (
             <button
@@ -186,7 +173,7 @@ export function CitizenReportForm({
               onClick={() => (canStreamCamera() ? setCameraOpen(true) : camera.current?.click())}
             >
               <UiIcon name="camera" size={20} />
-              {t("Chụp ảnh", "Take photo")}
+              {t('Chụp ảnh', 'Take photo')}
             </button>
           )}
           <button
@@ -196,12 +183,16 @@ export function CitizenReportForm({
             onClick={() => library.current?.click()}
           >
             <UiIcon name="image" size={20} />
-            {nativeCapture() || canStreamCamera() ? t("Ảnh có sẵn", "From gallery") : t("Chọn ảnh", "Choose photos")}
+            {nativeCapture() || canStreamCamera() ? t('Ảnh có sẵn', 'From gallery') : t('Chọn ảnh', 'Choose photos')}
           </button>
         </div>
-        {photoInput(camera, "environment")}
+        {photoInput(camera, 'environment')}
         {photoInput(library)}
-        {busy && <p role="status" className="citizen-hint">{t("Đang đọc ảnh", "Reading photo")}</p>}
+        {busy && (
+          <p role="status" className="citizen-hint">
+            {t('Đang đọc ảnh', 'Reading photo')}
+          </p>
+        )}
         {!!photos.length && (
           <ul className="citizen-photo-strip">
             {photos.map((p) => (
@@ -209,7 +200,7 @@ export function CitizenReportForm({
                 <button
                   type="button"
                   className="citizen-photo-open"
-                  aria-label={t("Xem ảnh", "View photo")}
+                  aria-label={t('Xem ảnh', 'View photo')}
                   onClick={() => setPreview(p)}
                 >
                   <img src={p.preview} alt={p.name} />
@@ -218,9 +209,9 @@ export function CitizenReportForm({
                   type="button"
                   className="citizen-photo-remove"
                   disabled={busy}
-                  aria-label={t("Xóa ảnh", "Remove")}
-                  title={t("Xóa ảnh", "Remove")}
-                  onClick={() => updatePhotos(photos.filter(x => x.id !== p.id))}
+                  aria-label={t('Xóa ảnh', 'Remove')}
+                  title={t('Xóa ảnh', 'Remove')}
+                  onClick={() => updatePhotos(photos.filter((x) => x.id !== p.id))}
                 >
                   <UiIcon name="close" size={16} />
                 </button>
@@ -228,24 +219,35 @@ export function CitizenReportForm({
             ))}
           </ul>
         )}
-        {!!photos.length && <p className="citizen-hint citizen-photo-metadata" role="status">{
-          photos.some(photo => photoCaptureTime(photo))
-            ? photos.some(photo => photoLocation(photo))
-              ? t('Đã đọc ngày chụp và vị trí.', 'Photo time and location found.')
-              : t('Đã đọc ngày chụp. Ảnh chưa có vị trí.', 'Photo time found. No photo location.')
-            : photos.some(photo => photoLocation(photo))
-              ? t('Đã đọc vị trí. Ảnh chưa có ngày chụp.', 'Photo location found. No capture date.')
-              : t('Ảnh chưa có ngày chụp và vị trí. Bạn có thể bổ sung bên dưới.', 'No photo time or location. You can add them below.')
-        }</p>}
+        {!!photos.length && (
+          <p className="citizen-hint citizen-photo-metadata" role="status">
+            {photos.some((photo) => photoCaptureTime(photo))
+              ? photos.some((photo) => photoLocation(photo))
+                ? t('Đã đọc ngày chụp và vị trí.', 'Photo time and location found.')
+                : t('Đã đọc ngày chụp. Ảnh chưa có vị trí.', 'Photo time found. No photo location.')
+              : photos.some((photo) => photoLocation(photo))
+                ? t('Đã đọc vị trí. Ảnh chưa có ngày chụp.', 'Photo location found. No capture date.')
+                : t(
+                    'Ảnh chưa có ngày chụp và vị trí. Bạn có thể bổ sung bên dưới.',
+                    'No photo time or location. You can add them below.'
+                  )}
+          </p>
+        )}
       </section>
       <section className="citizen-card" aria-labelledby="citizen-note-title">
-        <h2 id="citizen-note-title">{t("Bạn thấy gì?", "What did you see?")}<small>{t("Viết hoặc ghi âm", "Type or record")}</small></h2>
+        <h2 id="citizen-note-title">
+          {t('Bạn thấy gì?', 'What did you see?')}
+          <small>{t('Viết hoặc ghi âm', 'Type or record')}</small>
+        </h2>
         <textarea
           aria-labelledby="citizen-note-title"
           rows={3}
           maxLength={2000}
           value={note}
-          placeholder={t("Ví dụ: đất đá lấp kín đường, xe máy không qua được", "For example: rocks cover the road, motorbikes cannot pass")}
+          placeholder={t(
+            'Ví dụ: đất đá lấp kín đường, xe máy không qua được',
+            'For example: rocks cover the road, motorbikes cannot pass'
+          )}
           onChange={(e) => setNote(e.target.value)}
         />
         <VoiceRecorder
@@ -259,7 +261,10 @@ export function CitizenReportForm({
       </section>
       {locationControl}
       <section className="citizen-card" aria-labelledby="citizen-time-title">
-        <h2 id="citizen-time-title">{t("Thời gian xảy ra", "When it happened")}<small>{t("Nếu biết", "If known")}</small></h2>
+        <h2 id="citizen-time-title">
+          {t('Thời gian xảy ra', 'When it happened')}
+          <small>{t('Nếu biết', 'If known')}</small>
+        </h2>
         <input
           type="datetime-local"
           step="0.001"
@@ -273,10 +278,12 @@ export function CitizenReportForm({
         />
         {unknownZone && (
           <p className="citizen-hint">
-            {t("Giờ lấy từ ảnh, chưa có múi giờ.", "Time taken from the photo, without a time zone.")}
+            {t('Giờ lấy từ ảnh, chưa có múi giờ.', 'Time taken from the photo, without a time zone.')}
           </p>
         )}
-        {observed && !unknownZone && !timeTouched.current && <p className="citizen-hint">{t('Giờ chụp được điền từ ảnh.', 'Capture time filled from the photo.')}</p>}
+        {observed && !unknownZone && !timeTouched.current && (
+          <p className="citizen-hint">{t('Giờ chụp được điền từ ảnh.', 'Capture time filled from the photo.')}</p>
+        )}
       </section>
       {error && (
         <p className="field-error" role="alert">
@@ -284,23 +291,22 @@ export function CitizenReportForm({
         </p>
       )}
       <div className="field-form-actions">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={busy || voiceBusy}
-        >
+        <button type="submit" className="button primary" disabled={busy || voiceBusy}>
           <UiIcon name="send" size={18} />
-          {t("Gửi ghi nhận", "Send report")}
+          {t('Gửi ghi nhận', 'Send report')}
         </button>
       </div>
-      {cameraOpen && <CameraCapture locale={locale} onCapture={(file, capture) => void attach([file], capture)} onClose={() => {restoreCameraFocus.current = true;setCameraOpen(false);}} />}
-      {preview && (
-        <PhotoPreview
-          photo={preview}
+      {cameraOpen && (
+        <CameraCapture
           locale={locale}
-          onClose={() => setPreview(null)}
+          onCapture={(file, capture) => void attach([file], capture)}
+          onClose={() => {
+            restoreCameraFocus.current = true;
+            setCameraOpen(false);
+          }}
         />
       )}
+      {preview && <PhotoPreview photo={preview} locale={locale} onClose={() => setPreview(null)} />}
     </form>
   );
 }

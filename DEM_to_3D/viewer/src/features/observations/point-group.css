@@ -46,8 +46,7 @@
 .point-group-hero[data-count='3'] {
   grid-template-columns: 2fr 1fr;
 }
-.point-group-hero:not([data-count='1']):not([data-count='2'])
-  > button:first-child {
+.point-group-hero:not([data-count='1']):not([data-count='2']) > button:first-child {
   grid-row: span 2;
 }
 .point-group-hero[data-count='4'] > button:last-child {
@@ -290,4 +289,3 @@
   color: var(--ws-muted);
   font-size: 11px;
 }
-

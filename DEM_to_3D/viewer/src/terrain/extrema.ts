@@ -48,15 +48,27 @@ export function smoothProfile(samples: ProfileSample[], windowM: number): Array<
 function prominence(values: Array<number | undefined>, index: number, kind: ExtremaKind, segment: number[]): number {
   const position = segment.indexOf(index);
   if (position < 0) return 0;
-  const left = segment.slice(0, position).map((item) => values[item]).filter((value): value is number => value !== undefined);
-  const right = segment.slice(position + 1).map((item) => values[item]).filter((value): value is number => value !== undefined);
+  const left = segment
+    .slice(0, position)
+    .map((item) => values[item])
+    .filter((value): value is number => value !== undefined);
+  const right = segment
+    .slice(position + 1)
+    .map((item) => values[item])
+    .filter((value): value is number => value !== undefined);
   if (!left.length || !right.length) return 0;
   return kind === 'peak'
     ? values[index]! - Math.max(Math.min(...left), Math.min(...right))
     : Math.min(Math.max(...left), Math.max(...right)) - values[index]!;
 }
 
-function refineRawIndex(samples: ProfileSample[], segment: number[], candidateIndex: number, kind: ExtremaKind, windowM: number): number {
+function refineRawIndex(
+  samples: ProfileSample[],
+  segment: number[],
+  candidateIndex: number,
+  kind: ExtremaKind,
+  windowM: number
+): number {
   const candidateDistance = samples[candidateIndex].distance;
   const radius = Math.max(windowM / 2, 0);
   const nearby = segment.filter((index) => Math.abs(samples[index].distance - candidateDistance) <= radius);
@@ -68,14 +80,16 @@ function refineRawIndex(samples: ProfileSample[], segment: number[], candidateIn
     if (kind === 'peak' && value < bestValue) return best;
     if (kind === 'valley' && value < bestValue) return index;
     if (kind === 'valley' && value > bestValue) return best;
-    return Math.abs(samples[index].distance - candidateDistance) < Math.abs(samples[best].distance - candidateDistance) ? index : best;
+    return Math.abs(samples[index].distance - candidateDistance) < Math.abs(samples[best].distance - candidateDistance)
+      ? index
+      : best;
   }, nearby[0]);
   return refined;
 }
 
 export function detectExtrema(
   samples: ProfileSample[],
-  options: { smoothingWindowM: number; minProminenceM: number; minDistanceM: number },
+  options: { smoothingWindowM: number; minProminenceM: number; minDistanceM: number }
 ): ExtremaPoint[] {
   const smoothed = smoothProfile(samples, options.smoothingWindowM);
   const result: ExtremaPoint[] = [];
@@ -87,11 +101,8 @@ export function detectExtrema(
       const current = smoothed[index];
       const after = smoothed[segment[position + 1]];
       if (before === undefined || current === undefined || after === undefined) continue;
-      const kind: ExtremaKind | undefined = before < current && current >= after
-        ? 'peak'
-        : before > current && current <= after
-          ? 'valley'
-          : undefined;
+      const kind: ExtremaKind | undefined =
+        before < current && current >= after ? 'peak' : before > current && current <= after ? 'valley' : undefined;
       if (!kind || prominence(smoothed, index, kind, segment) < options.minProminenceM) continue;
       const rawIndex = refineRawIndex(samples, segment, index, kind, options.smoothingWindowM);
       const candidate: ExtremaPoint = {
@@ -99,13 +110,14 @@ export function detectExtrema(
         index: rawIndex,
         distance: samples[rawIndex].distance,
         elevation: samples[rawIndex].elevation!,
-        smoothedElevation: current,
+        smoothedElevation: current
       };
       const previous = segmentResult[segmentResult.length - 1];
       if (previous && candidate.distance - previous.distance < options.minDistanceM) {
-        const replace = kind === 'peak'
-          ? candidate.smoothedElevation > previous.smoothedElevation
-          : candidate.smoothedElevation < previous.smoothedElevation;
+        const replace =
+          kind === 'peak'
+            ? candidate.smoothedElevation > previous.smoothedElevation
+            : candidate.smoothedElevation < previous.smoothedElevation;
         if (replace) segmentResult[segmentResult.length - 1] = candidate;
       } else {
         segmentResult.push(candidate);
@@ -118,7 +130,11 @@ export function detectExtrema(
 
 export function extremaWithSlopes(
   extrema: ExtremaPoint[],
-  slopeAt: (distance: number, side: 'approach' | 'departure') => { percent: number; angle: number } | null,
+  slopeAt: (distance: number, side: 'approach' | 'departure') => { percent: number; angle: number } | null
 ): ExtremaPoint[] {
-  return extrema.map((item) => ({ ...item, approachSlope: slopeAt(item.distance, 'approach'), departureSlope: slopeAt(item.distance, 'departure') }));
+  return extrema.map((item) => ({
+    ...item,
+    approachSlope: slopeAt(item.distance, 'approach'),
+    departureSlope: slopeAt(item.distance, 'departure')
+  }));
 }

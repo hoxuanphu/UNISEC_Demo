@@ -13,7 +13,12 @@ export function parseCoordinatePair(text: string): CoordinatePair | null {
   if (!wkt && !pair) return null;
   const latitude = Number(wkt ? wkt[2] : pair![1]);
   const longitude = Number(wkt ? wkt[1] : pair![2]);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-    Math.abs(latitude) > 85.05112878 || Math.abs(longitude) > 180) return null;
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    Math.abs(latitude) > 85.05112878 ||
+    Math.abs(longitude) > 180
+  )
+    return null;
   return { latitude, longitude };
 }

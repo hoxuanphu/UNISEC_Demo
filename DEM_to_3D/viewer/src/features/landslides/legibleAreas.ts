@@ -9,10 +9,15 @@ export function keepAreasLegible(map: L.Map, areas: L.Polygon[]): () => void {
     for (const area of areas) {
       const bounds = area.getBounds();
       if (!bounds.isValid()) continue;
-      const size = map.latLngToLayerPoint(bounds.getSouthEast()).subtract(map.latLngToLayerPoint(bounds.getNorthWest()));
+      const size = map
+        .latLngToLayerPoint(bounds.getSouthEast())
+        .subtract(map.latLngToLayerPoint(bounds.getNorthWest()));
       area.getElement()?.classList.toggle('is-too-small', Math.max(size.x, size.y) < LEGIBLE_AREA_PX);
     }
   };
-  update(); map.on('zoomend', update);
-  return () => { map.off('zoomend', update); };
+  update();
+  map.on('zoomend', update);
+  return () => {
+    map.off('zoomend', update);
+  };
 }

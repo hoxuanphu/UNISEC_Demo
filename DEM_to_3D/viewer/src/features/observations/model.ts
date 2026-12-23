@@ -81,9 +81,7 @@ export function validPhoto(raw: unknown): raw is FieldPhoto {
     !Array.isArray(p.exif) &&
     Object.keys(p.exif).length <= 20 &&
     Object.values(p.exif).every(
-      (v) =>
-        (typeof v === 'string' && v.length <= 200) ||
-        (typeof v === 'number' && Number.isFinite(v))
+      (v) => (typeof v === 'string' && v.length <= 200) || (typeof v === 'number' && Number.isFinite(v))
     )
   );
 }
@@ -103,10 +101,7 @@ export function validateObservation(raw: unknown): FieldObservation {
       (captureTime(o.observedLocalTime)?.local !== o.observedLocalTime ||
         !!captureTime(o.observedLocalTime)?.instant ||
         !!o.observedAt)) ||
-    (o.accuracyM !== null &&
-      (typeof o.accuracyM !== 'number' ||
-        !Number.isFinite(o.accuracyM) ||
-        o.accuracyM < 0)) ||
+    (o.accuracyM !== null && (typeof o.accuracyM !== 'number' || !Number.isFinite(o.accuracyM) || o.accuracyM < 0)) ||
     o.status !== 'unreviewed' ||
     typeof o.updatedAt !== 'string' ||
     !Number.isFinite(Date.parse(o.updatedAt)) ||
@@ -129,12 +124,8 @@ export function observationOf(record: GeometryRecord): FieldObservation | null {
     return null;
   }
 }
-export function annotateRecord(
-  record: GeometryRecord,
-  observation: FieldObservation
-): GeometryRecord {
-  if (record.feature.geometry.type !== 'Point')
-    throw new Error('Field observation requires a point');
+export function annotateRecord(record: GeometryRecord, observation: FieldObservation): GeometryRecord {
+  if (record.feature.geometry.type !== 'Point') throw new Error('Field observation requires a point');
   return {
     ...record,
     feature: {

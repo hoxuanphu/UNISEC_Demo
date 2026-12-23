@@ -7,7 +7,11 @@ describe('conditional travel estimates', () => {
     const routes = buildScenarioRoutes(initialRoadSegments);
     const nk = routes.get('NK')!;
     expect(estimateTravel(nk.direct!, preparedPacket.routingAssumptions)).toBeUndefined();
-    expect(estimateTravel(nk.candidate!, preparedPacket.routingAssumptions)).toEqual({ mode: 'foot', minMinutes: 170, maxMinutes: 290 });
+    expect(estimateTravel(nk.candidate!, preparedPacket.routingAssumptions)).toEqual({
+      mode: 'foot',
+      minMinutes: 170,
+      maxMinutes: 290
+    });
   });
   it('uses a walking assumption for an unverified mountain track', () => {
     const route = buildScenarioRoutes(initialRoadSegments).get('LM')!.candidate!;

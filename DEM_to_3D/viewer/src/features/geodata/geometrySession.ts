@@ -1,9 +1,4 @@
-import {
-  GeometryError,
-  isPolygon,
-  type GeometryRecord,
-  type GeometryRole
-} from '../../geo/vector/types';
+import { GeometryError, isPolygon, type GeometryRecord, type GeometryRole } from '../../geo/vector/types';
 import { remapFieldAreas } from '../observations/fieldAreas';
 import { landslideAreaKey, remapLandslideEvidence } from '../../domain/landslides/landslideAreas';
 import { GEOMETRY_LIMITS, textBytes } from '../../geo/vector/limits';
@@ -20,22 +15,29 @@ export function createGeometryRecords(
 ): GeometryRecord[] {
   const importedAt = new Date().toISOString();
   const firstPolygon = parsed.features.findIndex((feature) => isPolygon(feature.geometry));
-  return remapLandslideEvidence(remapFieldAreas(parsed.features.map((feature, index) => ({
-    id: crypto.randomUUID(),
-    name: String(feature.properties.name || `${sourceName} ${index + 1}`).slice(0, 160),
-    feature,
-    role: feature.properties[landslideAreaKey] != null ? 'reference' : !isPolygon(feature.geometry)
-      ? 'reference'
-      : role === 'auto'
-        ? ['aoi', 'footprint'].includes(String(feature.properties.geometryRole))
-          ? (feature.properties.geometryRole as GeometryRole)
-          : 'reference'
-        : role === 'aoi' && index !== firstPolygon
-          ? 'reference'
-          : role,
-    visible: true,
-    source: { name: sourceName, format: parsed.format, importedAt }
-  }))));
+  return remapLandslideEvidence(
+    remapFieldAreas(
+      parsed.features.map((feature, index) => ({
+        id: crypto.randomUUID(),
+        name: String(feature.properties.name || `${sourceName} ${index + 1}`).slice(0, 160),
+        feature,
+        role:
+          feature.properties[landslideAreaKey] != null
+            ? 'reference'
+            : !isPolygon(feature.geometry)
+              ? 'reference'
+              : role === 'auto'
+                ? ['aoi', 'footprint'].includes(String(feature.properties.geometryRole))
+                  ? (feature.properties.geometryRole as GeometryRole)
+                  : 'reference'
+                : role === 'aoi' && index !== firstPolygon
+                  ? 'reference'
+                  : role,
+        visible: true,
+        source: { name: sourceName, format: parsed.format, importedAt }
+      }))
+    )
+  );
 }
 
 /** Check each record separately so repeated KML metadata cannot allocate a huge JSON string. */
@@ -47,13 +49,10 @@ export function validateGeometryStorageBudget(records: GeometryRecord[]): void {
   }
 }
 
-export function addGeometryRecords(
-  previous: GeometryRecord[],
-  additions: GeometryRecord[]
-): GeometryRecord[] {
+export function addGeometryRecords(previous: GeometryRecord[], additions: GeometryRecord[]): GeometryRecord[] {
   const ids = [...previous, ...additions].map((record) => record.id);
   if (new Set(ids).size !== ids.length) throw new GeometryError('storage');
-  validateGeometryBudget([...previous, ...additions].map(record => record.feature.geometry));
+  validateGeometryBudget([...previous, ...additions].map((record) => record.feature.geometry));
   const replacesAoi = additions.some((record) => record.role === 'aoi');
   let aoiFound = false;
   const combined = [
@@ -73,7 +72,7 @@ export function addGeometryRecords(
 
 export function restoreGeometryRecords(raw: unknown): GeometryRecord[] {
   if (!Array.isArray(raw) || raw.length > GEOMETRY_LIMITS.features) throw new GeometryError('storage');
-  validateGeometryBudget(raw.map(record => record?.feature?.geometry));
+  validateGeometryBudget(raw.map((record) => record?.feature?.geometry));
   const ids = new Set<string>();
   let aois = 0;
   const records = raw.map((record) => {
@@ -95,10 +94,13 @@ export function restoreGeometryRecords(raw: unknown): GeometryRecord[] {
     if (record.role !== 'reference' && !isPolygon(geometry)) throw new GeometryError('storage');
     if (record.role === 'aoi' && ++aois > 1) throw new GeometryError('storage');
     const properties = record.feature?.properties;
-    if (!properties || typeof properties !== 'object' || Array.isArray(properties))
-      throw new GeometryError('storage');
+    if (!properties || typeof properties !== 'object' || Array.isArray(properties)) throw new GeometryError('storage');
     const featureId = record.feature?.id;
-    if (featureId !== undefined && typeof featureId !== 'string' && !(typeof featureId === 'number' && Number.isFinite(featureId))) {
+    if (
+      featureId !== undefined &&
+      typeof featureId !== 'string' &&
+      !(typeof featureId === 'number' && Number.isFinite(featureId))
+    ) {
       throw new GeometryError('storage');
     }
     return {

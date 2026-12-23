@@ -1,5 +1,12 @@
-.scene-catalog { min-width: 0; padding: 0; margin: 0; border: 0; }
-.catalog-source { padding: 0 20px 16px; }
+.scene-catalog {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.catalog-source {
+  padding: 0 20px 16px;
+}
 .scene-catalog form {
   margin-top: 14px;
 }
@@ -83,8 +90,14 @@
   text-align: left;
   font-size: 12px;
 }
-.catalog-selected-name strong { font-size: 12px; font-weight: 500; }
-.catalog-selected-name time { color: var(--ws-muted); font-size: 11px; }
+.catalog-selected-name strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.catalog-selected-name time {
+  color: var(--ws-muted);
+  font-size: 11px;
+}
 .catalog-selection .geodata-actions {
   margin-top: 12px;
 }
@@ -232,8 +245,12 @@
   animation: catalog-thumb-loading 1.4s linear infinite;
 }
 @keyframes catalog-thumb-loading {
-  to { background-position: -200% 0; }
+  to {
+    background-position: -200% 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .catalog-thumb:has(img) { animation: none; }
+  .catalog-thumb:has(img) {
+    animation: none;
+  }
 }

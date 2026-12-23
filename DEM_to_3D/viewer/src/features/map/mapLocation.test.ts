@@ -4,8 +4,10 @@ import { readMapLocation, readTerrainLocation } from './mapLocation';
 
 const metadata = {
   crs: { authority: 'EPSG', code: 32648, proj4: '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs' },
-  grid: { shape: [2, 2] }, grid_transform: { a: 1, b: 0, c: 499999, d: 0, e: -1, f: 1 },
-  world_origin: { x: 500000, y: 0 }, elevation: { base_elevation: 10, exaggeration: 5 }
+  grid: { shape: [2, 2] },
+  grid_transform: { a: 1, b: 0, c: 499999, d: 0, e: -1, f: 1 },
+  world_origin: { x: 500000, y: 0 },
+  elevation: { base_elevation: 10, exaggeration: 5 }
 } as TerrainMetadata;
 const terrain: TerrainData = { metadata, grid: new Float32Array([10, 20, 30, 40]), gridBuffer: new ArrayBuffer(16) };
 
@@ -26,7 +28,17 @@ describe('map location', () => {
     expect(readMapLocation(20, 105, null)).toEqual({ latitude: 20, longitude: 105 });
   });
   it('uses the picked 3D model CRS for geographic coordinates', () => {
-    const point = readTerrainLocation({ projected: { x: 500000, y: 0 }, scene: { x: 0, y: 75, z: 0 }, elevation: 25, row: 0, column: 0, interpolated: true }, metadata)!;
+    const point = readTerrainLocation(
+      {
+        projected: { x: 500000, y: 0 },
+        scene: { x: 0, y: 75, z: 0 },
+        elevation: 25,
+        row: 0,
+        column: 0,
+        interpolated: true
+      },
+      metadata
+    )!;
     expect(point.latitude).toBeCloseTo(0, 6);
     expect(point.longitude).toBeCloseTo(105, 6);
     expect(point.elevation).toBe(25);

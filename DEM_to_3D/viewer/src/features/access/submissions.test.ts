@@ -33,9 +33,7 @@ describe('demo personas and field report ownership', () => {
   it('allows managers and the owner of a pending report, not other residents', () => {
     expect(canEditSubmission(resident, record)).toBe(true);
     expect(canEditSubmission({ ...resident, id: 'other' }, record)).toBe(false);
-    expect(
-      canEditSubmission({ ...resident, id: 'manager', role: 'manager' }, record)
-    ).toBe(true);
+    expect(canEditSubmission({ ...resident, id: 'manager', role: 'manager' }, record)).toBe(true);
   });
   it('requires a reviewed report to be amended by a coordinator', () => {
     const checked = {

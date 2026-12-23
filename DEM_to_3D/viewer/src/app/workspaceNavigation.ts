@@ -16,12 +16,23 @@ export type WorkspaceNavigation = {
 };
 
 export const initialWorkspaceNavigation: WorkspaceNavigation = {
-  view: 'incident', selectedCommunityId: null, selectedRouteType: 'candidate', routeSectionId: null,
+  view: 'incident',
+  selectedCommunityId: null,
+  selectedRouteType: 'candidate',
+  routeSectionId: null,
   objectIds: { incident: null, impact: null, rescue: null },
-  detailTab: 'decision', roadFilter: 'all', communityFilter: 'all', roadQuery: '', communityQuery: '', impactTab: 'roads'
+  detailTab: 'decision',
+  roadFilter: 'all',
+  communityFilter: 'all',
+  roadQuery: '',
+  communityQuery: '',
+  impactTab: 'roads'
 };
 
-type Filters = Pick<WorkspaceNavigation, 'roadFilter' | 'communityFilter' | 'roadQuery' | 'communityQuery' | 'impactTab' | 'detailTab' | 'selectedRouteType'>;
+type Filters = Pick<
+  WorkspaceNavigation,
+  'roadFilter' | 'communityFilter' | 'roadQuery' | 'communityQuery' | 'impactTab' | 'detailTab' | 'selectedRouteType'
+>;
 export type NavigationAction =
   | { type: 'select-community'; id: string }
   | { type: 'inspect-object'; id: string }
@@ -35,12 +46,15 @@ export type NavigationAction =
 
 export function selectedMapObject(state: WorkspaceNavigation): string | null {
   return state.view === 'priority'
-    ? state.selectedCommunityId && state.detailTab === 'decision' && state.routeSectionId ? `road:${state.routeSectionId}` : null
+    ? state.selectedCommunityId && state.detailTab === 'decision' && state.routeSectionId
+      ? `road:${state.routeSectionId}`
+      : null
     : state.objectIds[state.view];
 }
 
 function clearDetail(state: WorkspaceNavigation, view: WorkspaceView): WorkspaceNavigation {
-  return view === 'priority' ? { ...state, selectedCommunityId: null, routeSectionId: null }
+  return view === 'priority'
+    ? { ...state, selectedCommunityId: null, routeSectionId: null }
     : { ...state, objectIds: { ...state.objectIds, [view]: null } };
 }
 
@@ -49,28 +63,59 @@ export function workspaceNavigationReducer(state: WorkspaceNavigation, action: N
   switch (action.type) {
     case 'select-community': {
       if (state.selectedCommunityId === action.id) return { ...state, view: 'priority' };
-      return { ...state, view: 'priority', selectedCommunityId: action.id,
-        selectedRouteType: 'candidate', detailTab: 'decision', routeSectionId: null };
+      return {
+        ...state,
+        view: 'priority',
+        selectedCommunityId: action.id,
+        selectedRouteType: 'candidate',
+        detailTab: 'decision',
+        routeSectionId: null
+      };
     }
     case 'inspect-object': {
       // Roads and hazards belong to the road tab, teams to the rescue tab. Other places open where
       // the user already is, so picking a staging site from the road or rescue tab does not switch tabs.
-      const owner: ObjectView = action.id.startsWith('device:') ? 'incident' : action.id.startsWith('team:') ? 'rescue'
-        : action.id.startsWith('road:') || action.id.startsWith('hazard:') || state.view === 'impact' ? 'impact'
-        : state.view === 'rescue' ? 'rescue' : 'incident';
+      const owner: ObjectView = action.id.startsWith('device:')
+        ? 'incident'
+        : action.id.startsWith('team:')
+          ? 'rescue'
+          : action.id.startsWith('road:') || action.id.startsWith('hazard:') || state.view === 'impact'
+            ? 'impact'
+            : state.view === 'rescue'
+              ? 'rescue'
+              : 'incident';
       return { ...state, view: owner, objectIds: { ...state.objectIds, [owner]: action.id } };
     }
     case 'view': {
       const next = action.list || action.view === state.view ? clearDetail(state, action.view) : state;
       return { ...next, view: action.view };
     }
-    case 'route-section': return state.selectedCommunityId ? { ...state, view: 'priority', detailTab: 'decision', routeSectionId: action.id } : state;
-    case 'close-community': return clearDetail(state, 'priority');
-    case 'close-object': return state.view === 'priority' ? state : clearDetail(state, state.view);
-    case 'filters': return { ...state, ...action.values,
-      routeSectionId: action.values.selectedRouteType !== undefined && action.values.selectedRouteType !== state.selectedRouteType
-        ? null : state.routeSectionId };
-    case 'road-list': return { ...clearDetail(state, 'impact'), view: 'impact', impactTab: 'roads', roadFilter: action.filter, roadQuery: '' };
-    case 'reset': return initialWorkspaceNavigation;
+    case 'route-section':
+      return state.selectedCommunityId
+        ? { ...state, view: 'priority', detailTab: 'decision', routeSectionId: action.id }
+        : state;
+    case 'close-community':
+      return clearDetail(state, 'priority');
+    case 'close-object':
+      return state.view === 'priority' ? state : clearDetail(state, state.view);
+    case 'filters':
+      return {
+        ...state,
+        ...action.values,
+        routeSectionId:
+          action.values.selectedRouteType !== undefined && action.values.selectedRouteType !== state.selectedRouteType
+            ? null
+            : state.routeSectionId
+      };
+    case 'road-list':
+      return {
+        ...clearDetail(state, 'impact'),
+        view: 'impact',
+        impactTab: 'roads',
+        roadFilter: action.filter,
+        roadQuery: ''
+      };
+    case 'reset':
+      return initialWorkspaceNavigation;
   }
 }

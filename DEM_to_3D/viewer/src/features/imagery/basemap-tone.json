@@ -3,14 +3,8 @@
   "purpose": "Display-only basemap RGB to Planet canopy; Planet source pixels unchanged",
   "planetSha256": "de1ad143cd54954d089afd9e603b7b0fae1c4b789f6bfe088eafcdfb27b36857",
   "bounds": [
-    [
-      21.7250732,
-      104.0206057
-    ],
-    [
-      21.8195834,
-      104.0676166
-    ]
+    [21.7250732, 104.0206057],
+    [21.8195834, 104.0676166]
   ],
   "reference": {
     "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -110,32 +104,20 @@
   },
   "exclusions": "Both images: dark, bright, non-green pixels; original KML extents buffered by ~60 m. RGB heuristics, not a certified cloud mask.",
   "esri": {
-    "gamma": [
-      1.4122,
-      1.344195,
-      1.100042
-    ],
+    "gamma": [1.4122, 1.344195, 1.100042],
     "samples": 53912,
     "medianCanopyDifferenceBefore": 18.666666666666668,
     "medianCanopyDifferenceAfter": 1.1842378929335002e-15
   },
   "prepared": {
-    "gamma": [
-      1.8,
-      1.8,
-      1.748442
-    ],
+    "gamma": [1.8, 1.8, 1.748442],
     "samples": 39555,
     "medianCanopyDifferenceBefore": 47.333333333333336,
     "medianCanopyDifferenceAfter": 1.2639218327602701
   },
   "preparedAssetId": "che_tao_v2_tex",
   "context": {
-    "gamma": [
-      1.736913,
-      1.705228,
-      1.689222
-    ],
+    "gamma": [1.736913, 1.705228, 1.689222],
     "samples": 59743,
     "medianCanopyDifferenceBefore": 43.333333333333336,
     "medianCanopyDifferenceAfter": 1.1842378929335002e-15,

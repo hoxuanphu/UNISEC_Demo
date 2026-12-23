@@ -7,14 +7,8 @@ import {
   observationKey,
   type FieldObservation
 } from './model';
-import {
-  createGeometryRecords,
-  restoreGeometryRecords
-} from '../geodata/geometrySession';
-import {
-  exportGeometryGeoJSON,
-  exportGeometryKml
-} from '../geodata/geometryExports';
+import { createGeometryRecords, restoreGeometryRecords } from '../geodata/geometrySession';
+import { exportGeometryGeoJSON, exportGeometryKml } from '../geodata/geometryExports';
 const original = createGeometryRecords(
   {
     features: [
@@ -48,13 +42,9 @@ describe('field observation contract', () => {
     expect(record.feature.geometry).toEqual(original.feature.geometry);
     expect(record.feature.properties.sample).toBe(42);
     expect(original.feature.properties[observationKey]).toBeUndefined();
-    expect(observationOf(restoreGeometryRecords([record])[0])).toEqual(
-      observation
-    );
+    expect(observationOf(restoreGeometryRecords([record])[0])).toEqual(observation);
     const exported = JSON.parse(exportGeometryGeoJSON([record]));
-    expect(exported.features[0].properties[observationKey]).toEqual(
-      observation
-    );
+    expect(exported.features[0].properties[observationKey]).toEqual(observation);
     expect(exportGeometryKml([record])).toContain('dearObservation');
     expect(
       observationOf({
@@ -69,9 +59,7 @@ describe('field observation contract', () => {
   it('does not promote an unreviewed observation to an incident hazard or AOI', () => {
     const record = annotateRecord(original, observation);
     expect(record.role).toBe('reference');
-    expect(() =>
-      validateObservation({ ...observation, status: 'confirmed' })
-    ).toThrow();
+    expect(() => validateObservation({ ...observation, status: 'confirmed' })).toThrow();
     expect(() =>
       annotateRecord(
         {
@@ -105,19 +93,11 @@ describe('field observation contract', () => {
       exif: { latitude: 21, longitude: 104 }
     };
     expect(validPhoto(photo)).toBe(true);
-    for (const preview of [
-      'https://example.com/track.jpg',
-      'data:image/svg+xml,<svg/>',
-      'javascript:alert(1)'
-    ])
+    for (const preview of ['https://example.com/track.jpg', 'data:image/svg+xml,<svg/>', 'javascript:alert(1)'])
       expect(validPhoto({ ...photo, preview })).toBe(false);
     expect(validPhoto({ ...photo, exif: { ISO: Infinity } })).toBe(false);
-    expect(() =>
-      validateObservation({ ...observation, accuracyM: -1 })
-    ).toThrow();
-    expect(() =>
-      validateObservation({ ...observation, photos: [photo, photo] })
-    ).toThrow();
+    expect(() => validateObservation({ ...observation, accuracyM: -1 })).toThrow();
+    expect(() => validateObservation({ ...observation, photos: [photo, photo] })).toThrow();
   });
   it('treats malformed imported observation metadata as plain reference data', () => {
     expect(

@@ -27,11 +27,7 @@ export function useGeometryEditor() {
     latest.current = next;
     setHistory(next);
   };
-  const start = (
-    next: GeometryMode,
-    id: string | null = null,
-    geometry: VectorGeometry | null = null
-  ) => {
+  const start = (next: GeometryMode, id: string | null = null, geometry: VectorGeometry | null = null) => {
     const state = {
       past: [] as Draft[],
       present: {
@@ -74,7 +70,10 @@ export function useGeometryEditor() {
           geometry: moveVertex(current.geometry, path, point)
         });
     },
-    translate: (dx: number, dy: number) => { const current=latest.current.present; if(current.geometry) change({...current,geometry:translateGeometry(current.geometry,dx,dy)}); },
+    translate: (dx: number, dy: number) => {
+      const current = latest.current.present;
+      if (current.geometry) change({ ...current, geometry: translateGeometry(current.geometry, dx, dy) });
+    },
     result: () =>
       mode === 'edit'
         ? validateGeometry(latest.current.present.geometry)

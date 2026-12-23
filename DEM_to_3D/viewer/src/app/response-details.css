@@ -11,10 +11,7 @@
   right: 16px;
   bottom: auto;
   max-height: var(--response-detail-max-height, calc(100% - var(--size-workspace-toolbar) - 116px));
-  width: min(
-    var(--response-detail-width),
-    calc(100% - var(--panel-width, var(--size-panel-left)) - 96px)
-  );
+  width: min(var(--response-detail-width), calc(100% - var(--panel-width, var(--size-panel-left)) - 96px));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -30,9 +27,7 @@
 }
 /* Short windows scroll within the inspector; map references keep their corner. */
 /* One information pane when a resized list leaves insufficient space for the dock. */
-.workspace[data-response-layout='pane'][data-response-detail='true']
-  .work-area
-  > .sidebar {
+.workspace[data-response-layout='pane'][data-response-detail='true'] .work-area > .sidebar {
   visibility: hidden;
 }
 .workspace[data-response-layout='pane'] .response-detail-dock {
@@ -55,8 +50,20 @@
   .workspace[data-mobile='map'] .response-detail-dock {
     display: none;
   }
-  .workspace .response-detail-dock { position:relative; grid-column:1; grid-row:2; inset:auto; width:auto; min-width:0; max-height:none; border-radius:0; box-shadow:none; }
-  .workspace[data-response-detail="true"] .work-area > .sidebar { visibility:hidden; }
+  .workspace .response-detail-dock {
+    position: relative;
+    grid-column: 1;
+    grid-row: 2;
+    inset: auto;
+    width: auto;
+    min-width: 0;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .workspace[data-response-detail='true'] .work-area > .sidebar {
+    visibility: hidden;
+  }
 }
 
 #response-panel .impact-row[aria-pressed='true'] {
@@ -68,44 +75,157 @@
 }
 
 /* Dock geometry only; the panel's visual language lives in styles/sheet.css. */
-.response-detail-dock { --sheet-inset: var(--detail-inset); }
-.response-detail-dock .sidebar-top { flex:none; }
-.response-detail-dock .sidebar-scroll { flex:1; min-height:0; }
-.workspace[data-response-layout='dock'] .response-detail-dock .sidebar-scroll { flex:0 1 auto; }
-.road-status-edit-trigger { display:inline-flex; align-items:center; gap:8px; min-height:36px; font-size:13px; }
-.object-profile-tools .button { display:inline-flex; align-items:center; gap:8px; margin:0; }
+.response-detail-dock {
+  --sheet-inset: var(--detail-inset);
+}
+.response-detail-dock .sidebar-top {
+  flex: none;
+}
+.response-detail-dock .sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.workspace[data-response-layout='dock'] .response-detail-dock .sidebar-scroll {
+  flex: 0 1 auto;
+}
+.road-status-edit-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.object-profile-tools .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
 
-.response-detail-edit { flex:none; padding:10px var(--detail-inset); border-top:1px solid var(--ws-line); background:var(--ws-surface); }
-.response-detail-edit .button { display:inline-flex; align-items:center; gap:6px; min-height:34px; border-radius:3px; background:none; font-size:13px; }
-.response-detail-edit .button:hover { background:var(--hover); }
+.response-detail-edit {
+  flex: none;
+  padding: 10px var(--detail-inset);
+  border-top: 1px solid var(--ws-line);
+  background: var(--ws-surface);
+}
+.response-detail-edit .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  border-radius: 3px;
+  background: none;
+  font-size: 13px;
+}
+.response-detail-edit .button:hover {
+  background: var(--hover);
+}
 
-:is(.map-area, .response-detail-dock) .field-map-card { display:flex; flex-direction:column; padding:0; overflow:hidden; }
-:is(.map-area, .response-detail-dock) .field-map-card > header { flex:none; margin:0; padding:18px 20px 8px; background:var(--ws-surface); }
-:is(.map-area, .response-detail-dock) .field-map-card > header h2 { margin:0; font-size:20px; line-height:1.3; }
-.field-map-card-body { flex:1; min-height:0; overflow:auto; padding:8px 20px 20px; }
-.field-map-card-body .field-metadata { gap:10px; margin:16px 0; font-size:13px; }
-.field-map-card-body .field-metadata > div { grid-template-columns:104px minmax(0,1fr); gap:12px; }
-.field-map-card-body .field-metadata a { color:var(--ws-text); text-decoration-color:var(--ws-muted); text-underline-offset:3px; overflow-wrap:anywhere; }
-:is(.map-area, .response-detail-dock) .field-map-card > footer { flex:none; padding:10px 20px; border-top:1px solid var(--ws-line); background:var(--ws-surface); }
-.field-map-card > footer .button { font-size:13px; min-height:34px; }
+:is(.map-area, .response-detail-dock) .field-map-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+:is(.map-area, .response-detail-dock) .field-map-card > header {
+  flex: none;
+  margin: 0;
+  padding: 18px 20px 8px;
+  background: var(--ws-surface);
+}
+:is(.map-area, .response-detail-dock) .field-map-card > header h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.field-map-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 20px 20px;
+}
+.field-map-card-body .field-metadata {
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.field-map-card-body .field-metadata > div {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 12px;
+}
+.field-map-card-body .field-metadata a {
+  color: var(--ws-text);
+  text-decoration-color: var(--ws-muted);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+:is(.map-area, .response-detail-dock) .field-map-card > footer {
+  flex: none;
+  padding: 10px 20px;
+  border-top: 1px solid var(--ws-line);
+  background: var(--ws-surface);
+}
+.field-map-card > footer .button {
+  font-size: 13px;
+  min-height: 34px;
+}
 
-.map-reference-credit { position:absolute; right:44px; bottom:3px; width:max-content; max-width:calc(100vw - 88px); padding:2px 5px; background:var(--ws-surface); color:var(--ws-muted); font-size:10px; }
+.map-reference-credit {
+  position: absolute;
+  right: 44px;
+  bottom: 3px;
+  width: max-content;
+  max-width: calc(100vw - 88px);
+  padding: 2px 5px;
+  background: var(--ws-surface);
+  color: var(--ws-muted);
+  font-size: 10px;
+}
 
-@media (max-width:380px) { .response-detail-dock { --detail-inset:16px; } }
-@media (max-width:900px) { .workspace .response-detail-dock { border-radius:0; } }
+@media (max-width: 380px) {
+  .response-detail-dock {
+    --detail-inset: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .workspace .response-detail-dock {
+    border-radius: 0;
+  }
+}
 
 /* Imported areas and field observations share the same detail dock as incident objects. */
 .workspace-shell .response-detail-dock > .field-map-card.is-docked {
-  position:static; display:flex; flex-direction:column; flex:1; min-height:0;
-  inset:auto; width:100%; max-height:none; overflow:hidden; padding:0;
-  border:0; border-radius:0; box-shadow:none; background:transparent;
+  position: static;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  inset: auto;
+  width: 100%;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
 }
-.workspace[data-response-layout='dock'] .response-detail-dock > .field-map-card.is-docked { flex:0 1 auto; }
-.response-detail-dock .field-map-card-body { padding:8px var(--detail-inset) 20px; }
-.response-detail-dock .field-map-card-head .key-facts { margin-top:14px; }
+.workspace[data-response-layout='dock'] .response-detail-dock > .field-map-card.is-docked {
+  flex: 0 1 auto;
+}
+.response-detail-dock .field-map-card-body {
+  padding: 8px var(--detail-inset) 20px;
+}
+.response-detail-dock .field-map-card-head .key-facts {
+  margin-top: 14px;
+}
 
-.response-detail-dock :is(h1,h2)[tabindex="-1"]:focus { outline:none; }
+.response-detail-dock :is(h1, h2)[tabindex='-1']:focus {
+  outline: none;
+}
 
 /* The case is the current task; its header replaces the compass while it is open. */
 .workspace[data-response-detail='true'] .map-north,
-.map-area:has(.household-card,.local-road-card,.local-area-card,.point-group-card) .map-north { display:none; }
+.map-area:has(.household-card, .local-road-card, .local-area-card, .point-group-card) .map-north {
+  display: none;
+}

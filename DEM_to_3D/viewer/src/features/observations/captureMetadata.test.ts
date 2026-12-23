@@ -27,13 +27,9 @@ describe('capture time provenance', () => {
     ).toBe('');
   });
   it('resolves a recorded EXIF offset and embedded ISO offset', () => {
-    expect(captureTime('2026:09:29 08:30:15', '+07:00')?.instant).toBe(
-      '2026-09-29T01:30:15.000Z'
-    );
+    expect(captureTime('2026:09:29 08:30:15', '+07:00')?.instant).toBe('2026-09-29T01:30:15.000Z');
     expect(captureTime('2026-09-29T08:30:15.123+07:00')?.instant).toBe('2026-09-29T01:30:15.123Z');
-    expect(captureTime('2026-09-29T08:30:15+07:00')?.instant).toBe(
-      '2026-09-29T01:30:15.000Z'
-    );
+    expect(captureTime('2026-09-29T08:30:15+07:00')?.instant).toBe('2026-09-29T01:30:15.000Z');
   });
   it('rejects invalid days, offsets and ambiguous or date-only input', () => {
     for (const value of [
@@ -55,9 +51,7 @@ describe('capture time provenance', () => {
         observedLocalTime: '2026-09-29T08:30:15Z'
       })
     ).toThrow();
-    expect(() =>
-      validateObservation({ ...observation, observedAt: '2026-09-29T08:30:15' })
-    ).toThrow();
+    expect(() => validateObservation({ ...observation, observedAt: '2026-09-29T08:30:15' })).toThrow();
     expect(() =>
       validateObservation({
         ...observation,

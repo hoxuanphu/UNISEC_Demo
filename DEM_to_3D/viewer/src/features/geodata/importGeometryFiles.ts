@@ -18,7 +18,7 @@ export async function importGeometryFiles(files: File[], role: ImportRole): Prom
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
       additions.push(...createGeometryRecords(parseSpatialInput(text), file.name, role));
-      validateGeometryBudget(additions.map(record => record.feature.geometry));
+      validateGeometryBudget(additions.map((record) => record.feature.geometry));
     } catch (error) {
       throw new GeometryError(error instanceof GeometryError ? error.code : 'file', file.name);
     }

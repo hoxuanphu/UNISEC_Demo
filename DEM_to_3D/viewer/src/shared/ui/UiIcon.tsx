@@ -1,23 +1,12 @@
 import { createElement } from 'react';
-import {
-  carbonIcons,
-  type CarbonIcon,
-  type CarbonIconSize
-} from './carbonIconData';
+import { carbonIcons, type CarbonIcon, type CarbonIconSize } from './carbonIconData';
 
 /** Official IBM Carbon artwork; license and release provenance: vendor/carbon/. */
 export type UiIconName = keyof typeof carbonIcons;
 
-export function UiIcon({
-  name,
-  size = 20
-}: {
-  name: UiIconName;
-  size?: number;
-}): JSX.Element {
+export function UiIcon({ name, size = 20 }: { name: UiIconName; size?: number }): JSX.Element {
   if (name === 'route') return <RouteIcon size={size} />;
-  const artworkSize: CarbonIconSize =
-    size <= 16 ? 16 : size <= 20 ? 20 : size <= 24 ? 24 : 32;
+  const artworkSize: CarbonIconSize = size <= 16 ? 16 : size <= 20 ? 20 : size <= 24 ? 24 : 32;
   const icon: CarbonIcon = carbonIcons[name][artworkSize];
   return (
     <svg
@@ -31,9 +20,7 @@ export function UiIcon({
       aria-hidden="true"
       focusable="false"
     >
-      {icon.content.map((node, key) =>
-        createElement(node.elem, { ...node.attrs, key })
-      )}
+      {icon.content.map((node, key) => createElement(node.elem, { ...node.attrs, key }))}
     </svg>
   );
 }

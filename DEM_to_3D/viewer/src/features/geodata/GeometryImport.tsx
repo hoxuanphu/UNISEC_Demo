@@ -85,11 +85,7 @@ export function GeometryImport({
               multiple
               disabled={busy || disabled}
               accept=".kml,.geojson,.json,.wkt,.txt"
-              title={
-                busy
-                  ? t('Đang đọc tệp', 'Reading file')
-                  : t('Chọn hoặc kéo thả tệp', 'Choose or drop files')
-              }
+              title={busy ? t('Đang đọc tệp', 'Reading file') : t('Chọn hoặc kéo thả tệp', 'Choose or drop files')}
               hint="KML, GeoJSON, WKT"
               onFiles={async (files) => {
                 if (await onFiles(files, role)) setExpanded(false);
@@ -117,16 +113,11 @@ export function GeometryImport({
                 <label className="geodata-field">
                   {t('Nội dung', 'Input')}
                   <textarea
-                    aria-label={t(
-                      'Tọa độ, WKT hoặc GeoJSON',
-                      'Coordinates, WKT or GeoJSON'
-                    )}
+                    aria-label={t('Tọa độ, WKT hoặc GeoJSON', 'Coordinates, WKT or GeoJSON')}
                     value={text}
                     disabled={disabled || busy}
                     rows={5}
-                    placeholder={
-                      '21°45\'26.80"N 104°02\'48.44"E\n21.782919° N, 104.053554° E'
-                    }
+                    placeholder={'21°45\'26.80"N 104°02\'48.44"E\n21.782919° N, 104.053554° E'}
                     onChange={(event) => setText(event.target.value)}
                   />
                 </label>
@@ -136,11 +127,7 @@ export function GeometryImport({
                     'WGS84. Points: DD or DMS, one point per line. WKT/GeoJSON: longitude, latitude.'
                   )}
                 </p>
-                <button
-                  className="button primary"
-                  disabled={!text.trim() || busy || disabled}
-                  type="submit"
-                >
+                <button className="button primary" disabled={!text.trim() || busy || disabled} type="submit">
                   {t('Nhập', 'Import')}
                 </button>
               </form>
@@ -152,15 +139,11 @@ export function GeometryImport({
               <dd>{limits.inputBytes / 1_000_000} MB</dd>
               <dt>{t('Mỗi lần nhập', 'Per import')}</dt>
               <dd>
-                {limits.filesPerBatch} {t('tệp', 'files')},{' '}
-                {limits.batchBytes / 1_000_000} MB
+                {limits.filesPerBatch} {t('tệp', 'files')}, {limits.batchBytes / 1_000_000} MB
               </dd>
               <dt>{t('Mỗi phiên', 'Per workspace')}</dt>
               <dd>
-                {limits.features.toLocaleString(
-                  locale === 'vi' ? 'vi-VN' : 'en-US'
-                )}{' '}
-                {t('đối tượng', 'features')}
+                {limits.features.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} {t('đối tượng', 'features')}
               </dd>
             </dl>
           </div>

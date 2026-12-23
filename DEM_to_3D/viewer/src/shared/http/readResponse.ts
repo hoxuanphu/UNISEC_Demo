@@ -1,7 +1,16 @@
 /** Preserve the resource and HTTP status for actionable startup diagnostics. */
 export class DataRequestError extends Error {
-  constructor(public readonly url: string, public readonly status?: number, cause?: unknown) {
-    super(status ? `Data request failed (${status}): ${url}` : `Data request failed: ${url}${cause instanceof Error ? ` (${cause.message})` : ''}`, {cause});
+  constructor(
+    public readonly url: string,
+    public readonly status?: number,
+    cause?: unknown
+  ) {
+    super(
+      status
+        ? `Data request failed (${status}): ${url}`
+        : `Data request failed: ${url}${cause instanceof Error ? ` (${cause.message})` : ''}`,
+      { cause }
+    );
     this.name = 'DataRequestError';
   }
 }

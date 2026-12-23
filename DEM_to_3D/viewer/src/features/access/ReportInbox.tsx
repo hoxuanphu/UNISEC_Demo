@@ -37,18 +37,17 @@ export function ReportInbox({
   onEdit: (id: string) => void;
 }): JSX.Element {
   const m = accessMessages[locale];
-  const t = (vi: string, en: string) => locale === 'vi' ? vi : en;
+  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
   const [recordId, setRecordId] = useState<string | null>(null);
   const listRef = useRef<HTMLElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const reports = session.records
     .filter((r) => submissionOf(r))
-    .sort(
-      (a, b) =>
-        Date.parse(submissionOf(b)!.submittedAt) -
-        Date.parse(submissionOf(a)!.submittedAt)
-    );
-  const record = reports.find((r) => r.id === recordId) ?? reports.find(r => submissionOf(r)?.review.status === 'pending') ?? reports[0],
+    .sort((a, b) => Date.parse(submissionOf(b)!.submittedAt) - Date.parse(submissionOf(a)!.submittedAt));
+  const record =
+      reports.find((r) => r.id === recordId) ??
+      reports.find((r) => submissionOf(r)?.review.status === 'pending') ??
+      reports[0],
     submission = record && submissionOf(record),
     observation = record && observationOf(record);
   useEffect(() => {
@@ -57,7 +56,8 @@ export function ReportInbox({
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const reveal = () => list.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    const reveal = () =>
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     reveal();
     if (articleRef.current) articleRef.current.scrollTop = 0;
     const observer = new ResizeObserver(reveal);
@@ -78,11 +78,7 @@ export function ReportInbox({
             {m.incomingReports}
             {reports.length > 0 && <span className="inbox-count">({reports.length})</span>}
           </h2>
-          <button
-            className="icon-button"
-            onClick={onClose}
-            aria-label={m.closeInbox}
-          >
+          <button className="icon-button" onClick={onClose} aria-label={m.closeInbox}>
             <UiIcon name="close" />
           </button>
         </header>
@@ -97,11 +93,7 @@ export function ReportInbox({
                 const code = observationCode(item.id);
                 const name = reportTitle(item);
                 return (
-                  <button
-                    key={item.id}
-                    aria-pressed={record?.id === item.id}
-                    onClick={() => setRecordId(item.id)}
-                  >
+                  <button key={item.id} aria-pressed={record?.id === item.id} onClick={() => setRecordId(item.id)}>
                     {photo ? (
                       <img src={photo.preview} alt="" />
                     ) : (
@@ -112,14 +104,16 @@ export function ReportInbox({
                     <span className="inbox-item-text">
                       <strong title={`${name} (${code})`}>{name}</strong>
                       <small>{report.authorName}</small>
-                      <time dateTime={report.submittedAt}>{new Date(report.submittedAt).toLocaleString(
-                        locale === 'vi' ? 'vi-VN' : 'en-GB',
-                        { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }
-                      )}</time>
+                      <time dateTime={report.submittedAt}>
+                        {new Date(report.submittedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </time>
                     </span>
-                    <span
-                      className={'citizen-review is-' + report.review.status}
-                    >
+                    <span className={'citizen-review is-' + report.review.status}>
                       {reportReviewLabel(item, locale)}
                     </span>
                   </button>
@@ -130,8 +124,13 @@ export function ReportInbox({
               {record && submission ? (
                 <>
                   <div className="inbox-record-heading">
-                    <div><small className="inbox-record-code">{observationCode(record.id)}</small><h3>{reportTitle(record)}</h3></div>
-                    <span className={'citizen-review is-' + submission.review.status}>{reportReviewLabel(record, locale)}</span>
+                    <div>
+                      <small className="inbox-record-code">{observationCode(record.id)}</small>
+                      <h3>{reportTitle(record)}</h3>
+                    </div>
+                    <span className={'citizen-review is-' + submission.review.status}>
+                      {reportReviewLabel(record, locale)}
+                    </span>
                   </div>
                   <dl className="field-metadata">
                     <div>
@@ -140,11 +139,7 @@ export function ReportInbox({
                     </div>
                     <div>
                       <dt>{m.observedAt}</dt>
-                      <dd>
-                        {observation
-                          ? observationTimeLabel(observation, locale)
-                          : m.notRecorded}
-                      </dd>
+                      <dd>{observation ? observationTimeLabel(observation, locale) : m.notRecorded}</dd>
                     </div>
                     <div>
                       <dt>{m.reportedLocation}</dt>
@@ -155,28 +150,22 @@ export function ReportInbox({
                       </dd>
                     </div>
                   </dl>
-                  {submissionLocationLabel(record,locale)&&<p className="field-hint">{submissionLocationLabel(record,locale)}</p>}
-                  {observation?.note&&<p className="field-note">{observation.note}</p>}
-                  <VoicePlayback voice={observation?.voice} locale={locale}/>
+                  {submissionLocationLabel(record, locale) && (
+                    <p className="field-hint">{submissionLocationLabel(record, locale)}</p>
+                  )}
+                  {observation?.note && <p className="field-note">{observation.note}</p>}
+                  <VoicePlayback voice={observation?.voice} locale={locale} />
                   {observation && (
-                    <PhotoGallery
-                      photos={observation.photos}
-                      locale={locale}
-                      reported={reportPhotoContext(record)}
-                    />
+                    <PhotoGallery photos={observation.photos} locale={locale} reported={reportPhotoContext(record)} />
                   )}
                   <div className="geodata-actions">
-                    <button
-                      className="button"
-                      onClick={() => onShow(record.id)}
-                    >
-                      <UiIcon name="location" size={16}/>{m.showOnMap}
+                    <button className="button" onClick={() => onShow(record.id)}>
+                      <UiIcon name="location" size={16} />
+                      {m.showOnMap}
                     </button>
-                    <button
-                      className="button"
-                      onClick={() => onEdit(record.id)}
-                    >
-                      <UiIcon name="edit" size={16}/>{t('Mở hồ sơ', 'Open record')}
+                    <button className="button" onClick={() => onEdit(record.id)}>
+                      <UiIcon name="edit" size={16} />
+                      {t('Mở hồ sơ', 'Open record')}
                     </button>
                   </div>
                   <ReportReviewForm
@@ -193,9 +182,7 @@ export function ReportInbox({
                   />
                 </>
               ) : (
-                <p className="field-hint">
-                  {m.selectAReportToViewPhotosLocation}
-                </p>
+                <p className="field-hint">{m.selectAReportToViewPhotosLocation}</p>
               )}
             </article>
           </div>

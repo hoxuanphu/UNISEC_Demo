@@ -3,10 +3,7 @@ import type { Locale } from '../../types/dear';
 import { accessMessages } from './locales';
 import { submissionOf } from './submissions';
 
-export function reportReviewLabel(
-  record: GeometryRecord,
-  locale: Locale
-): string {
+export function reportReviewLabel(record: GeometryRecord, locale: Locale): string {
   const review = submissionOf(record)?.review;
   const m = accessMessages[locale];
   if (!review) return m.awaitingReview;

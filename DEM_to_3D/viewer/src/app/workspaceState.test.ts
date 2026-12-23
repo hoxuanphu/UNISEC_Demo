@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { initialWorkspaceNavigation as initial, selectedMapObject, workspaceNavigationReducer as navigate } from './workspaceNavigation';
+import {
+  initialWorkspaceNavigation as initial,
+  selectedMapObject,
+  workspaceNavigationReducer as navigate
+} from './workspaceNavigation';
 import { initialWorkspaceInteraction, workspaceInteractionReducer as interact } from './workspaceInteraction';
 
 describe('workspace navigation', () => {
-  it('opens a rescue team in the rescue tab while retaining the previous road selection',()=>{
-    const road=navigate(initial,{type:'inspect-object',id:'road:E1'});
-    const team=navigate(road,{type:'inspect-object',id:'team:CH-03'});
-    expect(team.view).toBe('rescue');expect(selectedMapObject(team)).toBe('team:CH-03');
-    const back=navigate(team,{type:'view',view:'impact'});
+  it('opens a rescue team in the rescue tab while retaining the previous road selection', () => {
+    const road = navigate(initial, { type: 'inspect-object', id: 'road:E1' });
+    const team = navigate(road, { type: 'inspect-object', id: 'team:CH-03' });
+    expect(team.view).toBe('rescue');
+    expect(selectedMapObject(team)).toBe('team:CH-03');
+    const back = navigate(team, { type: 'view', view: 'impact' });
     expect(selectedMapObject(back)).toBe('road:E1');
   });
   it('keeps road inspection inside the selected route and clears it when changing routes', () => {
@@ -92,11 +97,15 @@ describe('workspace navigation', () => {
   });
 
   it('opens a road count as the exact list, clearing stale detail and query', () => {
-    const state = navigate(navigate(initial, { type: 'inspect-object', id: 'hazard:B-2' }),
-      { type: 'filters', values: { roadQuery: 'old query', impactTab: 'hazards' } });
+    const state = navigate(navigate(initial, { type: 'inspect-object', id: 'hazard:B-2' }), {
+      type: 'filters',
+      values: { roadQuery: 'old query', impactTab: 'hazards' }
+    });
     const list = navigate(state, { type: 'road-list', filter: 'blocked' });
-    expect(list.view).toBe('impact'); expect(list.roadFilter).toBe('blocked');
-    expect(list.impactTab).toBe('roads'); expect(list.roadQuery).toBe('');
+    expect(list.view).toBe('impact');
+    expect(list.roadFilter).toBe('blocked');
+    expect(list.impactTab).toBe('roads');
+    expect(list.roadQuery).toBe('');
     expect(selectedMapObject(list)).toBeNull();
     expect(state.roadQuery).toBe('old query');
   });
@@ -107,7 +116,8 @@ describe('workspace interaction ownership', () => {
     let state = interact(initialWorkspaceInteraction, { type: 'map-mode', mode: '3d' });
     for (const tool of ['location', 'profile', 'measure'] as const) {
       state = interact(state, { type: 'toggle-tool', tool });
-      expect(state.tool).toBe(tool); expect(state.dialog).toBeNull();
+      expect(state.tool).toBe(tool);
+      expect(state.dialog).toBeNull();
     }
     expect(state.mapMode).toBe('2d');
     const help = interact(state, { type: 'dialog', dialog: 'help' });
@@ -134,20 +144,21 @@ describe('workspace interaction ownership', () => {
     let state = interact(initialWorkspaceInteraction, { type: 'toggle-tool', tool: 'profile' });
     state = interact(state, { type: 'map-mode', mode: '3d' });
     state = interact(state, { type: 'fallback-2d' });
-    expect(state.mapMode).toBe('2d'); expect(state.tool).toBe('profile');
+    expect(state.mapMode).toBe('2d');
+    expect(state.tool).toBe('profile');
     expect(state.fallbackVersion).toBe(1);
     expect(interact(state, { type: 'navigate' }).tool).toBe('browse');
     expect(interact(state, { type: 'reset' }).dialog).toBeNull();
   });
 });
 
-
-describe('tracked resident navigation',()=>{
-  it('opens a device in Incident and keeps the road selection for later',()=>{
-    const road=navigate(initial,{type:'inspect-object',id:'road:E8'});
-    const person=navigate(road,{type:'inspect-object',id:'device:GPS-AP01'});
-    expect(person.view).toBe('incident');expect(person.objectIds.impact).toBe('road:E8');
+describe('tracked resident navigation', () => {
+  it('opens a device in Incident and keeps the road selection for later', () => {
+    const road = navigate(initial, { type: 'inspect-object', id: 'road:E8' });
+    const person = navigate(road, { type: 'inspect-object', id: 'device:GPS-AP01' });
+    expect(person.view).toBe('incident');
+    expect(person.objectIds.impact).toBe('road:E8');
     expect(selectedMapObject(person)).toBe('device:GPS-AP01');
-    expect(selectedMapObject(navigate(person,{type:'close-object'}))).toBeNull();
+    expect(selectedMapObject(navigate(person, { type: 'close-object' }))).toBeNull();
   });
 });

@@ -15,20 +15,45 @@ const passable = (route: ScenarioRoute | null) => !!route && routeCondition(rout
 
 /** The commune's assembly points from `me`: reachable ones first by road length, then the rest by straight line. */
 export function safePlaces(roads: RoadSegment[], bases: readonly RescueBase[], me: Point): SafePlace[] {
-  return bases.map(base => {
-    const route = analyseRoadJourney(roads, { origin: me, source: 'device' }, { origin: base.projected, source: `site:${base.id}` }, true, ACCESS_M, 'conditions').route;
-    return { base, route: passable(route) ? route : null, straightM: Math.hypot(base.projected.x - me.x, base.projected.y - me.y) };
-  }).sort((a, b) => Number(!a.route) - Number(!b.route) || (a.route && b.route ? a.route.lengthKm - b.route.lengthKm : a.straightM - b.straightM));
+  return bases
+    .map((base) => {
+      const route = analyseRoadJourney(
+        roads,
+        { origin: me, source: 'device' },
+        { origin: base.projected, source: `site:${base.id}` },
+        true,
+        ACCESS_M,
+        'conditions'
+      ).route;
+      return {
+        base,
+        route: passable(route) ? route : null,
+        straightM: Math.hypot(base.projected.x - me.x, base.projected.y - me.y)
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(!a.route) - Number(!b.route) ||
+        (a.route && b.route ? a.route.lengthKm - b.route.lengthKm : a.straightM - b.straightM)
+    );
 }
 
 const noSubscription = () => () => undefined;
 /** Re-routed only when the resident has moved about 50 m, not on every position update. */
-export function useSafePlaces(roads: RoadSegment[], bases: readonly RescueBase[], me: () => Point | null, feed?: LocationFeed | null): SafePlace[] {
-  const cell = useSyncExternalStore(feed?.subscribe ?? noSubscription, () => { const at = me(); return at ? `${Math.round(at.x / 50)},${Math.round(at.y / 50)}` : ''; });
+export function useSafePlaces(
+  roads: RoadSegment[],
+  bases: readonly RescueBase[],
+  me: () => Point | null,
+  feed?: LocationFeed | null
+): SafePlace[] {
+  const cell = useSyncExternalStore(feed?.subscribe ?? noSubscription, () => {
+    const at = me();
+    return at ? `${Math.round(at.x / 50)},${Math.round(at.y / 50)}` : '';
+  });
   return useMemo(() => {
     const at = me();
     return at && roads.length ? safePlaces(roads, bases, at) : [];
-  // `cell` stands for `me`, rounded.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `cell` stands for `me`, rounded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roads, bases, cell]);
 }

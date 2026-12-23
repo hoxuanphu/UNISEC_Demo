@@ -18,12 +18,7 @@ import { VoiceRecorder } from './VoiceRecorder';
 import type { FieldVoice } from './voice';
 import { submissionLocationLabel } from '../access/submissions';
 import { FileDropZone } from '../../shared/ui/FileDropZone';
-import {
-  deviceLocal,
-  recordCaptureTime,
-  photoCaptureTime,
-  observationTimeLabel
-} from './captureMetadata';
+import { deviceLocal, recordCaptureTime, photoCaptureTime, observationTimeLabel } from './captureMetadata';
 
 export function ObservationEditor({
   record,
@@ -56,15 +51,10 @@ export function ObservationEditor({
     [kind, setKind] = useState<ObservationKind>(current?.kind ?? 'other');
   const [note, setNote] = useState(
       current?.note ??
-        String(
-          record.feature.properties.note ??
-            record.feature.properties.description ??
-            ''
-        ).slice(0, 2000)
+        String(record.feature.properties.note ?? record.feature.properties.description ?? '').slice(0, 2000)
     ),
     [observer, setObserver] = useState(
-      current?.observer ??
-        String(record.feature.properties.observer ?? '').slice(0, 160)
+      current?.observer ?? String(record.feature.properties.observer ?? '').slice(0, 160)
     );
   const seed = recordCaptureTime(record);
   const initialObserved = current?.observedAt
@@ -84,11 +74,10 @@ export function ObservationEditor({
   const [observed, setObserved] = useState(initialObserved);
   const [timeZone, setTimeZone] = useState(initialZone);
   const timeTouched = useRef(false);
-  const [timeSource, setTimeSource] = useState(
-    current ? '' : (seed?.source ?? '')
-  );
+  const [timeSource, setTimeSource] = useState(current ? '' : (seed?.source ?? ''));
 
-  const [voice,setVoice]=useState<FieldVoice|undefined>(current?.voice),[voiceBusy,setVoiceBusy]=useState(false);
+  const [voice, setVoice] = useState<FieldVoice | undefined>(current?.voice),
+    [voiceBusy, setVoiceBusy] = useState(false);
   const [photos, setPhotos] = useState<FieldPhoto[]>(current?.photos ?? []),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -118,9 +107,7 @@ export function ObservationEditor({
         if (!observed && !timeTouched.current) {
           const capture = additions.map(photoCaptureTime).find(Boolean);
           if (capture) {
-            setObserved(
-              capture.instant ? deviceLocal(capture.instant) : capture.local
-            );
+            setObserved(capture.instant ? deviceLocal(capture.instant) : capture.local);
             setTimeZone(capture.instant ? 'device' : 'unknown');
             setTimeSource(capture.source);
           }
@@ -140,10 +127,7 @@ export function ObservationEditor({
     }
   }
   return (
-    <section
-      className="field-observation"
-      aria-label={t('Ghi nhận thực địa', 'Field observation')}
-    >
+    <section className="field-observation" aria-label={t('Ghi nhận thực địa', 'Field observation')}>
       {!compact && (
         <header>
           <h3>{t('Ghi nhận thực địa', 'Field observation')}</h3>
@@ -151,12 +135,18 @@ export function ObservationEditor({
       )}
       {!editing && current ? (
         <>
-          {!compact && (
-            <strong>{observationLabel(current.kind, locale)}</strong>
-          )}
+          {!compact && <strong>{observationLabel(current.kind, locale)}</strong>}
           {current.note && <p className="field-note">{current.note}</p>}
           <dl className="field-metadata">
-            {record.feature.geometry.type === 'Point' && <div><dt>{t('Vị trí ghi nhận', 'Reported location')}</dt><dd>{record.feature.geometry.coordinates[1].toFixed(6)}, {record.feature.geometry.coordinates[0].toFixed(6)}</dd></div>}
+            {record.feature.geometry.type === 'Point' && (
+              <div>
+                <dt>{t('Vị trí ghi nhận', 'Reported location')}</dt>
+                <dd>
+                  {record.feature.geometry.coordinates[1].toFixed(6)},{' '}
+                  {record.feature.geometry.coordinates[0].toFixed(6)}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{t('Ghi nhận lúc', 'Observed at')}</dt>
               <dd>{observationTimeLabel(current, locale)}</dd>
@@ -164,31 +154,25 @@ export function ObservationEditor({
             {current.observer && (
               <div>
                 <dt>{t('Người ghi nhận', 'Observer')}</dt>
-                <dd>
-                  {current.observer || t('Chưa ghi nhận', 'Not recorded')}
-                </dd>
+                <dd>{current.observer || t('Chưa ghi nhận', 'Not recorded')}</dd>
               </div>
             )}
             {current.accuracyM != null && (
               <div>
                 <dt>{t('Sai số vị trí', 'Location accuracy')}</dt>
                 <dd>
-                  {current.accuracyM == null
-                    ? t('Chưa có thông tin', 'Not available')
-                    : `${current.accuracyM} m`}
+                  {current.accuracyM == null ? t('Chưa có thông tin', 'Not available') : `${current.accuracyM} m`}
                 </dd>
               </div>
             )}
           </dl>
-          {submissionLocationLabel(record,locale)&&<p className="field-hint">{submissionLocationLabel(record,locale)}</p>}
-          <VoicePlayback voice={current.voice} locale={locale}/>
+          {submissionLocationLabel(record, locale) && (
+            <p className="field-hint">{submissionLocationLabel(record, locale)}</p>
+          )}
+          <VoicePlayback voice={current.voice} locale={locale} />
           <PhotoGallery photos={current.photos} locale={locale} reported={reportPhotoContext(record)} />
           <div className="geodata-actions">
-            <button
-              className="button"
-              disabled={disabled}
-              onClick={() => setEditing(true)}
-            >
+            <button className="button" disabled={disabled} onClick={() => setEditing(true)}>
               {t('Sửa ghi nhận', 'Edit observation')}
             </button>
             {onResponse && (
@@ -199,11 +183,7 @@ export function ObservationEditor({
           </div>
         </>
       ) : !editing ? (
-        <button
-          className="button"
-          disabled={disabled}
-          onClick={() => setEditing(true)}
-        >
+        <button className="button" disabled={disabled} onClick={() => setEditing(true)}>
           {t('Thêm ghi nhận thực địa', 'Add field observation')}
         </button>
       ) : (
@@ -213,18 +193,13 @@ export function ObservationEditor({
             if (busy || voiceBusy || disabled) return;
             if (!photos.length && !voice && !note.trim()) {
               setError(
-                t(
-                  'Thêm ảnh, ghi âm hoặc mô tả điều bạn thấy.',
-                  'Add a photo, a recording or describe what you saw.'
-                )
+                t('Thêm ảnh, ghi âm hoặc mô tả điều bạn thấy.', 'Add a photo, a recording or describe what you saw.')
               );
               return;
             }
             const date = observed ? new Date(observed) : null;
             if (date && !Number.isFinite(date.getTime())) {
-              setError(
-                t('Thời gian không hợp lệ.', 'Invalid observation time.')
-              );
+              setError(t('Thời gian không hợp lệ.', 'Invalid observation time.'));
               return;
             }
             const value: FieldObservation = {
@@ -232,18 +207,16 @@ export function ObservationEditor({
               kind,
               note: note.trim(),
               observer: observer.trim(),
-              observedAt:
-                timeZone === 'device' ? (date?.toISOString() ?? '') : '',
+              observedAt: timeZone === 'device' ? (date?.toISOString() ?? '') : '',
               ...(observed && timeZone === 'unknown'
                 ? {
-                    observedLocalTime:
-                      observed.length === 16 ? observed + ':00' : observed
+                    observedLocalTime: observed.length === 16 ? observed + ':00' : observed
                   }
                 : {}),
               accuracyM: positionAccuracy ?? current?.accuracyM ?? null,
               status: 'unreviewed',
               photos,
-              ...(voice?{voice}:{}),
+              ...(voice ? { voice } : {}),
               updatedAt: new Date().toISOString()
             };
             if (onSave(value)) {
@@ -264,26 +237,25 @@ export function ObservationEditor({
               icon="image"
               title={t('Thêm ảnh hiện trường', 'Add field photos')}
               inputLabel={t('Ảnh hiện trường', 'Field photos')}
-              hint={photos.length ? `${photos.length}/${photoLimits.count} ${t('ảnh', 'photos')}` : t(`Tối đa ${photoLimits.count} ảnh`, `Up to ${photoLimits.count} photos`)}
+              hint={
+                photos.length
+                  ? `${photos.length}/${photoLimits.count} ${t('ảnh', 'photos')}`
+                  : t(`Tối đa ${photoLimits.count} ảnh`, `Up to ${photoLimits.count} photos`)
+              }
               accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif"
               multiple
               disabled={busy || disabled || photos.length >= photoLimits.count}
               onFiles={(files) => void attach(files)}
               onRejected={() =>
                 setError(
-                  t(
-                    'Chọn ảnh JPG, PNG, WebP, AVIF hoặc HEIC/HEIF.',
-                    'Choose JPG, PNG, WebP, AVIF or HEIC/HEIF photos.'
-                  )
+                  t('Chọn ảnh JPG, PNG, WebP, AVIF hoặc HEIC/HEIF.', 'Choose JPG, PNG, WebP, AVIF or HEIC/HEIF photos.')
                 )
               }
             />
             <PhotoGallery
               photos={photos}
               locale={locale}
-              onRemove={(id) =>
-                setPhotos((value) => value.filter((p) => p.id !== id))
-              }
+              onRemove={(id) => setPhotos((value) => value.filter((p) => p.id !== id))}
             />
             <label className="geodata-field">
               {t('Ghi chú hiện trường', 'Field note')}
@@ -295,7 +267,14 @@ export function ObservationEditor({
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
-            <VoiceRecorder voice={voice} onChange={setVoice} onBusyChange={setVoiceBusy} locale={locale} active={editing} disabled={busy||disabled}/>
+            <VoiceRecorder
+              voice={voice}
+              onChange={setVoice}
+              onBusyChange={setVoiceBusy}
+              locale={locale}
+              active={editing}
+              disabled={busy || disabled}
+            />
             {locationControl}
             <details className="field-extra">
               <summary>{t('Thông tin bổ sung', 'More information')}</summary>
@@ -335,12 +314,8 @@ export function ObservationEditor({
                     setTimeZone(e.target.value);
                   }}
                 >
-                  <option value="device">
-                    {t('Theo thiết bị', 'Device time zone')}
-                  </option>
-                  <option value="unknown">
-                    {t('Chưa xác định', 'Unknown')}
-                  </option>
+                  <option value="device">{t('Theo thiết bị', 'Device time zone')}</option>
+                  <option value="unknown">{t('Chưa xác định', 'Unknown')}</option>
                 </select>
               </label>
               {timeSource && (
@@ -352,11 +327,7 @@ export function ObservationEditor({
                 <>
                   <label className="geodata-field">
                     {t('Người ghi nhận', 'Observer')}
-                    <input
-                      maxLength={160}
-                      value={observer}
-                      onChange={(e) => setObserver(e.target.value)}
-                    />
+                    <input maxLength={160} value={observer} onChange={(e) => setObserver(e.target.value)} />
                   </label>
                 </>
               )}
@@ -369,11 +340,7 @@ export function ObservationEditor({
             </p>
           )}
           <div className="geodata-actions field-form-actions">
-            <button
-              className="button primary"
-              type="submit"
-              disabled={busy || voiceBusy || disabled}
-            >
+            <button className="button primary" type="submit" disabled={busy || voiceBusy || disabled}>
               {submitLabel ?? t('Lưu ghi nhận', 'Save observation')}
             </button>
             <button

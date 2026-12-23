@@ -8,8 +8,15 @@ export type DecisionSnapshot = ReturnType<typeof createDecisionSnapshot>;
 
 /** Capture one coherent revision, independent of subsequent workspace changes. */
 export function createDecisionSnapshot(input: {
-  packet: IncidentPacket; updated: boolean; community: Community; assessment: ResponseAssessment;
-  route: ScenarioRoute | null; roads: RoadSegment[]; hazards: Hazard[]; evidence: IncidentEvidence[]; communities: Community[];
+  packet: IncidentPacket;
+  updated: boolean;
+  community: Community;
+  assessment: ResponseAssessment;
+  route: ScenarioRoute | null;
+  roads: RoadSegment[];
+  hazards: Hazard[];
+  evidence: IncidentEvidence[];
+  communities: Community[];
   terrainAssets?: ScenarioManifest['terrain'];
   /** Sites after manual edits; the packet holds only the prepared positions. */
   responseSites?: ResponseSite[];
@@ -27,15 +34,24 @@ export function createDecisionSnapshot(input: {
     appliedReportIds: updated ? [packet.report.id] : [],
     manualUpdatedAt: input.manualUpdatedAt ?? null,
     crs: packet.crs,
-    community, assessment, route, roads, hazards, evidence,
+    community,
+    assessment,
+    route,
+    roads,
+    hazards,
+    evidence,
     aoi: packet.aoi,
     communities: input.communities,
     responseSites: input.responseSites ?? packet.responseSites,
     routingAssumptions: packet.routingAssumptions,
-    routingMethod: { ...routingPolicy, candidateCalculation: 'exclude-blocked-edges',
-      inspectionGeometry: 'retain-known-routes-even-if-blocked' },
+    routingMethod: {
+      ...routingPolicy,
+      candidateCalculation: 'exclude-blocked-edges',
+      inspectionGeometry: 'retain-known-routes-even-if-blocked'
+    },
     terrainAssets: input.terrainAssets,
-    sources: packet.incident.sources.map(source => ({ ...source,
+    sources: packet.incident.sources.map((source) => ({
+      ...source,
       observedAt: updated && source.observedAtUpdated ? source.observedAtUpdated : source.observedAt
     }))
   });

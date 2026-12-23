@@ -10,28 +10,29 @@ export type ScenarioLabels = {
 };
 const none: ScenarioLabels = { communities: {}, roads: {} };
 /** Names saved before renaming joined the scenario edit log. Read only; new names are edits. */
-const labelStore = (datasetVersion: string) => browserRecordStore<ScenarioLabels>({
-  key: `dear.scenario-labels.v1:${datasetVersion}`,
-  empty: none,
-  decode: text => {
-    const raw = JSON.parse(text) as ScenarioLabels | null;
-    return raw?.communities && raw.roads ? raw : none;
-  },
-});
+const labelStore = (datasetVersion: string) =>
+  browserRecordStore<ScenarioLabels>({
+    key: `dear.scenario-labels.v1:${datasetVersion}`,
+    empty: none,
+    decode: (text) => {
+      const raw = JSON.parse(text) as ScenarioLabels | null;
+      return raw?.communities && raw.roads ? raw : none;
+    }
+  });
 
 export function withScenarioLabels(packet: IncidentPacket, labels: ScenarioLabels): IncidentPacket {
   const roadName = (names: unknown): names is [string, string] =>
-    Array.isArray(names) && names.length === 2 && names.every(name => typeof name === 'string');
+    Array.isArray(names) && names.length === 2 && names.every((name) => typeof name === 'string');
   return {
     ...packet,
-    communities: packet.communities.map(community => {
+    communities: packet.communities.map((community) => {
       const name: unknown = labels.communities[community.id];
       return { ...community, name: typeof name === 'string' ? name.slice(0, 160) : community.name };
     }),
-    roads: packet.roads.map(road => {
+    roads: packet.roads.map((road) => {
       const name: unknown = labels.roads[road.id];
       return { ...road, name: roadName(name) ? name : road.name };
-    }),
+    })
   };
 }
 
@@ -42,8 +43,4 @@ export function useScenarioLabels(packet: IncidentPacket | null) {
   return { packet: edited };
 }
 
-export type RenameScenario = (
-  type: ScenarioTargetType,
-  id: string,
-  names: [string, string]
-) => boolean;
+export type RenameScenario = (type: ScenarioTargetType, id: string, names: [string, string]) => boolean;

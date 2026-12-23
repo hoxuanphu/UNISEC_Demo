@@ -1,47 +1,86 @@
 import { describe, expect, it } from 'vitest';
 
 /** Import directions from docs/architecture/source-structure.md. */
-const sources = import.meta.glob('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-const files = new Map(Object.entries(sources).map(([path, text]) => [path.slice(2), text]).filter(([path]) => !path.includes('.test.')) as Array<[string, string]>);
+const sources = import.meta.glob('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<
+  string,
+  string
+>;
+const files = new Map(
+  Object.entries(sources)
+    .map(([path, text]) => [path.slice(2), text])
+    .filter(([path]) => !path.includes('.test.')) as Array<[string, string]>
+);
 
 type Import = { from: string; to: string; typeOnly: boolean };
 function importsOf(from: string, text: string): Import[] {
   const folder = from.split('/').slice(0, -1);
-  return [...text.matchAll(/^\s*(?:import|export)\s+(type\s)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map(([, type, name]) => {
-    if (!name.startsWith('.')) return { from, to: name, typeOnly: !!type };
-    const path = [...folder];
-    for (const part of name.split('/')) if (part === '..') path.pop(); else if (part !== '.') path.push(part);
-    const base = path.join('/');
-    return { from, to: [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find(item => files.has(item)) ?? base, typeOnly: !!type };
-  });
+  return [...text.matchAll(/^\s*(?:import|export)\s+(type\s)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map(
+    ([, type, name]) => {
+      if (!name.startsWith('.')) return { from, to: name, typeOnly: !!type };
+      const path = [...folder];
+      for (const part of name.split('/'))
+        if (part === '..') path.pop();
+        else if (part !== '.') path.push(part);
+      const base = path.join('/');
+      return {
+        from,
+        to: [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((item) => files.has(item)) ?? base,
+        typeOnly: !!type
+      };
+    }
+  );
 }
 const imports = [...files].flatMap(([path, text]) => importsOf(path, text));
-const under = (path: string, ...folders: string[]) => folders.some(folder => path.startsWith(`${folder}/`));
-const broken = (rule: (item: Import) => boolean) => imports.filter(rule).map(item => `${item.from} -> ${item.to}`);
+const under = (path: string, ...folders: string[]) => folders.some((folder) => path.startsWith(`${folder}/`));
+const broken = (rule: (item: Import) => boolean) => imports.filter(rule).map((item) => `${item.from} -> ${item.to}`);
 
 describe('import directions', () => {
   it('resolves the source tree', () => {
-    expect(imports.some(item => under(item.from, 'app') && under(item.to, 'domain'))).toBe(true);
+    expect(imports.some((item) => under(item.from, 'app') && under(item.to, 'domain'))).toBe(true);
   });
   it('keeps rules and geometry free of React, browser storage and map engines', () => {
-    expect(broken(item => under(item.from, 'domain', 'geo') && /^(react|react-dom|leaflet|three)(\/|$)/.test(item.to))).toEqual([]);
-    const browser = [...files].filter(([path, text]) => under(path, 'domain', 'geo') && /\b(localStorage|sessionStorage|document|window|fetch)[.(]/.test(text));
+    expect(
+      broken((item) => under(item.from, 'domain', 'geo') && /^(react|react-dom|leaflet|three)(\/|$)/.test(item.to))
+    ).toEqual([]);
+    const browser = [...files].filter(
+      ([path, text]) =>
+        under(path, 'domain', 'geo') && /\b(localStorage|sessionStorage|document|window|fetch)[.(]/.test(text)
+    );
     expect(browser.map(([path]) => path)).toEqual([]);
   });
   it('lets rules depend only on geometry and data contracts', () => {
-    expect(broken(item => under(item.from, 'domain') && (under(item.to, 'app', 'components', 'features', 'shared', 'terrain') ||
-      (under(item.to, 'data') && !item.typeOnly)))).toEqual([]);
-    expect(broken(item => under(item.from, 'geo') && under(item.to, 'app', 'components', 'data', 'domain', 'features', 'shared', 'terrain'))).toEqual([]);
+    expect(
+      broken(
+        (item) =>
+          under(item.from, 'domain') &&
+          (under(item.to, 'app', 'components', 'features', 'shared', 'terrain') ||
+            (under(item.to, 'data') && !item.typeOnly))
+      )
+    ).toEqual([]);
+    expect(
+      broken(
+        (item) =>
+          under(item.from, 'geo') &&
+          under(item.to, 'app', 'components', 'data', 'domain', 'features', 'shared', 'terrain')
+      )
+    ).toEqual([]);
   });
   it('keeps data loading and shared code independent of features', () => {
-    expect(broken(item => under(item.from, 'data', 'shared') && under(item.to, 'app', 'components', 'features'))).toEqual([]);
+    expect(
+      broken((item) => under(item.from, 'data', 'shared') && under(item.to, 'app', 'components', 'features'))
+    ).toEqual([]);
   });
   it('has no runtime import cycle', () => {
     const next = new Map<string, string[]>();
-    for (const item of imports) if (!item.typeOnly && files.has(item.to)) next.set(item.from, [...next.get(item.from) ?? [], item.to]);
-    const done = new Set<string>(), cycles: string[] = [];
+    for (const item of imports)
+      if (!item.typeOnly && files.has(item.to)) next.set(item.from, [...(next.get(item.from) ?? []), item.to]);
+    const done = new Set<string>(),
+      cycles: string[] = [];
     const visit = (path: string, trail: string[]) => {
-      if (trail.includes(path)) { cycles.push([...trail.slice(trail.indexOf(path)), path].join(' -> ')); return; }
+      if (trail.includes(path)) {
+        cycles.push([...trail.slice(trail.indexOf(path)), path].join(' -> '));
+        return;
+      }
       if (done.has(path)) return;
       for (const to of next.get(path) ?? []) visit(to, [...trail, path]);
       done.add(path);

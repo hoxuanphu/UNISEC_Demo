@@ -30,7 +30,13 @@ export const NotificationDialog: React.FC<Props> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-dialog report-dialog" role="dialog" aria-modal="true" aria-label={t('Báo cáo hiện trường', 'Field report')} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-dialog report-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('Báo cáo hiện trường', 'Field report')}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-head">
           <div className="detail-name">
             <p className="sheet-kind">{t('Báo cáo hiện trường', 'Field report')}</p>
@@ -45,16 +51,42 @@ export const NotificationDialog: React.FC<Props> = ({
         <div className="modal-body">
           <p className="report-finding">{t(...report.evidence.finding)}</p>
           <section className="workflow-section">
-            <EvidenceMetadata evidence={report.evidence} locale={locale} className="fact-rows report-facts"/>
+            <EvidenceMetadata evidence={report.evidence} locale={locale} className="fact-rows report-facts" />
           </section>
         </div>
 
         <div className="report-foot">
-          {!updated && <StatusText tone="warning" icon="uncertain">{t('Chưa áp dụng vào bản đồ', 'Not yet applied to the map')}</StatusText>}
+          {!updated && (
+            <StatusText tone="warning" icon="uncertain">
+              {t('Chưa áp dụng vào bản đồ', 'Not yet applied to the map')}
+            </StatusText>
+          )}
           <div className="report-actions">
-            <button className="button" onClick={() => { onSelectRoad(`road:${report.roadId}`); onClose(); }}>{t('Xem đoạn đường', 'View road segment')}</button>
-            {!updated && <button className="button primary" onClick={() => { onApplyReport(); onClose(); }}>{t('Cập nhật bản đồ', 'Update map')}</button>}
-            {updated && historical && <button className="button primary" onClick={onApplyReport}>{t('Mở bản đồ cập nhật', 'Open updated map')}</button>}
+            <button
+              className="button"
+              onClick={() => {
+                onSelectRoad(`road:${report.roadId}`);
+                onClose();
+              }}
+            >
+              {t('Xem đoạn đường', 'View road segment')}
+            </button>
+            {!updated && (
+              <button
+                className="button primary"
+                onClick={() => {
+                  onApplyReport();
+                  onClose();
+                }}
+              >
+                {t('Cập nhật bản đồ', 'Update map')}
+              </button>
+            )}
+            {updated && historical && (
+              <button className="button primary" onClick={onApplyReport}>
+                {t('Mở bản đồ cập nhật', 'Open updated map')}
+              </button>
+            )}
           </div>
         </div>
       </div>

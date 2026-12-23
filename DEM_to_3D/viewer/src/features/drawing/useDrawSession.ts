@@ -10,16 +10,28 @@ export type DrawAction =
   | { type: 'name'; name: string }
   | { type: 'note'; note: string }
   | { type: 'discard' };
-export const initialDrawSession: DrawSession = { ...emptySketch(kindMode.polygon), kind: 'polygon', name: '', note: '' };
+export const initialDrawSession: DrawSession = {
+  ...emptySketch(kindMode.polygon),
+  kind: 'polygon',
+  name: '',
+  note: ''
+};
 
 export function drawSessionReducer(state: DrawSession, action: DrawAction): DrawSession {
   switch (action.type) {
-    case 'kind': return action.kind === state.kind ? state : { ...state, ...emptySketch(kindMode[action.kind]), kind: action.kind, name: '', note: '' };
-    case 'name': return { ...state, name: action.name };
-    case 'note': return { ...state, note: action.note };
+    case 'kind':
+      return action.kind === state.kind
+        ? state
+        : { ...state, ...emptySketch(kindMode[action.kind]), kind: action.kind, name: '', note: '' };
+    case 'name':
+      return { ...state, name: action.name };
+    case 'note':
+      return { ...state, note: action.note };
     // After saving or on request: an empty sketch of the same kind, ready for the next shape.
-    case 'discard': return { ...state, ...emptySketch(kindMode[state.kind]), name: '', note: '' };
-    default: return sketchReducer(state, action);
+    case 'discard':
+      return { ...state, ...emptySketch(kindMode[state.kind]), name: '', note: '' };
+    default:
+      return sketchReducer(state, action);
   }
 }
 

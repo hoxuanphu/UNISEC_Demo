@@ -1,4 +1,4 @@
-import {LanguageSwitch} from '../../shared/ui/LanguageSwitch';
+import { LanguageSwitch } from '../../shared/ui/LanguageSwitch';
 import { accessMessages } from './locales';
 import { useState } from 'react';
 import type { Community, Locale } from '../../types/dear';
@@ -23,7 +23,10 @@ export function DemoSignIn({
     <main className="demo-entry">
       <section className="demo-signin" aria-labelledby="demo-entry-title">
         <header>
-          <div className="demo-entry-brand"><span className="demo-brand">DEAR</span><LanguageSwitch locale={locale} onChange={onChangeLocale}/></div>
+          <div className="demo-entry-brand">
+            <span className="demo-brand">DEAR</span>
+            <LanguageSwitch locale={locale} onChange={onChangeLocale} />
+          </div>
           <h1 id="demo-entry-title">{m.roadInformationAndDisasterResponse}</h1>
           <p>{m.simulatedSignInForTwoRolesSubmissions}</p>
         </header>
@@ -58,29 +61,26 @@ export function DemoSignIn({
               />
               <span>
                 <strong>{m.responseCoordinator}</strong>
-                <small>
-                  {m.reviewReportsAssessAccessAndCoordinateResponse}
-                </small>
+                <small>{m.reviewReportsAssessAccessAndCoordinateResponse}</small>
               </span>
             </label>
           </fieldset>
-          {role==='resident'&&<label className="geodata-field">
-            {locale==='vi'?'Tên của bạn':'Your name'}
-            <input
-              required
-              maxLength={160}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="name"
-            />
-          </label>}
+          {role === 'resident' && (
+            <label className="geodata-field">
+              {locale === 'vi' ? 'Tên của bạn' : 'Your name'}
+              <input
+                required
+                maxLength={160}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+              />
+            </label>
+          )}
           {role === 'resident' && (
             <label className="geodata-field">
               {m.homeCommunityOptional}
-              <select
-                value={community}
-                onChange={(e) => setCommunity(e.target.value)}
-              >
+              <select value={community} onChange={(e) => setCommunity(e.target.value)}>
                 <option value="">{m.notSelected}</option>
                 {communities.map((c) => (
                   <option key={c.id} value={c.id}>

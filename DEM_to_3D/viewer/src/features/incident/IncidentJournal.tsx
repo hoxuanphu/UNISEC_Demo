@@ -104,16 +104,9 @@ export function IncidentJournal({
             </label>
             {applied && (
               <label>
-                <input
-                  type="radio"
-                  name="revision"
-                  checked={!historical}
-                  onChange={() => onRevision(false)}
-                />
+                <input type="radio" name="revision" checked={!historical} onChange={() => onRevision(false)} />
                 {t('Sau báo cáo mới', 'After field update')}{' '}
-                <time dateTime={packet.incident.asOfUpdated}>
-                  {localClock(packet.incident.asOfUpdated)}
-                </time>
+                <time dateTime={packet.incident.asOfUpdated}>{localClock(packet.incident.asOfUpdated)}</time>
               </label>
             )}
           </fieldset>
@@ -130,19 +123,31 @@ export function IncidentJournal({
                 <details>
                   <summary>
                     <time dateTime={record.at}>
-                      <span>{new Date(record.at).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-                        timeZone: 'Asia/Bangkok',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      })}</span>
-                      <small>{new Date(record.at).toLocaleDateString('en-GB', {timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit'})}</small>
+                      <span>
+                        {new Date(record.at).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+                          timeZone: 'Asia/Bangkok',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </span>
+                      <small>
+                        {new Date(record.at).toLocaleDateString('en-GB', {
+                          timeZone: 'Asia/Bangkok',
+                          day: '2-digit',
+                          month: '2-digit'
+                        })}
+                      </small>
                     </time>
                     <span>
                       <strong>{t(...record.title)}</strong>
                       <small>
                         {record.kind === 'report' ? t('Tiếp nhận báo cáo', 'Report received') : kinds[record.kind]}
                       </small>
-                      {record.pending && <span className="journal-review-status">{applied ? t('Đã cập nhật bản đồ', 'Applied to map') : t('Chờ kiểm tra', 'Awaiting review')}</span>}
+                      {record.pending && (
+                        <span className="journal-review-status">
+                          {applied ? t('Đã cập nhật bản đồ', 'Applied to map') : t('Chờ kiểm tra', 'Awaiting review')}
+                        </span>
+                      )}
                     </span>
                   </summary>
                   <div className="notification-record">
@@ -189,9 +194,7 @@ export function IncidentJournal({
             ))}
           </ol>
           {!records.length && (
-            <p className="small">
-              {t('Chưa có bản ghi trong nhóm này.', 'No records in this category.')}
-            </p>
+            <p className="small">{t('Chưa có bản ghi trong nhóm này.', 'No records in this category.')}</p>
           )}
         </div>
       </section>

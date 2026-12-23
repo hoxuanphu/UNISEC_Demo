@@ -1,14 +1,11 @@
 export const en = {
   roadInformationAndDisasterResponse: 'Road information and disaster response',
-  simulatedSignInForTwoRolesSubmissions:
-    'Choose how to use the app and enter your name.',
+  simulatedSignInForTwoRolesSubmissions: 'Choose how to use the app and enter your name.',
   yourRole: 'Your role',
   resident: 'Resident',
-  viewRoadsAndSubmitFieldPhotosAnd:
-    'View roads and submit field photos and information',
+  viewRoadsAndSubmitFieldPhotosAnd: 'View roads and submit field photos and information',
   responseCoordinator: 'Response coordinator',
-  reviewReportsAssessAccessAndCoordinateResponse:
-    'Review reports, assess access and coordinate response',
+  reviewReportsAssessAccessAndCoordinateResponse: 'Review reports, assess access and coordinate response',
   displayName: 'Display name',
   homeCommunityOptional: 'Home community (optional)',
   notSelected: 'Not selected',
@@ -16,12 +13,9 @@ export const en = {
   enterApp: 'Enter app',
   fieldReport: 'Field report',
   residentReport: 'Resident report',
-  chooseAReportLocationBeforeSubmitting:
-    'Choose a report location before submitting.',
-  submittedInThisDemoSessionAwaitingCoordinator:
-    'Report saved on this device.',
-  couldNotSaveTheReportCheckCoordinates:
-    'Could not save the report. Check coordinates or browser storage.',
+  chooseAReportLocationBeforeSubmitting: 'Choose a report location before submitting.',
+  submittedInThisDemoSessionAwaitingCoordinator: 'Report saved on this device.',
+  couldNotSaveTheReportCheckCoordinates: 'Could not save the report. Check coordinates or browser storage.',
   communityInformation: 'Community information',
   help: 'Help',
   switchRole: 'Switch role',
@@ -34,21 +28,18 @@ export const en = {
   noMappedRouteInTheCurrentDataset: 'No road information to this place yet. Ask the commune office before you go.',
   chooseAnotherJourney: 'Find a route between two other places',
   fieldObservation: 'Field observation',
-  attachPhotosDescribeWhatYouSawAnd:
-    'Attach photos, describe what you saw and check the location before submitting.',
+  attachPhotosDescribeWhatYouSawAnd: 'Attach photos, describe what you saw and check the location before submitting.',
   observationLocation: 'Observation location',
   chooseOnMap: 'Choose on map',
   locationIsNotAvailable: 'Location is not available.',
-  couldNotObtainLocationChooseOnMap:
-    'Could not obtain location. Choose on map or enter coordinates.',
+  couldNotObtainLocationChooseOnMap: 'Could not obtain location. Choose on map or enter coordinates.',
   locating: 'Locating',
   myLocation: 'My location',
   latitude: 'Latitude',
   reportLatitude: 'Report latitude',
   longitude: 'Longitude',
   reportLongitude: 'Report longitude',
-  usingCameraGpsAdjustTheLocationIf:
-    'Using camera GPS. Adjust the location if the observed event is elsewhere.',
+  usingCameraGpsAdjustTheLocationIf: 'Using camera GPS. Adjust the location if the observed event is elsewhere.',
   submitReport: 'Submit report',
   submittedObservations: 'Submitted observations',
   youHaveNotSubmittedAReport: 'You have not submitted a report.',
@@ -60,8 +51,7 @@ export const en = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   overview: 'Overview',
-  chooseTheObservationLocationOnTheMap:
-    'Choose the observation location on the map',
+  chooseTheObservationLocationOnTheMap: 'Choose the observation location on the map',
   cancel: 'Cancel',
   information: 'Information',
   map: 'Map',
@@ -71,8 +61,7 @@ export const en = {
   incomingReports: 'Incoming reports',
   areaAndRoadNames: 'Area and road names',
   reportList: 'Report list',
-  noReportsSubmittedInThisDemoSession:
-    'No reports yet.',
+  noReportsSubmittedInThisDemoSession: 'No reports yet.',
   coordinator: 'Response coordinator',
   needsInformation: 'Needs information',
   submittedBy: 'Submitted by',
@@ -81,8 +70,7 @@ export const en = {
   reportedLocation: 'Reported location',
   showOnMap: 'Show on map',
   openRecordAndDelineate: 'Open record and delineate',
-  recordYourFindingsOrTheInformationNeeded:
-    'Record your findings or the information needed.',
+  recordYourFindingsOrTheInformationNeeded: 'Record your findings or the information needed.',
   reviewSaved: 'Review saved.',
   couldNotSaveTheReview: 'Could not save the review.',
   reviewReport: 'Review report',
@@ -91,8 +79,7 @@ export const en = {
   saveReview: 'Save review',
   thisReviewsTheSubmittedReportRoadStatus:
     'This reviews the submitted report. Road status and access assessment are not changed automatically.',
-  selectAReportToViewPhotosLocation:
-    'Select a report to view photos, location and review it.',
+  selectAReportToViewPhotosLocation: 'Select a report to view photos, location and review it.',
   couldNotSaveTheName: 'Could not save the name.',
   renameLoadedFeaturesIdsGeometryAndAssessment:
     'Rename loaded features. IDs, geometry and assessment status stay the same; source data is retained.',
@@ -119,5 +106,5 @@ export const en = {
   minutes: '{n} min',
   hours: '{h} h',
   hoursMinutes: '{h} h {n} min',
-  showRouteOnMap: 'Show route on the map',
+  showRouteOnMap: 'Show route on the map'
 };

@@ -30,15 +30,12 @@ export function parseCoordinates(text: string): VectorFeature[] | null {
       const direction = part[4].toUpperCase();
       const key = /[NS]/.test(direction) ? 'lat' : 'lon';
       if (values.has(key)) throw new GeometryError('coordinates', `Dòng ${index + 1}`);
-      values.set(
-        key,
-        (degrees + minutes / 60 + seconds / 3600) * (/[SW]/.test(direction) ? -1 : 1),
-      );
+      values.set(key, (degrees + minutes / 60 + seconds / 3600) * (/[SW]/.test(direction) ? -1 : 1));
     }
     return {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [values.get('lon')!, values.get('lat')!] },
-      properties: {},
+      properties: {}
     };
   });
 }

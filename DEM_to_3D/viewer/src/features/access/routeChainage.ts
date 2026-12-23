@@ -4,7 +4,10 @@ import type { Locale, ScenarioRoute } from '../../types/dear';
 export function routeChainage(route: ScenarioRoute | null | undefined): Map<string, [from: number, to: number]> {
   const out = new Map<string, [number, number]>();
   let km = 0;
-  for (const road of route?.segs ?? []) { out.set(road.id, [km, km + road.len]); km += road.len; }
+  for (const road of route?.segs ?? []) {
+    out.set(road.id, [km, km + road.len]);
+    km += road.len;
+  }
   return out;
 }
 

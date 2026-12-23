@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { canFinish, gridBearing, interiorAngle, horizontalArea, horizontalLength, measurementPoint, measurementPreviewPoints, projectedMeasurementPoint, radiusRing } from './geometry';
+import {
+  canFinish,
+  gridBearing,
+  interiorAngle,
+  horizontalArea,
+  horizontalLength,
+  measurementPoint,
+  measurementPreviewPoints,
+  projectedMeasurementPoint,
+  radiusRing
+} from './geometry';
 import { formatArea, formatDistance, defaultMeasureUnits } from './results';
 import { snapMeasurement } from './snapping';
 
@@ -37,7 +47,7 @@ describe('operator grid measurements', () => {
     const edge = projectedMeasurementPoint(400100, 2400000)!;
     const ring = radiusRing([center, edge]);
     expect(ring).toHaveLength(72);
-    ring.forEach(point => expect(horizontalLength([center, point])).toBeCloseTo(100, 6));
+    ring.forEach((point) => expect(horizontalLength([center, point])).toBeCloseTo(100, 6));
     expect(canFinish('radius', [center, edge])).toBe(true);
     expect(canFinish('radius', [center, center])).toBe(false);
     expect(canFinish('bearing', [center, edge, center])).toBe(false);
@@ -63,9 +73,11 @@ describe('operator grid measurements', () => {
     const b = projectedMeasurementPoint(400100, 2400000)!;
     const cursor = projectedMeasurementPoint(400050, 2400005)!;
     const sources = [{ name: 'Road', points: [a, b] }];
-    const hit = snapMeasurement(cursor, sources, point => ({ x: point.x, y: point.y }));
-    expect(hit.name).toBe('Road'); expect(hit.point.y).toBe(2400000); expect(hit.point.x).toBe(400050);
-    expect(snapMeasurement(cursor, sources, point => ({ x: point.x * 4, y: point.y * 4 })).name).toBeUndefined();
-    expect(snapMeasurement(cursor, [], point => point).point).toBe(cursor);
+    const hit = snapMeasurement(cursor, sources, (point) => ({ x: point.x, y: point.y }));
+    expect(hit.name).toBe('Road');
+    expect(hit.point.y).toBe(2400000);
+    expect(hit.point.x).toBe(400050);
+    expect(snapMeasurement(cursor, sources, (point) => ({ x: point.x * 4, y: point.y * 4 })).name).toBeUndefined();
+    expect(snapMeasurement(cursor, [], (point) => point).point).toBe(cursor);
   });
 });

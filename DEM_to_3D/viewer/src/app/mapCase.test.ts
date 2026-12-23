@@ -4,11 +4,16 @@ import { mapCaseId, mapCaseReducer, noMapCase, type MapCaseKind } from './mapCas
 describe('map case', () => {
   it('opens one card at a time', () => {
     const kinds: MapCaseKind[] = ['gis', 'area', 'road', 'household'];
-    for (const first of kinds) for (const second of kinds) {
-      const state = mapCaseReducer(mapCaseReducer(noMapCase, { type: 'show', kind: first, id: 'a' }), { type: 'show', kind: second, id: 'b' });
-      expect(kinds.filter(kind => mapCaseId(state, kind))).toEqual([second]);
-      expect(mapCaseReducer(state, { type: 'close' })).toBe(noMapCase);
-    }
+    for (const first of kinds)
+      for (const second of kinds) {
+        const state = mapCaseReducer(mapCaseReducer(noMapCase, { type: 'show', kind: first, id: 'a' }), {
+          type: 'show',
+          kind: second,
+          id: 'b'
+        });
+        expect(kinds.filter((kind) => mapCaseId(state, kind))).toEqual([second]);
+        expect(mapCaseReducer(state, { type: 'close' })).toBe(noMapCase);
+      }
   });
   it('returns from a record to the group it was opened from', () => {
     const group = mapCaseReducer(noMapCase, { type: 'show-group', ids: ['a', 'b'] });

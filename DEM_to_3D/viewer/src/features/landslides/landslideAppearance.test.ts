@@ -10,11 +10,12 @@ describe('landslide fill appearance', () => {
     expect(landslideFillOpacity(NaN)).toBe(defaultLandslideFillOpacity);
   });
   it('keeps opacity stable when selecting a polygon, including zero fill', () => {
-    for (const state of ['potential','occurred'] as const) {
-      const area = {state,review:'unreviewed' as const};
-      for (const opacity of [undefined,0,.6,1]) {
-        const plain = landslideAreaStyle(area,false,opacity), selected = landslideAreaStyle(area,true,opacity);
-        expect(plain.fillOpacity).toBe(opacity ?? .22);
+    for (const state of ['potential', 'occurred'] as const) {
+      const area = { state, review: 'unreviewed' as const };
+      for (const opacity of [undefined, 0, 0.6, 1]) {
+        const plain = landslideAreaStyle(area, false, opacity),
+          selected = landslideAreaStyle(area, true, opacity);
+        expect(plain.fillOpacity).toBe(opacity ?? 0.22);
         expect(selected.fillOpacity).toBe(plain.fillOpacity);
         expect(selected.weight).toBeGreaterThan(plain.weight);
       }

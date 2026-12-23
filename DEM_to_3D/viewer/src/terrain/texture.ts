@@ -1,4 +1,4 @@
-import type { Mesh} from 'three';
+import type { Mesh } from 'three';
 import { Texture, SRGBColorSpace, MeshStandardMaterial } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { LoadedModel } from '../types/terrain';
@@ -145,7 +145,7 @@ export function applyTextureToModel(scene: GLTF['scene'], modelName: string, dec
   const withoutUv = meshes.filter((mesh) => !meshHasUv(mesh));
   if (withoutUv.length > 0) {
     throw new TerrainAssetError(
-      `Model ${modelName} không có UV map (phải xuất GLB kèm --texture ít nhất 1 lần để có UV, hoặc dùng bản export khác)`,
+      `Model ${modelName} không có UV map (phải xuất GLB kèm --texture ít nhất 1 lần để có UV, hoặc dùng bản export khác)`
     );
   }
   for (const mesh of meshes) {

@@ -15,10 +15,7 @@ type Props = {
   disabled: boolean;
   onSelect: (id: string) => void;
   onBatch: (ids: string[], action: 'show' | 'hide' | 'delete') => boolean;
-  onUpdate: (
-    id: string,
-    patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>
-  ) => void;
+  onUpdate: (id: string, patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>) => void;
 };
 
 export function GeometryLayers({
@@ -38,28 +35,34 @@ export function GeometryLayers({
     [confirmDelete, setConfirmDelete] = useState(false),
     [deleteFailed, setDeleteFailed] = useState(false),
     [source, setSource] = useState('');
-  const sources = [...new Set(records.map(record => record.source.name))];
+  const sources = [...new Set(records.map((record) => record.source.name))];
   const activeSource = sources.includes(source) ? source : '';
   const needle = query.trim().toLocaleLowerCase(locale);
-  const total = records.filter(record => !fieldAreaOwner(record, records)).length;
+  const total = records.filter((record) => !fieldAreaOwner(record, records)).length;
   const filtered = records.filter(
     (r) =>
       !fieldAreaOwner(r, records) &&
       (!activeSource || r.source.name === activeSource) &&
       (observationFilter === 'all' ||
-        (r.feature.geometry.type === 'Point' &&
-          Boolean(observationOf(r)) === (observationFilter === 'with'))) &&
+        (r.feature.geometry.type === 'Point' && Boolean(observationOf(r)) === (observationFilter === 'with'))) &&
       r.name.toLocaleLowerCase(locale).includes(needle)
   );
-  const filteredKey=filtered.map(r=>r.id).join('|');
-  const groups = [...new Set(filtered.map(record => record.source.name))]
-    .map(name => ({name, records: filtered.filter(record => record.source.name === name)}));
-  useEffect(()=>{
-    const available=new Set(filtered.map(r=>r.id));
-    setChecked(ids=>{const next=ids.filter(id=>available.has(id));return next.length===ids.length?ids:next;});
+  const filteredKey = filtered.map((r) => r.id).join('|');
+  const groups = [...new Set(filtered.map((record) => record.source.name))].map((name) => ({
+    name,
+    records: filtered.filter((record) => record.source.name === name)
+  }));
+  useEffect(() => {
+    const available = new Set(filtered.map((r) => r.id));
+    setChecked((ids) => {
+      const next = ids.filter((id) => available.has(id));
+      return next.length === ids.length ? ids : next;
+    });
     setConfirmDelete(false);
-  },[filteredKey]);
-  useEffect(() => { if (source !== activeSource) setSource(activeSource); }, [source, activeSource]);
+  }, [filteredKey]);
+  useEffect(() => {
+    if (source !== activeSource) setSource(activeSource);
+  }, [source, activeSource]);
   return (
     <section className="geodata-section geodata-layers">
       <h2>
@@ -68,10 +71,7 @@ export function GeometryLayers({
       </h2>
       {!records.length && (
         <p className="geodata-empty">
-          {t(
-            'Nhập tệp hoặc vẽ vùng để bắt đầu.',
-            'Import a file or draw an area to start.'
-          )}
+          {t('Nhập tệp hoặc vẽ vùng để bắt đầu.', 'Import a file or draw an area to start.')}
         </p>
       )}
       {records.length > 0 && (
@@ -105,12 +105,16 @@ export function GeometryLayers({
               </select>
             </label>
           )}
-          {records.some(r => r.feature.geometry.type === 'Point' && !fieldAreaOwner(r, records)) && (
+          {records.some((r) => r.feature.geometry.type === 'Point' && !fieldAreaOwner(r, records)) && (
             <details className="geodata-observation-filter">
               <summary>{t('Lọc theo ghi nhận', 'Filter by observation')}</summary>
               <label className="geodata-field">
                 {t('Ghi nhận thực địa', 'Field observation')}
-                <select aria-label={t('Ghi nhận thực địa', 'Field observation')} value={observationFilter} onChange={event => setObservationFilter(event.target.value as typeof observationFilter)}>
+                <select
+                  aria-label={t('Ghi nhận thực địa', 'Field observation')}
+                  value={observationFilter}
+                  onChange={(event) => setObservationFilter(event.target.value as typeof observationFilter)}
+                >
                   <option value="all">{t('Tất cả đối tượng', 'All features')}</option>
                   <option value="with">{t('Điểm đã có ghi nhận', 'Points with observations')}</option>
                   <option value="without">{t('Điểm chưa có ghi nhận', 'Points without observations')}</option>
@@ -162,14 +166,9 @@ export function GeometryLayers({
                 <input
                   type="checkbox"
                   disabled={disabled}
-                  checked={
-                    filtered.length > 0 &&
-                    filtered.every((r) => checked.includes(r.id))
-                  }
+                  checked={filtered.length > 0 && filtered.every((r) => checked.includes(r.id))}
                   onChange={(e) => {
-                    setChecked(
-                      e.target.checked ? filtered.map((r) => r.id) : []
-                    );
+                    setChecked(e.target.checked ? filtered.map((r) => r.id) : []);
                     setConfirmDelete(false);
                   }}
                 />
@@ -193,98 +192,113 @@ export function GeometryLayers({
                 <button
                   className="button"
                   disabled={disabled || !checked.length}
-                  onClick={() => { setDeleteFailed(false); setConfirmDelete(true); }}
+                  onClick={() => {
+                    setDeleteFailed(false);
+                    setConfirmDelete(true);
+                  }}
                 >
                   <UiIcon name="trash" />
                   {t('Xóa', 'Delete')}
                 </button>
               </div>
-              {confirmDelete && <ConfirmDialog
-                title={t('Xóa đối tượng đã chọn?', 'Delete selected features?')}
-                locale={locale} destructive
-                confirmLabel={t('Xóa mục đã chọn', 'Delete selected')}
-                error={deleteFailed ? t('Chưa xóa được. Dữ liệu vẫn được giữ.', 'Could not delete. Your data is retained.') : undefined}
-                onCancel={() => setConfirmDelete(false)}
-                onConfirm={() => {
-                  if (onBatch(checked, 'delete')) {
-                    setChecked([]);
-                    setConfirmDelete(false);
-                  } else setDeleteFailed(true);
-                }}>
-                <p>{t(`Xóa ${checked.length} đối tượng cùng ảnh và vùng ảnh hưởng gắn với chúng.`, `Delete ${checked.length} features, including their photos and linked areas.`)}</p>
-                <p>{t('Có thể khôi phục bằng Hoàn tác GIS.', 'You can restore them with Undo GIS.')}</p>
-              </ConfirmDialog>}
-
+              {confirmDelete && (
+                <ConfirmDialog
+                  title={t('Xóa đối tượng đã chọn?', 'Delete selected features?')}
+                  locale={locale}
+                  destructive
+                  confirmLabel={t('Xóa mục đã chọn', 'Delete selected')}
+                  error={
+                    deleteFailed
+                      ? t('Chưa xóa được. Dữ liệu vẫn được giữ.', 'Could not delete. Your data is retained.')
+                      : undefined
+                  }
+                  onCancel={() => setConfirmDelete(false)}
+                  onConfirm={() => {
+                    if (onBatch(checked, 'delete')) {
+                      setChecked([]);
+                      setConfirmDelete(false);
+                    } else setDeleteFailed(true);
+                  }}
+                >
+                  <p>
+                    {t(
+                      `Xóa ${checked.length} đối tượng cùng ảnh và vùng ảnh hưởng gắn với chúng.`,
+                      `Delete ${checked.length} features, including their photos and linked areas.`
+                    )}
+                  </p>
+                  <p>{t('Có thể khôi phục bằng Hoàn tác GIS.', 'You can restore them with Undo GIS.')}</p>
+                </ConfirmDialog>
+              )}
             </>
           )}
         </div>
       )}
-      {groups.map(group => <details className="geodata-source-group" key={group.name}
-        open={group.records.length <= 6 || !!query || group.records.some(record => record.id === selectedId)}>
-        <summary><span>{group.name}</span><small>{group.records.length}</small></summary>
-      <ul>
-        {group.records.map((record) => (
-          <li
-            key={record.id}
-            className={record.id === selectedId ? 'is-selected' : ''}
-            data-geodata-id={record.id}
-          >
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={bulk ? checked.includes(record.id) : record.visible}
-              aria-label={
-                (bulk ? t('Chọn ', 'Select ') : t('Hiện ', 'Show ')) +
-                record.name
-              }
-              onChange={(event) =>
-                bulk
-                  ? (setChecked((ids) =>
-                      event.target.checked
-                        ? [...ids, record.id]
-                        : ids.filter((id) => id !== record.id)
-                    ),
-                    setConfirmDelete(false))
-                  : onUpdate(record.id, { visible: event.target.checked })
-              }
-            />
-            <button
-              data-map-preview={"reference:"+record.id}
-              className="geodata-feature"
-              disabled={disabled}
-              onClick={() => {
-                onSelect(record.id);
-              }}
-            >
-              <span
-                className="geodata-symbol"
-                style={{ color: roleColors[record.role] }}
-              >
-                <UiIcon
-                  name={
-                    record.feature.geometry.type === 'Point'
-                      ? 'location'
-                      : record.feature.geometry.type === 'LineString'
-                        ? 'minus'
-                        : 'area'
+      {groups.map((group) => (
+        <details
+          className="geodata-source-group"
+          key={group.name}
+          open={group.records.length <= 6 || !!query || group.records.some((record) => record.id === selectedId)}
+        >
+          <summary>
+            <span>{group.name}</span>
+            <small>{group.records.length}</small>
+          </summary>
+          <ul>
+            {group.records.map((record) => (
+              <li key={record.id} className={record.id === selectedId ? 'is-selected' : ''} data-geodata-id={record.id}>
+                <input
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={bulk ? checked.includes(record.id) : record.visible}
+                  aria-label={(bulk ? t('Chọn ', 'Select ') : t('Hiện ', 'Show ')) + record.name}
+                  onChange={(event) =>
+                    bulk
+                      ? (setChecked((ids) =>
+                          event.target.checked ? [...ids, record.id] : ids.filter((id) => id !== record.id)
+                        ),
+                        setConfirmDelete(false))
+                      : onUpdate(record.id, { visible: event.target.checked })
                   }
-                  size={18}
                 />
-              </span>
-              <span>
-                <strong>{record.name}</strong>
-                {(observationOf(record) || record.role !== 'reference') && <small>
-                  {observationOf(record)
-                    ? observationLabel(observationOf(record)!.kind, locale)
-                    : roleLabel(record.role, locale)}
-                </small>}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      </details>)}
-      {records.length > 0 && !filtered.length && <p className="geodata-empty">{t('Không tìm thấy đối tượng.', 'No matching features.')}</p>}
+                <button
+                  data-map-preview={'reference:' + record.id}
+                  className="geodata-feature"
+                  disabled={disabled}
+                  onClick={() => {
+                    onSelect(record.id);
+                  }}
+                >
+                  <span className="geodata-symbol" style={{ color: roleColors[record.role] }}>
+                    <UiIcon
+                      name={
+                        record.feature.geometry.type === 'Point'
+                          ? 'location'
+                          : record.feature.geometry.type === 'LineString'
+                            ? 'minus'
+                            : 'area'
+                      }
+                      size={18}
+                    />
+                  </span>
+                  <span>
+                    <strong>{record.name}</strong>
+                    {(observationOf(record) || record.role !== 'reference') && (
+                      <small>
+                        {observationOf(record)
+                          ? observationLabel(observationOf(record)!.kind, locale)
+                          : roleLabel(record.role, locale)}
+                      </small>
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+      {records.length > 0 && !filtered.length && (
+        <p className="geodata-empty">{t('Không tìm thấy đối tượng.', 'No matching features.')}</p>
+      )}
     </section>
   );
 }

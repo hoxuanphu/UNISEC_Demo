@@ -29,52 +29,95 @@ type Options<T> = {
 
 const changed = 'dear:record-changed';
 
-export function browserRecordStore<T>({ key, empty, decode, keepUnsaved = false, storage = () => localStorage, events = () => window }: Options<T>): RecordStore<T> {
-  const absent: Stored<T> = { value: empty, error: false }, unreadable: Stored<T> = { value: empty, error: true };
+export function browserRecordStore<T>({
+  key,
+  empty,
+  decode,
+  keepUnsaved = false,
+  storage = () => localStorage,
+  events = () => window
+}: Options<T>): RecordStore<T> {
+  const absent: Stored<T> = { value: empty, error: false },
+    unreadable: Stored<T> = { value: empty, error: true };
   const listeners = new Set<() => void>();
-  let text: string | null = null, saved = absent, unsaved: Stored<T> | null = null;
+  let text: string | null = null,
+    saved = absent,
+    unsaved: Stored<T> | null = null;
   const read = (): Stored<T> => {
     let next: string | null;
-    try { next = storage().getItem(key); } catch { return unreadable; }
+    try {
+      next = storage().getItem(key);
+    } catch {
+      return unreadable;
+    }
     if (next !== text) {
       text = next;
-      try { saved = next === null ? absent : { value: decode(next), error: false }; } catch { saved = unreadable; }
+      try {
+        saved = next === null ? absent : { value: decode(next), error: false };
+      } catch {
+        saved = unreadable;
+      }
     }
     return saved;
   };
   const keep = (value: T) => {
     if (!keepUnsaved) return;
     unsaved = { value, error: true };
-    listeners.forEach(listener => listener());
+    listeners.forEach((listener) => listener());
   };
-  const announce = () => { events().dispatchEvent(new CustomEvent(changed, { detail: key })); };
+  const announce = () => {
+    events().dispatchEvent(new CustomEvent(changed, { detail: key }));
+  };
   const received = (event: Event) => {
     const source = event.type === changed ? (event as CustomEvent<string>).detail : (event as StorageEvent).key;
-    if (source === key || source === null) listeners.forEach(listener => listener());
+    if (source === key || source === null) listeners.forEach((listener) => listener());
   };
   return {
     snapshot: () => unsaved ?? read(),
     update(change) {
-      const stored = read(), latest = unsaved ?? stored, next = change(latest.value);
+      const stored = read(),
+        latest = unsaved ?? stored,
+        next = change(latest.value);
       if (next === null) return false;
       if (next === latest.value) return !latest.error;
       if (!stored.error) {
-        try { storage().setItem(key, JSON.stringify(next)); unsaved = null; announce(); return true; } catch { /* Reported below. */ }
+        try {
+          storage().setItem(key, JSON.stringify(next));
+          unsaved = null;
+          announce();
+          return true;
+        } catch {
+          /* Reported below. */
+        }
       }
       keep(next);
       return false;
     },
     clear() {
       const current = unsaved ?? read();
-      try { storage().removeItem(key); unsaved = null; announce(); return true; } catch { keep(current.value); return false; }
+      try {
+        storage().removeItem(key);
+        unsaved = null;
+        announce();
+        return true;
+      } catch {
+        keep(current.value);
+        return false;
+      }
     },
     subscribe(listener) {
-      if (!listeners.size) { events().addEventListener('storage', received); events().addEventListener(changed, received); }
+      if (!listeners.size) {
+        events().addEventListener('storage', received);
+        events().addEventListener(changed, received);
+      }
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (!listeners.size) { events().removeEventListener('storage', received); events().removeEventListener(changed, received); }
+        if (!listeners.size) {
+          events().removeEventListener('storage', received);
+          events().removeEventListener(changed, received);
+        }
       };
-    },
+    }
   };
 }

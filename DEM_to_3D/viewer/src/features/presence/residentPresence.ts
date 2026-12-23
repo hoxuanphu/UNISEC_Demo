@@ -29,20 +29,56 @@ export type ResidentPresence = {
 };
 
 const text = (value: unknown, max = 200) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
-const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(item => text(item));
-const count = (value: unknown, max: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
+const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every((item) => text(item));
+const count = (value: unknown, max: number) =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
 
 export function validateResidentPresence(value: unknown): ResidentPresence {
   const d = value as ResidentPresence;
-  if (!d || d.schemaVersion !== 1 || d.dataKind !== 'simulated' || !pair(d.source) || !Array.isArray(d.clusters) || d.clusters.length > 200 ||
-    new Set(d.clusters.map(cluster => cluster.id)).size !== d.clusters.length ||
-    !d.clusters.every(c => text(c.id, 64) && pair(c.name) && (c.need === undefined || pair(c.need)) &&
-      Number.isFinite(c.longitude) && c.longitude > 104 && c.longitude < 104.12 && Number.isFinite(c.latitude) && c.latitude > 21.65 && c.latitude < 21.79 &&
-      count(c.households, 500) && count(c.people, 5000) && count(c.devices, 5000) && c.households <= c.people && Number.isFinite(Date.parse(c.lastSeenAt)) &&
-      (c.rescued === undefined || Number.isFinite(Date.parse(c.rescued.at)) && pair(c.rescued.to)) &&
-      (c.contact === undefined || text(c.contact.name, 80) && typeof c.contact.phone === 'string' && /^[0-9 +]{6,20}$/.test(c.contact.phone)) &&
-      (c.reportedCuts === undefined || Array.isArray(c.reportedCuts) && c.reportedCuts.length <= 20 && c.reportedCuts.every(r =>
-        Number.isFinite(r.longitude) && r.longitude > 104 && r.longitude < 104.12 && Number.isFinite(r.latitude) && r.latitude > 21.65 && r.latitude < 21.79 && Number.isFinite(Date.parse(r.reportedAt))))))
+  if (
+    !d ||
+    d.schemaVersion !== 1 ||
+    d.dataKind !== 'simulated' ||
+    !pair(d.source) ||
+    !Array.isArray(d.clusters) ||
+    d.clusters.length > 200 ||
+    new Set(d.clusters.map((cluster) => cluster.id)).size !== d.clusters.length ||
+    !d.clusters.every(
+      (c) =>
+        text(c.id, 64) &&
+        pair(c.name) &&
+        (c.need === undefined || pair(c.need)) &&
+        Number.isFinite(c.longitude) &&
+        c.longitude > 104 &&
+        c.longitude < 104.12 &&
+        Number.isFinite(c.latitude) &&
+        c.latitude > 21.65 &&
+        c.latitude < 21.79 &&
+        count(c.households, 500) &&
+        count(c.people, 5000) &&
+        count(c.devices, 5000) &&
+        c.households <= c.people &&
+        Number.isFinite(Date.parse(c.lastSeenAt)) &&
+        (c.rescued === undefined || (Number.isFinite(Date.parse(c.rescued.at)) && pair(c.rescued.to))) &&
+        (c.contact === undefined ||
+          (text(c.contact.name, 80) &&
+            typeof c.contact.phone === 'string' &&
+            /^[0-9 +]{6,20}$/.test(c.contact.phone))) &&
+        (c.reportedCuts === undefined ||
+          (Array.isArray(c.reportedCuts) &&
+            c.reportedCuts.length <= 20 &&
+            c.reportedCuts.every(
+              (r) =>
+                Number.isFinite(r.longitude) &&
+                r.longitude > 104 &&
+                r.longitude < 104.12 &&
+                Number.isFinite(r.latitude) &&
+                r.latitude > 21.65 &&
+                r.latitude < 21.79 &&
+                Number.isFinite(Date.parse(r.reportedAt))
+            )))
+    )
+  )
     throw new Error('Invalid resident presence');
   return d;
 }
@@ -54,10 +90,15 @@ export function useResidentPresence(asset?: ScenarioAsset): ResidentPresence | n
     setPresence(null);
     if (!asset) return;
     const controller = new AbortController();
-    void verifiedAssetBytes(asset,controller.signal)
-      .then(bytes => JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))).then(value => { if(!controller.signal.aborted)setPresence(validateResidentPresence(value)); })
-      .catch(() => { if (!controller.signal.aborted) setPresence(null); });
+    void verifiedAssetBytes(asset, controller.signal)
+      .then((bytes) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+      .then((value) => {
+        if (!controller.signal.aborted) setPresence(validateResidentPresence(value));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPresence(null);
+      });
     return () => controller.abort();
-  }, [asset?.url,asset?.sha256,asset?.byteLength]);
+  }, [asset?.url, asset?.sha256, asset?.byteLength]);
   return presence;
 }

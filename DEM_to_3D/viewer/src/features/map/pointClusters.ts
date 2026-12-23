@@ -23,15 +23,9 @@ export const SAME_SITE_METERS = 25;
  * Greedy, grid-indexed clustering (the single-level step of supercluster). Seeds follow input
  * order, so the same records always produce the same clusters at a given zoom.
  */
-export function clusterScreenPoints<T extends ScreenPoint>(
-  points: readonly T[],
-  radius = CLUSTER_RADIUS_PX
-): T[][] {
+export function clusterScreenPoints<T extends ScreenPoint>(points: readonly T[], radius = CLUSTER_RADIUS_PX): T[][] {
   const cells = new Map<string, number[]>();
-  const cell = (point: ScreenPoint) => [
-    Math.floor(point.x / radius),
-    Math.floor(point.y / radius)
-  ];
+  const cell = (point: ScreenPoint) => [Math.floor(point.x / radius), Math.floor(point.y / radius)];
   points.forEach((point, index) => {
     const key = cell(point).join(':');
     const bucket = cells.get(key);
@@ -51,8 +45,7 @@ export function clusterScreenPoints<T extends ScreenPoint>(
         for (const other of cells.get(`${cx + dx}:${cy + dy}`) ?? []) {
           if (taken[other]) continue;
           const point = points[other];
-          if ((point.x - seed.x) ** 2 + (point.y - seed.y) ** 2 > limit)
-            continue;
+          if ((point.x - seed.x) ** 2 + (point.y - seed.y) ** 2 > limit) continue;
           taken[other] = 1;
           group.push(point);
         }
@@ -73,13 +66,10 @@ export function pointScreenGroups<T extends ScreenPoint>(
 }
 
 export function centroid(points: readonly LngLat[]): LngLat {
-  const sum = points.reduce(
-    (total, p) => ({ lat: total.lat + p.lat, lng: total.lng + p.lng }),
-    {
-      lat: 0,
-      lng: 0
-    }
-  );
+  const sum = points.reduce((total, p) => ({ lat: total.lat + p.lat, lng: total.lng + p.lng }), {
+    lat: 0,
+    lng: 0
+  });
   return { lat: sum.lat / points.length, lng: sum.lng / points.length };
 }
 
@@ -88,9 +78,7 @@ export function groundDistance(a: LngLat, b: LngLat): number {
   const rad = Math.PI / 180,
     dLat = (b.lat - a.lat) * rad,
     dLng = (b.lng - a.lng) * rad;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
   return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
@@ -110,11 +98,7 @@ export function convexHull(points: readonly LngLat[]): LngLat[] {
   const half = (input: LngLat[]) => {
     const chain: LngLat[] = [];
     for (const point of input) {
-      while (
-        chain.length >= 2 &&
-        cross(chain[chain.length - 2], chain[chain.length - 1], point) <= 0
-      )
-        chain.pop();
+      while (chain.length >= 2 && cross(chain[chain.length - 2], chain[chain.length - 1], point) <= 0) chain.pop();
       chain.push(point);
     }
     chain.pop();
@@ -124,12 +108,8 @@ export function convexHull(points: readonly LngLat[]): LngLat[] {
 }
 
 /** Member colour shares, largest first; mixed groups can use a neutral aggregate symbol. */
-export function colorShares(
-  colors: readonly string[]
-): { color: string; share: number }[] {
+export function colorShares(colors: readonly string[]): { color: string; share: number }[] {
   const counts = new Map<string, number>();
   for (const color of colors) counts.set(color, (counts.get(color) ?? 0) + 1);
-  return [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .map(([color, count]) => ({ color, share: count / colors.length }));
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([color, count]) => ({ color, share: count / colors.length }));
 }

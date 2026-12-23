@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { TerrainMetadata } from '../types/terrain';
-import { buildContourLabels, contourLabelSteps, formatContourElevation, labelCollides, LABEL_HEIGHT, LABEL_WIDTH, MAX_LABEL_CANDIDATES, projectContourLabel, projectContourTangent, rotatedLabelBox, terrainOccludesLabel } from './contourLabels';
+import {
+  buildContourLabels,
+  contourLabelSteps,
+  formatContourElevation,
+  labelCollides,
+  LABEL_HEIGHT,
+  LABEL_WIDTH,
+  MAX_LABEL_CANDIDATES,
+  projectContourLabel,
+  projectContourTangent,
+  rotatedLabelBox,
+  terrainOccludesLabel
+} from './contourLabels';
 
 const metadata = { elevation: { base_elevation: -15, exaggeration: 3 } } as TerrainMetadata;
 function anchors(segments: number[], limit = MAX_LABEL_CANDIDATES) {
@@ -71,7 +83,13 @@ describe('contour screen labels', () => {
   });
   it('culls behind camera, near/far clipped anchors and partially offscreen boxes', () => {
     const cam = camera();
-    for (const point of [[0, 0, 101], [0, 0, 99.99], [0, 0, -20000], [100, 0, 0], [40, 0, 0]]) {
+    for (const point of [
+      [0, 0, 101],
+      [0, 0, 99.99],
+      [0, 0, -20000],
+      [100, 0, 0],
+      [40, 0, 0]
+    ]) {
       expect(projectContourLabel(new THREE.Vector3(...point), cam, 800, 800)).toBeNull();
     }
   });
@@ -112,7 +130,9 @@ describe('contour screen labels', () => {
   it('cancels before and during label construction', async () => {
     const first = new AbortController();
     first.abort();
-    await expect(buildContourLabels(new Float32Array(), metadata, 10, first.signal, 256)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(buildContourLabels(new Float32Array(), metadata, 10, first.signal, 256)).rejects.toMatchObject({
+      name: 'AbortError'
+    });
     const second = new AbortController();
     const promise = buildContourLabels(new Float32Array([0, 60, 0, 10, 60, 0]), metadata, 10, second.signal, 256);
     second.abort();

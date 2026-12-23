@@ -19,7 +19,13 @@ const labels = {
 
 /** Report titles are records, not the identity of a reporting person or agency. */
 export function evidencePresentation(type: IncidentEvidence['type'], locale: Locale) {
-  const copy = labels[type], index = locale === 'vi' ? 0 : 1;
-  return { kind: copy.kind[index], source: copy.source[index], observed: copy.observed[index],
-    received: copy.received[index], action: copy.action[index] };
+  const copy = labels[type],
+    index = locale === 'vi' ? 0 : 1;
+  return {
+    kind: copy.kind[index],
+    source: copy.source[index],
+    observed: copy.observed[index],
+    received: copy.received[index],
+    action: copy.action[index]
+  };
 }

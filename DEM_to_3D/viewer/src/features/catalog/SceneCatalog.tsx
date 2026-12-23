@@ -3,12 +3,7 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import { isPolygon } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import {
-  reviewScenePair,
-  searchImagery,
-  type ImageryCatalog,
-  type ImageryScene
-} from './imageryCatalog';
+import { reviewScenePair, searchImagery, type ImageryCatalog, type ImageryScene } from './imageryCatalog';
 import './catalog.css';
 
 export type SceneResult = ReturnType<typeof searchImagery>[number];
@@ -53,29 +48,14 @@ export function SceneCatalog({
   const signature = aoi ? JSON.stringify(aoi.feature.geometry) : '';
   const stale = queryAoi !== null && queryAoi !== signature;
   const scenes = catalog?.scenes.filter((scene) => selected.includes(scene.id)) ?? [];
-  const pair =
-    aoi && isPolygon(aoi.feature.geometry)
-      ? reviewScenePair(scenes, aoi.feature.geometry)
-      : 'count';
+  const pair = aoi && isPolygon(aoi.feature.geometry) ? reviewScenePair(scenes, aoi.feature.geometry) : 'count';
   const pairText = {
-    count: t(
-      'Chọn hai ảnh khác thời điểm để đối chiếu.',
-      'Select two scenes to review a temporal pair.'
-    ),
+    count: t('Chọn hai ảnh khác thời điểm để đối chiếu.', 'Select two scenes to review a temporal pair.'),
     sensor: t('Khác bộ sản phẩm hoặc mức xử lý.', 'Different collections or processing levels.'),
     time: t('Hai cảnh cùng thời điểm thu nhận.', 'Both scenes have the same acquisition time.'),
-    orbit: t(
-      'Thiếu hoặc khác thông số thu nhận SAR.',
-      'SAR acquisition metadata is missing or incompatible.'
-    ),
-    coverage: t(
-      'Cặp ảnh không có vùng chung trong AOI.',
-      'The pair has no common extent inside the AOI.'
-    ),
-    'metadata-only': t(
-      'Thông số thu nhận phù hợp.',
-      'Acquisition metadata is compatible.'
-    )
+    orbit: t('Thiếu hoặc khác thông số thu nhận SAR.', 'SAR acquisition metadata is missing or incompatible.'),
+    coverage: t('Cặp ảnh không có vùng chung trong AOI.', 'The pair has no common extent inside the AOI.'),
+    'metadata-only': t('Thông số thu nhận phù hợp.', 'Acquisition metadata is compatible.')
   }[pair];
   if (error)
     return (
@@ -101,9 +81,7 @@ export function SceneCatalog({
             event.preventDefault();
             setFormError('');
             if (!aoi || !isPolygon(aoi.feature.geometry)) {
-              setFormError(
-                t('Chọn hoặc vẽ AOI trước khi tìm.', 'Select or draw an AOI before searching.')
-              );
+              setFormError(t('Chọn hoặc vẽ AOI trước khi tìm.', 'Select or draw an AOI before searching.'));
               return;
             }
             try {
@@ -118,9 +96,7 @@ export function SceneCatalog({
               );
               setPage(1);
             } catch {
-              setFormError(
-                t('Kiểm tra khoảng ngày và hình học AOI.', 'Check the date range and AOI geometry.')
-              );
+              setFormError(t('Kiểm tra khoảng ngày và hình học AOI.', 'Check the date range and AOI geometry.'));
             }
           }}
         >
@@ -182,127 +158,125 @@ export function SceneCatalog({
           )}
         </form>
       </section>
-      {queryAoi !== null && <section className="geodata-section">
-        <h2>
-          {t('Kết quả', 'Results')}
-          <span>{results.length}</span>
-        </h2>
-        {stale && (
-          <p className="catalog-warning" role="status">
-            {t(
-              'AOI đã đổi. Tìm lại để cập nhật kết quả.',
-              'AOI changed. Search again to update results.'
-            )}
-          </p>
-        )}
-        {!results.length && (
-            <p className="geodata-empty">
-              {t(
-                'Không có ảnh phù hợp bộ lọc trong danh mục này.',
-                'No matching scene in the local catalog.'
-              )}
+      {queryAoi !== null && (
+        <section className="geodata-section">
+          <h2>
+            {t('Kết quả', 'Results')}
+            <span>{results.length}</span>
+          </h2>
+          {stale && (
+            <p className="catalog-warning" role="status">
+              {t('AOI đã đổi. Tìm lại để cập nhật kết quả.', 'AOI changed. Search again to update results.')}
             </p>
-        )}
-        <ul className="catalog-results">
-          {results.slice(0, page * 6).map(({ scene, coverage }) => {
-            const chosen = selected.includes(scene.id);
-            return (
-              <li key={scene.id} className={chosen ? 'is-selected' : ''}>
-                <button
-                  className="catalog-scene"
-                  title={scene.id}
-                  aria-label={t('Thông tin ảnh ', 'Scene metadata ') + scene.id}
-                  onClick={() => onInspect(scene)}
-                >
-                  <SceneThumb scene={scene} />
-                  <span>
-                    <strong>{sceneTitle(scene)}</strong>
-                    <time dateTime={scene.acquiredAt}>{sceneTime(scene, locale)}</time>
-                    <span className="catalog-chips">
-                      <span>{t('Phủ AOI', 'AOI')} {Math.round(coverage * 100)}%</span>
-                      <span>
-                        {scene.sensor === 'sar'
-                          ? scene.polarizations.join('/') || 'SAR'
-                          : (scene.cloudCover === null ? t('Chưa rõ mây', 'Cloud unknown') : `${t('Mây', 'Cloud')} ${Math.round(scene.cloudCover)}%`)}
+          )}
+          {!results.length && (
+            <p className="geodata-empty">
+              {t('Không có ảnh phù hợp bộ lọc trong danh mục này.', 'No matching scene in the local catalog.')}
+            </p>
+          )}
+          <ul className="catalog-results">
+            {results.slice(0, page * 6).map(({ scene, coverage }) => {
+              const chosen = selected.includes(scene.id);
+              return (
+                <li key={scene.id} className={chosen ? 'is-selected' : ''}>
+                  <button
+                    className="catalog-scene"
+                    title={scene.id}
+                    aria-label={t('Thông tin ảnh ', 'Scene metadata ') + scene.id}
+                    onClick={() => onInspect(scene)}
+                  >
+                    <SceneThumb scene={scene} />
+                    <span>
+                      <strong>{sceneTitle(scene)}</strong>
+                      <time dateTime={scene.acquiredAt}>{sceneTime(scene, locale)}</time>
+                      <span className="catalog-chips">
+                        <span>
+                          {t('Phủ AOI', 'AOI')} {Math.round(coverage * 100)}%
+                        </span>
+                        <span>
+                          {scene.sensor === 'sar'
+                            ? scene.polarizations.join('/') || 'SAR'
+                            : scene.cloudCover === null
+                              ? t('Chưa rõ mây', 'Cloud unknown')
+                              : `${t('Mây', 'Cloud')} ${Math.round(scene.cloudCover)}%`}
+                        </span>
                       </span>
                     </span>
-                  </span>
-                </button>
-                <label className="catalog-pick" title={t('Chọn để đối chiếu', 'Select for comparison')}>
-                  <input
-                    type="checkbox"
-                    aria-label={t('Chọn cảnh ', 'Select scene ') + scene.id}
-                    checked={chosen}
-                    onChange={(event) =>
-                      onSelection(
-                        event.target.checked
-                          ? [...selected, scene.id]
-                          : selected.filter((id) => id !== scene.id)
-                      )
-                    }
-                  />
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        {results.length > page * 6 && (
-          <button className="button" onClick={() => setPage((value) => value + 1)}>
-            {t('Thêm kết quả', 'More results')}
-          </button>
-        )}
-      </section>}
-      {scenes.length > 0 && <section className="geodata-section catalog-selection">
-        <h2>
-          {t('Ảnh đã chọn', 'Selected scenes')}
-          <span>{scenes.length}</span>
-        </h2>
-        {scenes.length > 1 && (
-          <p className="geodata-hint" data-pair-review={pair}>
-            {pairText}
-          </p>
-        )}
-        <ul>
-          {[...scenes]
-            .sort((a, b) => a.acquiredAt.localeCompare(b.acquiredAt))
-            .map((scene) => (
-              <li key={scene.id}>
-                <button
-                  className="catalog-selected-name"
-                  title={scene.id}
-                  onClick={() => onInspect(scene)}
-                >
-                  <strong>{sceneTitle(scene)}</strong>
-                  <time dateTime={scene.acquiredAt}>{sceneTime(scene, locale)}</time>
-                </button>
-                <button
-                  className="icon-button"
-                  aria-label={t('Bỏ cảnh ', 'Remove scene ') + scene.id}
-                  onClick={() => onSelection(selected.filter((id) => id !== scene.id))}
-                >
-                  <UiIcon name="close" />
-                </button>
-              </li>
-            ))}
-        </ul>
-        <div className="geodata-actions">
-          <button className="button" disabled={!scenes.length || stale} onClick={onAdd}>
-            {t('Lưu phạm vi vào lớp', 'Save footprints to layers')}
-          </button>
-          <button
-            className="icon-button"
-            disabled={!scenes.length || !aoi || stale}
-            title={t('Xuất danh sách ảnh', 'Export scene list')}
-            aria-label={t('Xuất danh sách ảnh', 'Export scene list')}
-            onClick={onExport}
-          >
-            <UiIcon name="download" />
-          </button>
-        </div>
-      </section>}
-      <div className="catalog-source"><a className="catalog-credit" href={catalog.source.license} target="_blank" rel="noreferrer">
-        © {catalog.source.provider}
-      </a></div>
+                  </button>
+                  <label className="catalog-pick" title={t('Chọn để đối chiếu', 'Select for comparison')}>
+                    <input
+                      type="checkbox"
+                      aria-label={t('Chọn cảnh ', 'Select scene ') + scene.id}
+                      checked={chosen}
+                      onChange={(event) =>
+                        onSelection(
+                          event.target.checked ? [...selected, scene.id] : selected.filter((id) => id !== scene.id)
+                        )
+                      }
+                    />
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          {results.length > page * 6 && (
+            <button className="button" onClick={() => setPage((value) => value + 1)}>
+              {t('Thêm kết quả', 'More results')}
+            </button>
+          )}
+        </section>
+      )}
+      {scenes.length > 0 && (
+        <section className="geodata-section catalog-selection">
+          <h2>
+            {t('Ảnh đã chọn', 'Selected scenes')}
+            <span>{scenes.length}</span>
+          </h2>
+          {scenes.length > 1 && (
+            <p className="geodata-hint" data-pair-review={pair}>
+              {pairText}
+            </p>
+          )}
+          <ul>
+            {[...scenes]
+              .sort((a, b) => a.acquiredAt.localeCompare(b.acquiredAt))
+              .map((scene) => (
+                <li key={scene.id}>
+                  <button className="catalog-selected-name" title={scene.id} onClick={() => onInspect(scene)}>
+                    <strong>{sceneTitle(scene)}</strong>
+                    <time dateTime={scene.acquiredAt}>{sceneTime(scene, locale)}</time>
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={t('Bỏ cảnh ', 'Remove scene ') + scene.id}
+                    onClick={() => onSelection(selected.filter((id) => id !== scene.id))}
+                  >
+                    <UiIcon name="close" />
+                  </button>
+                </li>
+              ))}
+          </ul>
+          <div className="geodata-actions">
+            <button className="button" disabled={!scenes.length || stale} onClick={onAdd}>
+              {t('Lưu phạm vi vào lớp', 'Save footprints to layers')}
+            </button>
+            <button
+              className="icon-button"
+              disabled={!scenes.length || !aoi || stale}
+              title={t('Xuất danh sách ảnh', 'Export scene list')}
+              aria-label={t('Xuất danh sách ảnh', 'Export scene list')}
+              onClick={onExport}
+            >
+              <UiIcon name="download" />
+            </button>
+          </div>
+        </section>
+      )}
+      <div className="catalog-source">
+        <a className="catalog-credit" href={catalog.source.license} target="_blank" rel="noreferrer">
+          © {catalog.source.provider}
+        </a>
+      </div>
     </fieldset>
   );
 }
@@ -330,39 +304,59 @@ export function SceneDetails({
     }) + ' UTC';
   const unknown = t('Chưa rõ', 'Unknown');
   // The figures an analyst compares first; the rest is reference.
-  const figures: [string, string][] = scene.sensor === 'sar'
-    ? [[t('Phân cực', 'Polarization'), scene.polarizations.join('/') || unknown],
-       [t('Pixel', 'Pixel'), scene.pixelSpacing === null ? unknown : scene.pixelSpacing + ' m']]
-    : [[t('Mây toàn cảnh', 'Scene cloud'), scene.cloudCover === null ? unknown : scene.cloudCover + '%'],
-       [t('GSD sản phẩm', 'Product GSD'), scene.gsd === null ? unknown : scene.gsd + ' m']];
+  const figures: [string, string][] =
+    scene.sensor === 'sar'
+      ? [
+          [t('Phân cực', 'Polarization'), scene.polarizations.join('/') || unknown],
+          [t('Pixel', 'Pixel'), scene.pixelSpacing === null ? unknown : scene.pixelSpacing + ' m']
+        ]
+      : [
+          [t('Mây toàn cảnh', 'Scene cloud'), scene.cloudCover === null ? unknown : scene.cloudCover + '%'],
+          [t('GSD sản phẩm', 'Product GSD'), scene.gsd === null ? unknown : scene.gsd + ' m']
+        ];
   const reference: [string, string][] = [
     [t('Bộ sản phẩm', 'Collection'), scene.collection],
     [t('Mức xử lý', 'Processing level'), scene.level],
-    ...(scene.sensor === 'sar' ? [
-      [t('Hướng bay', 'Pass'), scene.pass ? (scene.pass === 'ascending' ? t('Hướng bắc', 'Ascending') : t('Hướng nam', 'Descending')) : unknown] as [string, string],
-      [t('Quỹ đạo tương đối', 'Relative orbit'), String(scene.orbit ?? unknown)] as [string, string]] : []),
+    ...(scene.sensor === 'sar'
+      ? [
+          [
+            t('Hướng bay', 'Pass'),
+            scene.pass
+              ? scene.pass === 'ascending'
+                ? t('Hướng bắc', 'Ascending')
+                : t('Hướng nam', 'Descending')
+              : unknown
+          ] as [string, string],
+          [t('Quỹ đạo tương đối', 'Relative orbit'), String(scene.orbit ?? unknown)] as [string, string]
+        ]
+      : []),
     [t('Mã ảnh', 'Image identifier'), scene.id]
   ];
   return (
     <aside className="geodata-scene-detail" aria-label={t('Thông tin ảnh', 'Scene metadata')}>
       <header>
         <div className="detail-name">
-          <p className="sheet-kind">{scene.sensor === 'sar' ? t('Ảnh radar', 'Radar scene') : t('Ảnh quang học', 'Optical scene')}</p>
+          <p className="sheet-kind">
+            {scene.sensor === 'sar' ? t('Ảnh radar', 'Radar scene') : t('Ảnh quang học', 'Optical scene')}
+          </p>
           <h2>{sceneTitle(scene)}</h2>
-          <p className="catalog-detail-time"><time dateTime={scene.acquiredAt}>{acquired}</time></p>
+          <p className="catalog-detail-time">
+            <time dateTime={scene.acquiredAt}>{acquired}</time>
+          </p>
         </div>
-        <button
-          className="icon-button"
-          aria-label={t('Đóng thông tin ảnh', 'Close scene metadata')}
-          onClick={onClose}
-        >
+        <button className="icon-button" aria-label={t('Đóng thông tin ảnh', 'Close scene metadata')} onClick={onClose}>
           <UiIcon name="close" />
         </button>
       </header>
       <div className="catalog-detail-body">
         <SceneThumb scene={scene} large />
         <dl className="key-facts">
-          {figures.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          {figures.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
         <section className="workflow-section">
           <dl className="fact-rows">
@@ -387,7 +381,6 @@ export function SceneDetails({
     </aside>
   );
 }
-
 
 /** "Sentinel-1D GRD", "Sentinel-2A L2A". */
 function sceneTitle(scene: ImageryScene): string {
