@@ -1,3 +1,4 @@
+import { keepAreasLegible } from '../landslides/legibleAreas';
 import {areaResponsePriority} from '../../domain/landslides/responsePriority';
 import {addInternetDetail} from '../map/internetDetail';
 import {BasemapToneFilters} from '../imagery/BasemapToneFilters';
@@ -396,6 +397,8 @@ export function GeometryMap(props: Props): JSX.Element {
     if (!ready || !map) return;
     const group = L.layerGroup().addTo(map);
     const clustered: ClusterablePoint[] = [];
+    const minorAreas: L.Polygon[] = [];
+    const collectMinor = (layer: L.GeoJSON) => layer.eachLayer(item => { if (item instanceof L.Polygon) minorAreas.push(item); });
     for (const record of distinctSourceRecords(props.records, props.selectedId).filter(
       (record) =>
         record.visible &&
@@ -497,9 +500,10 @@ export function GeometryMap(props: Props): JSX.Element {
       }
       if (referenceRoad) L.geoJSON(record.feature, { pane, interactive: false,
         style: { color: roadColors.referenceCasing, weight: selected ? 5 : 4, opacity: .9, lineCap: 'round', lineJoin: 'round' } }).addTo(group);
-      if (mappedArea) L.geoJSON(record.feature, { pane, interactive: false,
+      const casing = mappedArea && L.geoJSON(record.feature, { pane, interactive: false,
         style: { color: landslideBoundaryCasing, weight: landslideAreaStyle(mappedArea, selected).weight + 1.2, opacity: .8, fill: false, lineCap: 'round', lineJoin: 'round' } }).addTo(group);
-      render().addTo(group);
+      const drawn = render().addTo(group);
+      if (casing && !selected) { collectMinor(casing); collectMinor(drawn); }
       if (mappedArea && selected && mappedArea.networkVersion === props.scenario?.datasetVersion) addAreaRoadSections(group, mappedArea, props.scenario?.roads ?? [], 'reference');
       if (
         !props.editor.active && !props.onPickPoint &&
@@ -645,7 +649,9 @@ export function GeometryMap(props: Props): JSX.Element {
         }).addTo(group)
       );
     }
+    const disposeLegibility = keepAreasLegible(map, minorAreas);
     return () => {
+      disposeLegibility();
       disposeClusters();
       group.remove();
     };

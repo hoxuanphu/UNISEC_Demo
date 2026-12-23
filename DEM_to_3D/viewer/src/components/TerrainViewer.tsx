@@ -23,6 +23,7 @@ import type { TerrainOverlayOptions } from '../features/terrain/useTerrainOverla
 import { createViewImagery, visibleImageryPoints, viewImageryTiles } from '../terrain/viewImagery';
 import {terrainReferencePoints} from '../terrain/terrainReferencePoints';
 import { detailInset } from '../features/map/detailInset';
+import { hideIllegibleAreas } from '../terrain/legibleAreas';
 import { basemapFrame } from '../terrain/basemapFrame';
 import { planBasemapTiles } from '../terrain/regionalBasemap';
 import { terrainAreaLabel } from '../features/landslides/terrainAreaLabel';
@@ -1011,6 +1012,8 @@ export function TerrainViewer({
       if (markerLayoutDirty) {
         mapReference.update(camera, controls.target, controls.getAzimuthalAngle(), mapModeRef.current, localeRef.current, entries[0]?.model.metadata, entries[0]?.group.matrixWorld);
         referencePoints?.update(camera);contextLayer?.update(camera);endpointLayer?.update(camera);devices?.update();householdLayer.update();
+        if (mappedAreaGroup) hideIllegibleAreas(mappedAreaGroup, camera, host.clientHeight, mappedAreasRef.current.selectedId);
+        if (contextLayer) hideIllegibleAreas(contextLayer.group, camera, host.clientHeight, contextRef.current.selectedId);
         scenarioMarkers?.update(camera);
         mappedLabel?.update(camera);
         optionalOverlays.updateLabels(camera);

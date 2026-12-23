@@ -4,6 +4,7 @@ import type { MapContextGeometry } from './contextGeometry';
 import { landslideAreaStyle } from '../landslides/landslideAppearance';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
 import { mapPane } from './mapLayerOrder';
+import { keepAreasLegible } from '../landslides/legibleAreas';
 import './context-areas.css';
 
 /** Shared reference polygons. No centroid icons or invented hazard observations. */
@@ -13,6 +14,7 @@ export function ContextAreas2D({map,geometry,selectedId,onSelect,interactive,min
     if(!map||!geometry)return;
     const group=L.layerGroup();
     const pinned=L.layerGroup().addTo(map);
+    const minor:L.Polygon[]=[];
     for(const area of geometry.areas){
       const water=area.kind==='water',selected=area.id===selectedId;
       const style=landslideAreaStyle({state:'occurred',review:'unreviewed'},selected,fillOpacity,compact);
@@ -22,12 +24,14 @@ export function ContextAreas2D({map,geometry,selectedId,onSelect,interactive,min
         className:water?'map-context-water':'map-context-landslide priority-'+(area.responsePriority??'routine')
       }).addTo(alwaysVisibleIds?.includes(area.id)?pinned:group);
       polygon.getElement()?.setAttribute('data-context-area',area.id);
+      if(!water&&!selected&&area.responsePriority!=='urgent'&&!alwaysVisibleIds?.includes(area.id))minor.push(polygon);
       if(!water&&interactive)polygon.on('click',event=>{L.DomEvent.stopPropagation(event.originalEvent);onSelect?.(area.id);});
     }
     // Keep areas at route overview scales; the floor only hides remote, regional specks.
     const show=()=>{if(minZoom===undefined||map.getZoom()>=minZoom)group.addTo(map);else group.remove();};
     show();map.on('zoomend',show);
-    return()=>{map.off('zoomend',show);group.remove();pinned.remove();};
+    const disposeLegibility=keepAreasLegible(map,minor);
+    return()=>{disposeLegibility();map.off('zoomend',show);group.remove();pinned.remove();};
   },[map,geometry,selectedId,onSelect,interactive,minZoom,alwaysVisibleIds,compact,fillOpacity]);
   return null;
 }

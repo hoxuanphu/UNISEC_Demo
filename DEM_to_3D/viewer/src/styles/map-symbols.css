@@ -25,6 +25,8 @@
 /* Landslide areas breathe too, in the same rhythm and range as the roads to verify and the 3D map
    (terrain/breath.ts). Opacity scales the whole shape, so the fill setting still applies. */
 .leaflet-container path:is(.landslide-area,.map-context-landslide) {animation:area-breathe 2.4s ease-in-out infinite;}
+/* Too few pixels to show an extent (see legibleAreas.ts). */
+.leaflet-container path.is-too-small {display:none;}
 @keyframes area-breathe { 0%,100% { opacity:.4; } 50% { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .map-pin.hazard.landslide::before,.leaflet-container path:is(.landslide-area,.map-context-landslide) {animation:none;} }
 .map-pin-shape {position:absolute;inset:0;pointer-events:none;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.38));transition:scale 120ms ease;}

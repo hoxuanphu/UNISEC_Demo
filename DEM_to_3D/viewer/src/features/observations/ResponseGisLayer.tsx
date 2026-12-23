@@ -1,4 +1,5 @@
 import { stopCamera } from '../map/stopCamera';
+import { keepAreasLegible } from '../landslides/legibleAreas';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
 import { avoidAreaLabelCollisions } from '../landslides/leafletAreaLabel';
 import {surveyPointSvg} from '../../terrain/poiFrame';
@@ -36,7 +37,7 @@ export function ResponseGisLayer({
   groupIds = [],
   onSelect,
   onGroup,
-  roads = emptyRoads, networkVersion, pointMode: modeOverride, compact = false
+  roads = emptyRoads, networkVersion, pointMode: modeOverride, compact = false, alwaysVisibleIds
 }: {
   mapRef: React.MutableRefObject<L.Map | null>;
   records: GeometryRecord[];
@@ -53,6 +54,8 @@ export function ResponseGisLayer({
   networkVersion?: string;
   pointMode?: PointRenderingMode;
   compact?: boolean;
+  /** Areas a road sign points at stay drawn at every zoom. */
+  alwaysVisibleIds?: string[];
 }): null {
   const { mode: preferenceMode } = usePointRendering();
   const pointMode = modeOverride ?? preferenceMode;
@@ -68,11 +71,14 @@ export function ResponseGisLayer({
     const group = L.layerGroup().addTo(map);
     const disposeLabels = avoidAreaLabelCollisions(map);
     const clustered: ClusterablePoint[] = [];
+    const minorAreas: L.Polygon[] = [];
+    const collectMinor = (layer: L.GeoJSON, keep: boolean) => { if (!keep) layer.eachLayer(item => { if (item instanceof L.Polygon) minorAreas.push(item); }); };
     for (const record of records.filter((r) => r.visible)) {
       const owner = fieldAreaOwner(record, records);
       const mappedArea = landslideAreaOf(record);
       const observation = observationOf(record),
         selected = record.id === selectedId || owner?.id === selectedId;
+      const pinned = !!alwaysVisibleIds?.includes(record.id);
       const referenceRoad = record.feature.properties.referenceKind === 'road-corridor';
       const color = referenceRoad ? roadColors.reference : mappedArea ? landslideAreaStyle(mappedArea).color : observation
         ? observationColor(observation.kind)
@@ -152,9 +158,10 @@ export function ResponseGisLayer({
       }
       if (referenceRoad) L.geoJSON(record.feature,{pane:mapPane('reference'),interactive:false,
         style:{color:roadColors.referenceCasing,weight:selected ? 5 : 4,opacity:.9,lineCap:'round',lineJoin:'round'}}).addTo(group);
-      if (mappedArea) L.geoJSON(record.feature, { pane: mapPane('landslides'), interactive: false,
-        style: { color: landslideBoundaryCasing, weight: landslideAreaStyle(mappedArea, selected, fillOpacity, compact).weight + 1.2, opacity: .8, fill: false, lineCap: 'round', lineJoin: 'round' } }).addTo(group);
+      if (mappedArea) collectMinor(L.geoJSON(record.feature, { pane: mapPane('landslides'), interactive: false,
+        style: { color: landslideBoundaryCasing, weight: landslideAreaStyle(mappedArea, selected, fillOpacity, compact).weight + 1.2, opacity: .8, fill: false, lineCap: 'round', lineJoin: 'round' } }).addTo(group), selected || pinned);
       const displayed = render().addTo(group);
+      if (mappedArea) collectMinor(displayed, selected || pinned);
       if (mappedArea) displayed.eachLayer(item => {
         if (item instanceof L.Path) item.getElement()?.setAttribute('data-landslide-area', record.id);
       });
@@ -169,13 +176,15 @@ export function ResponseGisLayer({
       // Without a group panel, fall back to opening the first member.
       onOpenGroup: (ids) => (openGroup.current ? openGroup.current(ids) : action.current(ids[0]))
     });
+    const disposeLegibility = keepAreasLegible(map, minorAreas);
     return () => {
       disposeLabels();
+      disposeLegibility();
       disposeClusters();
       group.remove();
     };
     // groupKey stands in for groupIds so a new array with the same members does not redraw.
-  }, [mapRef, records, selectedId, enabled, interactive, locale, groupKey, pointMode, roads, networkVersion, fillOpacity, compact]);
+  }, [mapRef, records, selectedId, enabled, interactive, locale, groupKey, pointMode, roads, networkVersion, fillOpacity, compact, alwaysVisibleIds]);
   useEffect(() => {
     if (pointMode === 'individual' && groupKey) openGroup.current?.([]);
   }, [pointMode, groupKey]);
