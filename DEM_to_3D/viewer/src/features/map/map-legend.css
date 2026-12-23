@@ -30,7 +30,6 @@
 .legend-item { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
 /* One symbol column: every sample sits centred in the same width, so the labels line up. */
 .legend-sample { display: grid; flex: 0 0 30px; place-items: center; }
-.line.local-network { filter: drop-shadow(0 1px 0 #243f45) drop-shadow(0 -1px 0 #243f45); }
 .tracked-device-symbol.is-stranded { background-color: #d32f2f; }
 .legend-sample > .line { display: block; width: 26px; height: 0; border-top: 3px solid; }
 .line.network { filter: drop-shadow(0 1px 0 #243f45) drop-shadow(0 -1px 0 #243f45); }

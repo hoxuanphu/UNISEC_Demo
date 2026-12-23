@@ -1482,7 +1482,6 @@ export function ResponseWorkspace({
           )}
 
           <MapControls onActivateMapContext={activateOverview} hasLocationDevices={Boolean(deviceFeed?.getSnapshot().length)}
-            hasLocalRoads={!!localNetwork.network}
             householdStatuses={layers.households!==false?householdViews.map(item=>item.status):[]}
             timelineExpanded={timelineExpanded}
             onToggleTimeline={() => setTimelineExpanded(open => !open)}
