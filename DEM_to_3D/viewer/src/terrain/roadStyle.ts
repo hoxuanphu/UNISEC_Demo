@@ -21,6 +21,10 @@ export const roadColors = {
 
 /** Screen pixels; wider transparent hit targets are defined independently. */
 export const roadStroke = { normal: 2.5, emphasis: 3.5, blocked: 4.6, caution: 3.8, casing: 1.2, inspectedCasing: 1.8 } as const;
+/** A road to verify recedes as the map zooms out, so closures lead the overview. */
+export const cautionWidth = (zoom: number) => roadStroke.caution * Math.max(.65, Math.min(1, .65 + (zoom - 12) * .35 / 3));
+/** Square ends keep the gaps open; round ones fill them and the line reads as beads. */
+export const cautionDash = { dashArray: '9 5', lineCap: 'butt' } as const;
 /** The suggested route as web maps draw it: one line with a thin rim of its own darker
  * shade. A section to verify keeps that shape in amber, as traffic shows on a route. */
 export const guidedRouteStyle = (caution: boolean) => caution

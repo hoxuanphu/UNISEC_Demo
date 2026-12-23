@@ -278,7 +278,7 @@ export function Map2D(props: Props): JSX.Element {
           const points = road.points.map(ll).filter((p): p is L.LatLng => p !== null);
           if (duplicates.has(road.id) && !selected) return;
           const warning = layers.status && roadCondition(road) !== 'open';
-          addRoadLayers({ road, sourceId, points, layer: overlay!, selected: Boolean(routeSelected), inspected, warning: Boolean(warning), contextZoom:contextIds.has(sourceId)?map.getZoom():undefined,
+          addRoadLayers({ road, sourceId, points, layer: overlay!, selected: Boolean(routeSelected), inspected, warning: Boolean(warning), zoom: map.getZoom(), contextZoom:contextIds.has(sourceId)?map.getZoom():undefined,
             imagery: Boolean(layers.imagery), resident: propsRef.current.routeGuidance || contextIds.has(sourceId) && routeSelected,
             networkOpacity: propsRef.current.routeGuidance && scenario.selectedRoute ? .32 : appearance.networkOpacity,
             onSelect: () => onSelectOverlayHit?.({ type: 'road', id: sourceId }) });

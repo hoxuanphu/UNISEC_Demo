@@ -10,7 +10,7 @@ import type {
   RoadSegment
 } from '../../types/dear';
 import { roadGeographic } from '../../geo/projection';
-import { roadColors, roadStroke } from '../../terrain/roadStyle';
+import { cautionDash, roadColors, roadStroke } from '../../terrain/roadStyle';
 import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 
 /** Incident-scenario features drawn under GIS data. Managers can select, move and restatus them. */
@@ -97,7 +97,7 @@ export function scenarioOverlayLayer(
         road.status === 'open' ? roadColors[options.imagery ? 'networkImagery' : 'networkTerrain'] : roadColors[road.status],
       weight: selected ? roadStroke.emphasis : roadStroke.normal,
       opacity: 0.9,
-      dashArray: road.status === 'uncertain' ? '6 5' : undefined
+      ...(road.status === 'uncertain' ? cautionDash : {})
     }).addTo(group);
     if (selected)
       L.polyline(road.points.map(geo), {
