@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": [] },
+  "include": ["src/domain", "src/geo", "src/types/dear.ts", "src/types/core-host.d.ts", "src/types/incident-validator.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

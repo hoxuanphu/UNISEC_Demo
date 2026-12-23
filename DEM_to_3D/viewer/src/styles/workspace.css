@@ -788,6 +788,15 @@ h3 {
   color: var(--select-ink);
   font-size: inherit;
 }
+.app-failure {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 24px;
+  text-align: center;
+}
 .map-load-state {
   position: absolute;
   z-index: 9;
