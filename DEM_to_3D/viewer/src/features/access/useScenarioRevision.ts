@@ -36,7 +36,7 @@ export function useScenarioRevision(datasetVersion: string) {
   const store = useMemo(() => scenarioRevisionStore(datasetVersion), [datasetVersion]);
   const { value: revision } = useRecord(store);
   const change = (applied: boolean) => {
-    store.update((latest) => ({ applied, at: applied ? (latest.at ?? new Date().toISOString()) : null }));
+    void store.update((latest) => ({ applied, at: applied ? (latest.at ?? new Date().toISOString()) : null }));
   };
   return { revision, change };
 }

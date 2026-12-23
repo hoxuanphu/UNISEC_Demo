@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
 import type { RoadSegment } from '../../types/dear';
 import { useRecord } from '../../shared/hooks/useRecord';
-import { browserRecordStore } from '../../shared/storage/recordStore';
+import { browserRecordStore, type SaveResult } from '../../shared/storage/recordStore';
 import type { RescueBase } from './rescueBase';
 import type { DevicePosition, LocationFeed } from './deviceFeed';
 import {
@@ -61,24 +61,24 @@ export function useRescueDispatch(network: LocalNetwork | null, bases: readonly 
     return () => clearInterval(timer);
   }, [feed]);
 
-  const dispatch = (target: DispatchTarget): 'ok' | 'busy' | 'no-route' | 'storage-error' => {
+  const dispatch = async (target: DispatchTarget): Promise<'ok' | 'busy' | 'no-route' | 'storage-error'> => {
     if (!network) return 'no-route';
-    let result: 'ok' | 'busy' | 'no-route' = 'ok';
-    const saved = store.update((latest) => {
+    let result = 'ok' as 'ok' | 'busy' | 'no-route';
+    const saved = await store.update((latest) => {
       if (latest && (!latest.recalledAt || dispatchPosition(latest, network.roads, Date.now())?.state !== 'arrived')) {
         result = 'busy';
-        return latest;
+        return null;
       }
       const next = planDispatch(network.roads, bases, target, Date.now());
-      if (!next) result = 'no-route';
-      return next ?? latest;
+      result = next ? 'ok' : 'no-route';
+      return next;
     });
-    return result === 'ok' && !saved ? 'storage-error' : result;
+    return saved === 'failed' ? 'storage-error' : result;
   };
   /** Refused when another window has replaced the order shown here. */
-  const recall = () =>
-    !!order &&
-    !order.recalledAt &&
-    store.update((latest) => (latest?.id === order.id ? { ...latest, recalledAt: Date.now() } : null));
+  const recall = async (): Promise<SaveResult> =>
+    order && !order.recalledAt
+      ? store.update((latest) => (latest?.id === order.id ? { ...latest, recalledAt: Date.now() } : null))
+      : 'refused';
   return { recall, order, feed: feed as LocationFeed | null, dispatch };
 }

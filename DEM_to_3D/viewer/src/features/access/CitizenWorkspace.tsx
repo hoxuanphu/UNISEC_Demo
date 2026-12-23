@@ -1438,7 +1438,7 @@ export function CitizenWorkspace({
               title={m.myLocation}
               onClick={async () => {
                 const current = residentLocation?.getSnapshot()[0];
-                if (current?.state === 'arrived' && guidance.restart()) {
+                if (current?.state === 'arrived' && (await guidance.restart()) === 'saved') {
                   returnToGuidance();
                   return;
                 }
@@ -1749,8 +1749,8 @@ export function CitizenWorkspace({
               }
               onNavigate={
                 guidance.entry && !proposing && guidance.route && selfPoint()
-                  ? () => {
-                      if (!guidance.start()) {
+                  ? async () => {
+                      if ((await guidance.start()) !== 'saved') {
                         setMessage(t('Chưa bắt đầu được tuyến.', 'Route could not start.'));
                         return;
                       }

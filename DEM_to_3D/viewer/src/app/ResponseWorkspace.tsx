@@ -529,9 +529,9 @@ export function ResponseWorkspace({
         return submission ? { ...record, name: submission.authorName } : record;
       });
   }, [displayedGis, currentReports, deviceFeed, gisCardId]);
-  const dispatchTo = (target: DispatchTarget) => {
-    const result = rescueDispatch.dispatch(target);
-    if (result === 'ok' && !guidance.issue(target, null, identity.name)) {
+  const dispatchTo = async (target: DispatchTarget) => {
+    const result = await rescueDispatch.dispatch(target);
+    if (result === 'ok' && (await guidance.issue(target, null, identity.name)) !== 'saved') {
       showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
       return;
     }
@@ -549,7 +549,7 @@ export function ResponseWorkspace({
     const geometry = record.feature.geometry;
     if (geometry.type !== 'Point') return;
     const name = submissionOf(record)?.authorName ?? record.name;
-    dispatchTo({
+    void dispatchTo({
       id: `report:${record.id}`,
       name: [name, name],
       point: roadProjected(geometry.coordinates[1], geometry.coordinates[0])
@@ -1340,7 +1340,7 @@ export function ResponseWorkspace({
             if (rescueDispatch.order) selectTeam(rescueDispatch.order.teamId);
           }}
           proposal={guidanceProposal}
-          onIssue={(destination, roadIds) => {
+          onIssue={async (destination, roadIds) => {
             if (
               destination &&
               rescueDispatch.order?.target.id === guidanceTarget.id &&
@@ -1348,12 +1348,13 @@ export function ResponseWorkspace({
             )
               return false;
             const current = deviceFeed?.getSnapshot().find((device) => device.id === guidanceTarget.id);
-            const saved = guidance.issue(
-              current ? { ...guidanceTarget, point: current.point } : guidanceTarget,
-              destination,
-              identity.name,
-              roadIds
-            );
+            const saved =
+              (await guidance.issue(
+                current ? { ...guidanceTarget, point: current.point } : guidanceTarget,
+                destination,
+                identity.name,
+                roadIds
+              )) === 'saved';
             if (saved)
               showToast([
                 `Đã gửi hướng dẫn cho ${guidanceTarget.name[0]}.`,
@@ -1588,8 +1589,8 @@ export function ResponseWorkspace({
               <RescueTeamDetail
                 onRecall={
                   objectId.slice(5) === rescueDispatch.order?.teamId && !rescueDispatch.order?.recalledAt
-                    ? () => {
-                        if (!rescueDispatch.recall())
+                    ? async () => {
+                        if ((await rescueDispatch.recall()) !== 'saved')
                           showToast(['Chưa lưu được lệnh gọi đội về.', 'Recall could not be saved.']);
                       }
                     : undefined

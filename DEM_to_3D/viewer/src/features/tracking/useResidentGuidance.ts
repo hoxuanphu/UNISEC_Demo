@@ -2,7 +2,7 @@ import { storageKeys } from '../../shared/storage/storageKeys';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
 import { useRecord } from '../../shared/hooks/useRecord';
-import { browserRecordStore } from '../../shared/storage/recordStore';
+import { browserRecordStore, type SaveResult } from '../../shared/storage/recordStore';
 import type { DispatchTarget } from './dispatchOrders';
 import type { RescueBase } from './rescueBase';
 import {
@@ -51,7 +51,7 @@ export function useResidentGuidance(
   const entry = savedEntry ?? seed;
   useEffect(() => {
     if (!networkId || !seed || savedEntry) return;
-    store.update((current) => (latestFor(current, seed.recipientId) ? current : [...current, seed].slice(-limit)));
+    void store.update((current) => (latestFor(current, seed.recipientId) ? current : [...current, seed].slice(-limit)));
   }, [networkId, store, seed, savedEntry]);
   const route = useMemo(() => (network && entry ? guidanceRoute(network, entry) : null), [network, entry]);
 
@@ -67,28 +67,27 @@ export function useResidentGuidance(
     [store, recipientId]
   );
 
-  const issue = (
+  const issue = async (
     target: DispatchTarget,
     destination: RescueBase | null,
     issuedBy: string,
     approvedRoadIds?: readonly string[]
-  ) => {
-    if (!network) return false;
+  ): Promise<SaveResult> => {
+    if (!network) return 'refused';
     const roads = approvedRoadIds ? network.roads.filter((road) => approvedRoadIds.includes(road.id)) : network.roads;
     const next = plannedGuidance(roads, target, destination, issuedBy);
-    return (
-      !!next &&
-      store.update((current) => [...current.filter((item) => item.recipientId !== target.id), next].slice(-limit))
-    );
+    if (!next) return 'refused';
+    return store.update((current) => [...current.filter((item) => item.recipientId !== target.id), next].slice(-limit));
   };
-  const start = () => !!entry && !!route && revise(entry.id, (item) => startedGuidance(item, Date.now()));
+  const start = async (): Promise<SaveResult> =>
+    entry && route ? revise(entry.id, (item) => startedGuidance(item, Date.now())) : 'refused';
   // The emergency report can still be submitted when a pause is not saved.
   const pause = () => {
-    if (entry) revise(entry.id, (item) => pausedGuidance(item, Date.now()));
+    if (entry) void revise(entry.id, (item) => pausedGuidance(item, Date.now()));
   };
   const routeId = entry?.mode === 'route' ? entry.id : null;
   const restart = useCallback(
-    () => !!networkId && !!routeId && revise(routeId, unstartedGuidance),
+    async (): Promise<SaveResult> => (networkId && routeId ? revise(routeId, unstartedGuidance) : 'refused'),
     [networkId, routeId, revise]
   );
 
@@ -96,7 +95,11 @@ export function useResidentGuidance(
   useEffect(() => {
     // Only the resident opening their screen restarts the assigned trip. Opening
     // another coordinator window must leave an ongoing trip untouched.
-    if (options.restartOnOpen && networkId && opened.current !== networkId && restart()) opened.current = networkId;
-  }, [networkId, options.restartOnOpen, restart]);
+    if (!options.restartOnOpen || !networkId || !routeId || opened.current === networkId) return;
+    opened.current = networkId;
+    void restart().then((result) => {
+      if (result !== 'saved') opened.current = '';
+    });
+  }, [networkId, routeId, options.restartOnOpen, restart]);
   return { entry, route, issue, start, pause, restart };
 }

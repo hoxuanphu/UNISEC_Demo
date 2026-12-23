@@ -25,13 +25,14 @@ export function GuidanceDialog({
   activeTeam?: string | null;
   onOpenTeam?: () => void;
   proposal?: { destination: RescueBase; roadIds: string[] } | null;
-  onIssue: (destination: RescueBase | null, roadIds?: string[]) => boolean;
+  onIssue: (destination: RescueBase | null, roadIds?: string[]) => Promise<boolean>;
   onClose: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useModalFocus(root, 'guidance', onClose);
   const [destination, setDestination] = useState(proposal ? 'proposal' : 'hold'),
-    [error, setError] = useState(false);
+    [error, setError] = useState(false),
+    [sending, setSending] = useState(false);
   const chosen =
     destination === 'proposal'
       ? (proposal?.destination ?? null)
@@ -117,9 +118,12 @@ export function GuidanceDialog({
           </button>
           <button
             className="button primary"
-            disabled={!!chosen && (!route || !!activeTeam)}
-            onClick={() => {
-              if (onIssue(chosen, approvedRoadIds)) onClose();
+            disabled={sending || (!!chosen && (!route || !!activeTeam))}
+            onClick={async () => {
+              setSending(true);
+              const sent = await onIssue(chosen, approvedRoadIds);
+              setSending(false);
+              if (sent) onClose();
               else setError(true);
             }}
           >

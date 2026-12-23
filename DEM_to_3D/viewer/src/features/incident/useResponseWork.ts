@@ -27,14 +27,14 @@ export function useResponseWork(datasetVersion: string) {
   const { value: entries, error } = useRecord(store);
   const record = (task: ResponseWork, status: WorkStatus, note: string, owner: string) => {
     const entry = workEntry(task, status, note, owner, new Date().toISOString());
-    store.update((current) => [...current, entry].slice(-500));
+    void store.update((current) => [...current, entry].slice(-500));
   };
   return {
     entries,
     error,
     record,
     reset: () => {
-      store.clear();
+      void store.clear();
     }
   };
 }

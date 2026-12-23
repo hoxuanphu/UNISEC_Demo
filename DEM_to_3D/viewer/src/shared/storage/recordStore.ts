@@ -1,6 +1,9 @@
 /** `error`: the saved record could not be read or written; `value` is what this window works with. */
 export type Stored<T> = { value: T; error: boolean };
 
+/** `refused`: the rule applied to the latest record declined. `failed`: it could not be kept; try again. */
+export type SaveResult = 'saved' | 'refused' | 'failed';
+
 /**
  * One saved record of the incident workspace. Features read and change records only through
  * this interface, so the browser copy can later be replaced by an API without touching them.
@@ -9,9 +12,10 @@ export interface RecordStore<T> {
   /** Same object until the record changes. */
   snapshot(): Stored<T>;
   /** `change` receives the latest record, including changes from other windows. It returns the
-   * next one, the same object to leave it, or null to refuse. True once the record is saved. */
-  update(change: (latest: T) => T | null): boolean;
-  clear(): boolean;
+   * next one, the same object to leave it, or null to refuse. It may run again when someone else
+   * saved first, so it must not have side effects of its own. */
+  update(change: (latest: T) => T | null): Promise<SaveResult>;
+  clear(): Promise<SaveResult>;
   /** Called after a change in this window or another one. */
   subscribe(listener: () => void): () => void;
 }
@@ -74,35 +78,35 @@ export function browserRecordStore<T>({
   };
   return {
     snapshot: () => unsaved ?? read(),
-    update(change) {
+    async update(change) {
       const stored = read(),
         latest = unsaved ?? stored,
         next = change(latest.value);
-      if (next === null) return false;
-      if (next === latest.value) return !latest.error;
+      if (next === null) return 'refused';
+      if (next === latest.value) return latest.error ? 'failed' : 'saved';
       if (!stored.error) {
         try {
           storage().setItem(key, JSON.stringify(next));
           unsaved = null;
           announce();
-          return true;
+          return 'saved';
         } catch {
           /* Reported below. */
         }
       }
       keep(next);
-      return false;
+      return 'failed';
     },
-    clear() {
+    async clear() {
       const current = unsaved ?? read();
       try {
         storage().removeItem(key);
         unsaved = null;
         announce();
-        return true;
+        return 'saved';
       } catch {
         keep(current.value);
-        return false;
+        return 'failed';
       }
     },
     subscribe(listener) {
