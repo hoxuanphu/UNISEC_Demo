@@ -92,6 +92,7 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
     paths = set()
     assets = {}
     copies = []
+    image_writes = []
 
     def additional_asset(asset, name, pattern, canonical=False):
         if not isinstance(asset, dict):
@@ -112,6 +113,24 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
             copies.append((source, path))
         assets[name] = path
         return source
+
+    def terrain_image(image, glb, name):
+        """The app drapes this PNG; it must be the one embedded in the exported GLB."""
+        if not isinstance(image, dict) or not re.fullmatch(r'/terrain/[A-Za-z0-9._-]+\.png', image.get('url', '')) or '..' in image['url']:
+            fail('invalid image path')
+        if image['url'] in paths or type(image.get('byteLength')) is not int or image['byteLength'] <= 0 or not re.fullmatch(r'[0-9a-f]{64}', image.get('sha256', '')):
+            fail('invalid image contract')
+        paths.add(image['url'])
+        path = PUBLIC / image['url'].lstrip('/')
+        if prepare:
+            contents = embedded_image(glb)
+            if len(contents) != image['byteLength'] or hashlib.sha256(contents).hexdigest() != image['sha256']:
+                fail('embedded image checksum mismatch')
+            if check_asset(path, image):
+                image_writes.append((path, contents))
+        elif error := check_asset(path, image):
+            fail(error)
+        assets[name] = path
 
     if manifest.get('fieldData') is not None:
         additional_asset(manifest['fieldData'], 'fieldData', r'/scenarios/[A-Za-z0-9._/-]+\.kml')
@@ -160,6 +179,8 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
             fail('invalid terrainContext')
         sources = {key: additional_asset(group.get(key), f'terrainContext.{index}.{key}', r'/terrain/[A-Za-z0-9._-]+', canonical=True)
                    for key in ('glb', 'grid', 'metadata')}
+        if 'image' in group:
+            terrain_image(group['image'], sources['glb'], f'terrainContext.{index}.image')
         context_metadata = json.loads(sources['metadata'].read_text(encoding='utf-8'))
         if manifest['crs'] != f"{context_metadata['crs']['authority']}:{context_metadata['crs']['code']}":
             fail('terrainContext CRS mismatch')
@@ -194,24 +215,9 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
                 fail(error)
         assets[key] = path
 
-    image_write = None
     if 'image' in manifest['terrain']:
-        image = manifest['terrain']['image']
-        if not isinstance(image, dict) or not re.fullmatch(r'/terrain/[A-Za-z0-9._-]+\.png', image.get('url', '')) or '..' in image['url']:
-            fail('invalid image path')
-        if image['url'] in paths or type(image.get('byteLength')) is not int or image['byteLength'] <= 0 or not re.fullmatch(r'[0-9a-f]{64}', image.get('sha256', '')):
-            fail('invalid image contract')
-        path = PUBLIC / image['url'].lstrip('/')
-        if prepare:
-            source = PUBLIC.parents[1] / assets['glb'].name
-            contents = embedded_image(source)
-            if len(contents) != image['byteLength'] or hashlib.sha256(contents).hexdigest() != image['sha256']:
-                fail('embedded image checksum mismatch')
-            if check_asset(path, image):
-                image_write = (path, contents)
-        elif error := check_asset(path, image):
-            fail(error)
-        assets['image'] = path
+        glb = assets['glb']
+        terrain_image(manifest['terrain']['image'], PUBLIC.parents[1] / glb.name if prepare else glb, 'image')
 
     if 'workspace' in manifest:
         packet = manifest['workspace']
@@ -238,8 +244,7 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
     for source, destination in copies:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-    if image_write:
-        path, contents = image_write
+    for path, contents in image_writes:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents)
 

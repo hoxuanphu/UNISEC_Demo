@@ -222,9 +222,6 @@
   color: var(--ink);
   font-size: 14px;
 }
-.route-film-loading progress {
-  width: 180px;
-}
 .route-film-zoom {
   position: absolute;
   top: 16px;

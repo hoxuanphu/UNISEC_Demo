@@ -14,7 +14,7 @@ def run(url, chrome=None, captures=None):
         page = context.new_page()
         errors, meshes = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.on('request', lambda request: meshes.append(request.url) if request.url.endswith('.glb') else None)
+        page.on('request', lambda request: meshes.append(request.url) if 'gridTerrain' in request.url else None)
         page.goto(url + '/?offline=1&demoRole=manager&lang=en')
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
         expect(page.get_by_role('button', name='Switch to 2D', exact=True)).to_have_attribute('aria-pressed', 'true')

@@ -97,19 +97,14 @@ describe('large binary loading', () => {
       }
     });
 
-  it('reports progress against the manifest size and returns the whole body', async () => {
+  it('joins the received parts into the whole body', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(stream([4, 4, 2])))
     );
-    const progress: number[] = [];
-    const bytes = await readBinary('/terrain/model.glb', {
-      expectedBytes: 10,
-      onProgress: (value) => progress.push(value)
-    });
+    const bytes = await readBinary('/terrain/model.grid.bin');
     expect(bytes.byteLength).toBe(10);
     expect(new Uint8Array(bytes)[9]).toBe(7);
-    expect(progress).toEqual([0.4, 0.8, 1, 1]);
   });
 
   it('cancels a stalled transfer but not a slow one that keeps receiving data', async () => {
@@ -123,7 +118,7 @@ describe('large binary loading', () => {
           })
       )
     );
-    const assertion = expect(readBinary('/terrain/model.glb', { idleMs: 25 })).rejects.toThrow('stalled');
+    const assertion = expect(readBinary('/terrain/model.grid.bin', { idleMs: 25 })).rejects.toThrow('stalled');
     await vi.advanceTimersByTimeAsync(25);
     await assertion;
     expect(vi.getTimerCount()).toBe(0);

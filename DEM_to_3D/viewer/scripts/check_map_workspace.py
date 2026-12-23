@@ -15,7 +15,7 @@ def check_default_map_mode(browser, url):
     context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url + '/') else route.abort())
     install_network_fixture(context,url)
     meshes = []
-    context.on('request', lambda request: meshes.append(request.url) if request.url.endswith('.glb') else None)
+    context.on('request', lambda request: meshes.append(request.url) if 'gridTerrain' in request.url else None)
     page = use_vietnamese(context.new_page())
     page.goto(url + '/')
     expect(page.get_by_role('heading', level=1)).to_be_visible(timeout=25000)

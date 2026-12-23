@@ -1897,39 +1897,6 @@ dialog.timeline-dialog::backdrop {
   flex-wrap: wrap;
   gap: 4px 12px;
 }
-.terrain-loading {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  justify-items: stretch;
-  gap: 10px 12px;
-  min-width: 280px;
-  text-align: left;
-}
-.terrain-loading > span:first-child {
-  grid-column: 1 / -1;
-  font-weight: 600;
-}
-.terrain-loading-bar {
-  position: relative;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--ws-line);
-}
-.terrain-loading-bar > i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  background: var(--select-ink);
-  transition: width 200ms linear;
-}
-.terrain-loading > small {
-  color: var(--ws-muted);
-  font-variant-numeric: tabular-nums;
-  min-width: 3ch;
-  text-align: right;
-}
-
 /* Case cards share one dock. User positioning overrides it only after a drag. */
 @media (min-width: 901px) {
   .map-area .household-card {

@@ -13,7 +13,7 @@ export type AnalysisTerrain = {
   /** Grid of the reference tile (kept for single-tile compatibility). */
   grid: Float32Array;
   gridBuffer: ArrayBuffer;
-  gltf?: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
+  gltf?: LoadedModel['gltf'];
   /** All analyzable tiles sharing the reference CRS (single model = one entry). */
   tiles: TerrainTile[];
 };

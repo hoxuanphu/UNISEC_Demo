@@ -63,7 +63,7 @@ def run(url, chrome, captures):
         initial_time = page.locator('.assessment-moment[aria-pressed="true"] time')
         initial_assessment = initial_time.get_attribute('datetime')
         initial_clock = initial_time.inner_text()
-        assert not any('three.module' in request or '.glb' in request for request in requests)
+        assert not any('three.module' in request or 'gridTerrain' in request for request in requests)
         page.locator('.workspace-nav').get_by_role('button', name='Địa bàn', exact=True).click()
         page.locator('#response-panel .community').first.click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()

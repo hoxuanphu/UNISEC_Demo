@@ -125,6 +125,23 @@ class PreparedDatasetTests(unittest.TestCase):
             self.run_validator(prepare=True)
         self.assertFalse((self.public / 'terrain').exists())
 
+    def test_context_image_comes_from_its_own_glb(self):
+        png = self.add_embedded_image()
+        context = {}
+        for key, asset in self.manifest['terrain'].items():
+            name = 'context.' + Path(asset['url']).name
+            if key != 'image':
+                contents = (self.canonical / Path(asset['url']).name).read_bytes().replace(b'terrain.glb', b'context.terrain.glb').replace(b'terrain.grid', b'context.terrain.grid')
+                (self.canonical / name).write_bytes(contents)
+                asset = {**asset, 'byteLength': len(contents), 'sha256': hashlib.sha256(contents).hexdigest()}
+            context[key] = {**asset, 'url': '/terrain/' + name}
+        self.manifest['terrainContext'] = [context]
+        self.run_validator(prepare=True)
+        self.assertEqual((self.public / 'terrain/context.terrain.image.png').read_bytes(), png)
+        context['image']['sha256'] = '0' * 64
+        with self.assertRaisesRegex(SystemExit, 'embedded image checksum'):
+            self.run_validator(prepare=True)
+
     def test_corrupt_glb_header_is_rejected(self):
         glb = self.canonical / 'corrupt.glb'
         glb.write_bytes(b'glTF' + b'\0' * 36)

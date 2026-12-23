@@ -366,7 +366,6 @@ export function RouteFilmWorkspace({
                   {t('Thử lại', 'Retry')}
                 </button>
               )}
-              {!failed && runtime.progress3D !== null && <progress value={runtime.progress3D} max={1} />}
             </div>
           )}
           <div className="route-film-legend" aria-label={t('Chú giải', 'Legend')}>

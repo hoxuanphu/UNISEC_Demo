@@ -89,8 +89,11 @@ export type TerrainData = {
   gridBuffer: ArrayBuffer;
 };
 
+/** An uploaded glTF, or the surface built from a prepared elevation grid. */
+export type TerrainScene = Pick<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF, 'scene'>;
+
 export type LoadedTerrain = TerrainData & {
-  gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
+  gltf: TerrainScene;
 };
 
 export type LoadedModel = {
@@ -99,7 +102,7 @@ export type LoadedModel = {
   metadata?: TerrainMetadata;
   grid?: Float32Array;
   gridBuffer?: ArrayBuffer;
-  gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
+  gltf: TerrainScene;
   objectUrls: string[];
   released?: boolean;
   bvhDisposed?: boolean;

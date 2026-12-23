@@ -6,6 +6,14 @@ export type ScenarioAsset = {
   sha256: string;
 };
 
+/** The GLB is the exported source; the app builds its surface from the grid and image. */
+export type TerrainAssets = {
+  glb: ScenarioAsset;
+  grid: ScenarioAsset;
+  metadata: ScenarioAsset;
+  image?: ScenarioAsset;
+};
+
 export type ScenarioManifest = {
   schemaVersion: 1;
   datasetVersion: string;
@@ -15,14 +23,14 @@ export type ScenarioManifest = {
   snapshotAt: string;
   crs: string;
   counts: { communities: number; roads: number; hazards: number };
-  terrain: { glb: ScenarioAsset; grid: ScenarioAsset; metadata: ScenarioAsset; image?: ScenarioAsset };
+  terrain: TerrainAssets;
   workspace?: ScenarioAsset;
   fieldData?: ScenarioAsset;
   referenceData?: ScenarioAsset;
   analysisImagery?: ScenarioAsset;
   fieldPhotos?: ScenarioAsset;
   residentPresence?: ScenarioAsset;
-  terrainContext?: Array<{ glb: ScenarioAsset; grid: ScenarioAsset; metadata: ScenarioAsset }>;
+  terrainContext?: TerrainAssets[];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -69,6 +77,15 @@ function requireAsset(
   return { url, byteLength, sha256 };
 }
 
+function requireTerrain(value: Record<string, unknown>, field: string): TerrainAssets {
+  return {
+    glb: requireAsset(value.glb, `${field}.glb`),
+    grid: requireAsset(value.grid, `${field}.grid`),
+    metadata: requireAsset(value.metadata, `${field}.metadata`),
+    ...(value.image ? { image: requireAsset(value.image, `${field}.image`) } : {})
+  };
+}
+
 export function validateScenarioManifest(value: unknown): ScenarioManifest {
   if (!isRecord(value) || value.schemaVersion !== 1) throw new Error('Unsupported scenario manifest version');
   const datasetVersion = requireString(value.datasetVersion, 'datasetVersion');
@@ -93,12 +110,7 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     roads: requireCount(value.counts.roads, 'counts.roads'),
     hazards: requireCount(value.counts.hazards, 'counts.hazards')
   };
-  const terrain = {
-    glb: requireAsset(value.terrain.glb, 'terrain.glb'),
-    grid: requireAsset(value.terrain.grid, 'terrain.grid'),
-    metadata: requireAsset(value.terrain.metadata, 'terrain.metadata'),
-    ...(value.terrain.image ? { image: requireAsset(value.terrain.image, 'terrain.image') } : {})
-  };
+  const terrain = requireTerrain(value.terrain, 'terrain');
   if (new Set(Object.values(terrain).map((asset) => asset.url)).size !== Object.keys(terrain).length) {
     throw new Error('Invalid manifest: duplicate terrain URLs');
   }
@@ -106,11 +118,7 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     throw new Error('Invalid manifest: terrainContext');
   const terrainContext = (value.terrainContext as unknown[] | undefined)?.map((item, index) => {
     if (!isRecord(item)) throw new Error('Invalid manifest: terrainContext');
-    return {
-      glb: requireAsset(item.glb, `terrainContext.${index}.glb`),
-      grid: requireAsset(item.grid, `terrainContext.${index}.grid`),
-      metadata: requireAsset(item.metadata, `terrainContext.${index}.metadata`)
-    };
+    return requireTerrain(item, `terrainContext.${index}`);
   });
   const terrainUrls = [
     ...Object.values(terrain),

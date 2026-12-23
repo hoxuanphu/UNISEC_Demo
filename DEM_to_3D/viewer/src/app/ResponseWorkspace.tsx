@@ -394,7 +394,6 @@ export function ResponseWorkspace({
     busy: uploadBusy,
     error: uploadError,
     loading3D: terrain3DBusy,
-    progress3D,
     placements: geographicPlacements,
     retry: retryTerrain,
     reload: reloadTerrain,
@@ -1021,28 +1020,12 @@ export function ResponseWorkspace({
     setPanelCollapsed(false);
     setMobileView('info');
   };
-  /** 3D start-up state: the mesh download is the long step, so it shows real progress. */
-  const terrainLoading = (progress: number | null) => (
-    <div className="map-load-state terrain-loading" role="status">
-      <span>{locale === 'vi' ? 'Đang tải địa hình 3D' : 'Loading 3D terrain'}</span>
-      {progress !== null && (
-        <>
-          <span
-            className="terrain-loading-bar"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
-            aria-label={locale === 'vi' ? 'Tiến độ tải' : 'Download progress'}
-          >
-            <i style={{ width: `${progress * 100}%` }} />
-          </span>
-          <small>{Math.round(progress * 100)}%</small>
-        </>
-      )}
+  const terrainLoading = (
+    <div className="map-load-state" role="status">
+      {locale === 'vi' ? 'Đang mở địa hình 3D' : 'Opening 3D terrain'}
     </div>
   );
-  // Fetch the 3D viewer code alongside the mesh rather than after it arrives.
+  // Fetch the 3D viewer code while the surface is being built, not after.
   useEffect(() => {
     if (mapMode === '3d') void loadTerrainViewer();
   }, [mapMode]);
@@ -1830,7 +1813,7 @@ export function ResponseWorkspace({
               />
             ) : (
               <Map3DBoundary onUnavailable={handle3DUnavailable}>
-                <React.Suspense fallback={terrain3DBusy ? null : terrainLoading(null)}>
+                <React.Suspense fallback={terrain3DBusy ? null : terrainLoading}>
                   <TerrainViewer
                     selectedDeviceId={selectedDeviceId}
                     onSelectDevice={selectDevice}
@@ -2003,7 +1986,7 @@ export function ResponseWorkspace({
             />
           )}
           {mapMode === '3d' && terrain3DBusy
-            ? terrainLoading(progress3D)
+            ? terrainLoading
             : !mapTerrain &&
               uploadBusy && (
                 <div className="map-load-state" role="status">

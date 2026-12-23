@@ -1,7 +1,4 @@
-import type { LoadedModel, TerrainData } from '../types/terrain';
-import type { TerrainAssetUrls } from './loadTerrain';
-import { loadTerrain } from './loadTerrain';
-import { readBinary } from '../shared/http/readResponse';
+import type { LoadedModel, LoadedTerrain, TerrainData } from '../types/terrain';
 
 // Load Three.js and upload decoders only when an operator opens a 3D model.
 let runtime: typeof import('./upload') | undefined;
@@ -18,17 +15,14 @@ export async function loadModelFiles(files: File[], mode: 'single' | 'merge') {
   };
 }
 
-export async function loadTerrain3D(
-  urls: TerrainAssetUrls,
+/** The surface comes from the grid the 2D map already holds; only the image may still be downloading. */
+export async function buildTerrain3D(
   data: TerrainData,
-  signal?: AbortSignal,
-  mesh?: Promise<ArrayBuffer>
-) {
-  // Download the mesh while the Three.js runtime chunk loads, not after it.
-  const buffer = mesh ?? readBinary(urls.glb, { signal });
-  buffer.catch(() => undefined);
-  await modelRuntime();
-  return loadTerrain(urls, data, signal, buffer);
+  imageUrl?: string,
+  signal?: AbortSignal
+): Promise<LoadedTerrain> {
+  const [{ createGridTerrain }] = await Promise.all([import('./gridTerrain'), modelRuntime()]);
+  return { ...data, gltf: { scene: await createGridTerrain(data, imageUrl, signal) } };
 }
 
 export function releaseModels(models: readonly LoadedModel[]): void {

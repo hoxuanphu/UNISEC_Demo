@@ -1,9 +1,8 @@
-import type { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { LoadedTerrain, MeshMetadata, TerrainData } from '../types/terrain';
+import type { MeshMetadata, TerrainData } from '../types/terrain';
 import { TerrainAssetError, validateGridBuffer, validateMetadata } from './validation';
 import { readBinary, readResponse } from '../shared/http/readResponse';
 
-export type TerrainAssetUrls = { glb: string; metadata: string; grid: string };
+export type TerrainAssetUrls = { metadata: string; grid: string };
 
 /** Return true only when the URL's final path component exactly matches the contract filename. */
 export function assetUrlMatchesFilename(url: string, filename: string): boolean {
@@ -43,16 +42,7 @@ export function validateGltfMeshCounts(root: import('three').Object3D, meshMetad
   }
 }
 
-function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer, url: string): Promise<GLTF> {
-  return new Promise((resolve, reject) =>
-    loader.parse(buffer, new URL(url, window.location.href).href, resolve, reject)
-  );
-}
-
-export async function loadTerrainData(
-  urls: Pick<TerrainAssetUrls, 'metadata' | 'grid'>,
-  signal?: AbortSignal
-): Promise<TerrainData> {
+export async function loadTerrainData(urls: TerrainAssetUrls, signal?: AbortSignal): Promise<TerrainData> {
   // Read and validate metadata first.  This lets us reject a mismatched sidecar
   // URL before opening either binary request and avoids partially initialized
   // asset work when a caller accidentally mixes export versions.
@@ -61,7 +51,7 @@ export async function loadTerrainData(
   if (!assetUrlMatchesFilename(urls.grid, metadata.grid.file)) {
     throw new TerrainAssetError(`Grid URL does not match metadata grid.file (${metadata.grid.file})`);
   }
-  const gridBuffer = await (await readResponse(urls.grid, signal, 30000)).arrayBuffer();
+  const gridBuffer = await readBinary(urls.grid, { signal });
   validateGridBuffer(metadata, gridBuffer);
   // The contract is little-endian. Browser platforms are overwhelmingly
   // little-endian, but decode explicitly so a future big-endian target cannot
@@ -70,29 +60,4 @@ export async function loadTerrainData(
   const grid = new Float32Array(metadata.grid.shape[0] * metadata.grid.shape[1]);
   for (let i = 0; i < grid.length; i += 1) grid[i] = view.getFloat32(i * 4, true);
   return { metadata, grid, gridBuffer };
-}
-
-/** `mesh` lets a caller start the GLB download early (e.g. as soon as the manifest is known). */
-export async function loadTerrain(
-  urls: TerrainAssetUrls,
-  data?: TerrainData,
-  signal?: AbortSignal,
-  mesh?: Promise<ArrayBuffer>
-): Promise<LoadedTerrain> {
-  const { metadata, grid, gridBuffer } = data ?? (await loadTerrainData(urls, signal));
-  if (metadata.mesh?.file && !assetUrlMatchesFilename(urls.glb, metadata.mesh.file)) {
-    throw new TerrainAssetError(`GLB URL does not match metadata mesh.file (${metadata.mesh.file})`);
-  }
-  const glbBuffer = await (mesh ?? readBinary(urls.glb, { signal }));
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  signal?.throwIfAborted();
-  const gltf = await parseGltf(new GLTFLoader(), glbBuffer, urls.glb);
-  try {
-    signal?.throwIfAborted();
-    if (metadata.mesh) validateGltfMeshCounts(gltf.scene, metadata.mesh);
-  } catch (error) {
-    (await import('./raycast')).disposeObjectResources(gltf.scene);
-    throw error;
-  }
-  return { metadata, grid, gridBuffer, gltf };
 }

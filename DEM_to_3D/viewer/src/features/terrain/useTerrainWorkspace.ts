@@ -1,14 +1,13 @@
-import { loadTerrainData } from '../../terrain/loadTerrain';
 import type { FieldDataset } from '../landslides/fieldDataset';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UploadMode } from '../../components/ModelUploadPanel';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { ScenarioManifest } from '../../data/scenarioManifest';
 import { createGeographicPlacements } from '../../terrain/geographic';
-import { loadModelFiles, loadTerrain3D, releaseModels } from '../../terrain/modelRuntime';
+import { buildTerrain3D, loadModelFiles, releaseModels } from '../../terrain/modelRuntime';
 import type { LoadedModel, TerrainData } from '../../types/terrain';
 import { loadWorkspaceDataset } from '../incident/loadWorkspaceDataset';
-import { DataRequestError, readBinary } from '../../shared/http/readResponse';
+import { DataRequestError } from '../../shared/http/readResponse';
 
 type Props = { mapMode: '2d' | '3d'; on3DUnavailable: () => void };
 const preparedDisplayExaggeration = 1.15;
@@ -33,29 +32,6 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading3D, setLoading3D] = useState(false);
-  /** Download progress of the 3D terrain mesh (0–1), or null when nothing is downloading. */
-  const [progress3D, setProgress3D] = useState<number | null>(null);
-  const mapModeRef = useRef(mapMode);
-  mapModeRef.current = mapMode;
-  // The mesh dominates 3D start-up (≈16 MB). It starts as soon as the workspace is usable,
-  // runs alongside the Three.js chunk, and survives a 3D→2D switch so returning is instant.
-  const meshDownload = useRef<{ url: string; promise: Promise<ArrayBuffer>; controller: AbortController } | null>(null);
-  const startMesh = useCallback((asset: { url: string; byteLength: number }) => {
-    if (meshDownload.current?.url === asset.url) return meshDownload.current.promise;
-    meshDownload.current?.controller.abort();
-    const controller = new AbortController();
-    setProgress3D(0);
-    const promise = readBinary(asset.url, {
-      signal: controller.signal,
-      expectedBytes: asset.byteLength,
-      onProgress: (fraction) => {
-        if (meshDownload.current?.promise === promise) setProgress3D(fraction);
-      }
-    });
-    promise.catch(() => undefined);
-    meshDownload.current = { url: asset.url, promise, controller };
-    return promise;
-  }, []);
   const preparedTerrain = useRef<TerrainData | null>(null);
   const modelsRef = useRef<LoadedModel[]>([]);
   const importGeneration = useRef(0);
@@ -74,7 +50,6 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
       mounted.current = false;
       importGeneration.current++;
       releaseModels(modelsRef.current);
-      meshDownload.current?.controller.abort();
     };
   }, []);
 
@@ -86,8 +61,6 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     setSnapshotReady(false);
     void loadWorkspaceDataset(controller.signal, import.meta.env.VITE_DEAR_API_BASE)
       .then((dataset) => {
-        // The packet and grid make the workspace usable; the mesh follows without competing.
-        if (mapModeRef.current === '3d') startMesh(dataset.manifest.terrain.glb);
         if (controller.signal.aborted) return;
         preparedTerrain.current = dataset.terrain;
         setContextTerrain(dataset.contextTerrain);
@@ -118,32 +91,11 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     if (mapMode !== '3d' || models.length || !defaultTerrain || !manifest) return;
     const controller = new AbortController();
     setLoading3D(true);
-    const download = startMesh(manifest.terrain.glb);
-    const finish = () => {
-      meshDownload.current = null;
-      setProgress3D(null);
-    };
-    const primary = loadTerrain3D(
-      {
-        glb: manifest.terrain.glb.url,
-        metadata: manifest.terrain.metadata.url,
-        grid: manifest.terrain.grid.url
-      },
-      defaultTerrain,
-      controller.signal,
-      download
+    const assets = [manifest.terrain, ...(manifest.terrainContext ?? [])];
+    const surfaces = [defaultTerrain, ...contextTerrain].map((data, index) =>
+      buildTerrain3D(data, assets[index].image?.url, controller.signal)
     );
-    const contexts = (manifest.terrainContext ?? []).map(async (asset, index) => {
-      const data =
-        contextTerrain[index] ??
-        (await loadTerrainData({ metadata: asset.metadata.url, grid: asset.grid.url }, controller.signal));
-      return loadTerrain3D(
-        { glb: asset.glb.url, metadata: asset.metadata.url, grid: asset.grid.url },
-        data,
-        controller.signal
-      );
-    });
-    void Promise.allSettled([primary, ...contexts])
+    void Promise.allSettled(surfaces)
       .then((results) => {
         if (results.some((result) => result.status === 'rejected')) {
           releaseModels(
@@ -156,9 +108,8 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
           throw new Error('Terrain coverage unavailable');
         }
         const terrains = results.map(
-          (result) => (result as PromiseFulfilledResult<Awaited<ReturnType<typeof loadTerrain3D>>>).value
+          (result) => (result as PromiseFulfilledResult<Awaited<ReturnType<typeof buildTerrain3D>>>).value
         );
-        const assets = [manifest.terrain, ...(manifest.terrainContext ?? [])];
         const loaded: LoadedModel[] = terrains.map((terrain, index) => ({
           id: `${manifest.datasetVersion}:${index}`,
           name: assets[index].glb.url.split('/').pop()!,
@@ -172,16 +123,10 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
           throw reason;
         }
         if (controller.signal.aborted) releaseModels(loaded);
-        else {
-          replaceModels(loaded);
-          finish();
-        }
+        else replaceModels(loaded);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          finish();
-          on3DUnavailable();
-        }
+        if (!controller.signal.aborted) on3DUnavailable();
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading3D(false);
@@ -190,7 +135,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
       controller.abort();
       setLoading3D(false);
     };
-  }, [mapMode, models.length, defaultTerrain, contextTerrain, manifest, replaceModels, on3DUnavailable, startMesh]);
+  }, [mapMode, models.length, defaultTerrain, contextTerrain, manifest, replaceModels, on3DUnavailable]);
 
   const clear = useCallback(() => {
     importGeneration.current++;
@@ -298,7 +243,6 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     busy,
     error,
     loading3D,
-    progress3D,
     placements,
     retry,
     reload,

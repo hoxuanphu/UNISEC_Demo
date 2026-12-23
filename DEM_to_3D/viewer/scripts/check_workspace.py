@@ -61,7 +61,7 @@ def run(url, chrome, captures, prepared=False):
         page.goto(url+'/?map=2d&demoRole=manager')
         expect(page.locator('[data-map-object="community:NK"]')).to_be_visible(timeout=25000)
         expect(page.locator('.leaflet-image-layer')).to_have_count(1, timeout=25000)
-        assert not any('.glb' in request for request in requests), '2D requested a 3D model'
+        assert not any('gridTerrain' in request for request in requests), '2D requested a 3D model'
         if prepared:
             assert not any('/api/' in request for request in requests), 'Static deployment depends on an API'
         assert page.locator('canvas.terrain-canvas').count() == 0
@@ -306,9 +306,9 @@ def run(url, chrome, captures, prepared=False):
         expect(page.locator('.incident-context-revision time')).to_have_count(0)
         context.close()
 
-        # A damaged/missing GLB must not remove the independent 2D workspace.
+        # A 3D surface that cannot be built must not remove the independent 2D workspace.
         context = use_vietnamese(browser.new_context(viewport={'width': 1440, 'height': 900}))
-        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) and not '.glb' in route.request.url else route.abort())
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) and 'gridTerrain' not in route.request.url else route.abort())
         install_network_fixture(context,url)
         page = use_vietnamese(context.new_page()); page.goto(url+'/?map=2d&demoRole=manager')
         expect(page.locator('[data-map-object="community:NK"]')).to_be_visible(timeout=25000)
@@ -321,7 +321,7 @@ def run(url, chrome, captures, prepared=False):
         context.close()
 
         # Isolate this destructive GPU check from earlier fixtures that disable WebGL
-        # or abort model requests. Keep the actual context-loss and selection assertions.
+        # or block the 3D code. Keep the actual context-loss and selection assertions.
         browser.close()
         browser = launch_browser()
         # Losing an active GPU context also falls back without losing selection.

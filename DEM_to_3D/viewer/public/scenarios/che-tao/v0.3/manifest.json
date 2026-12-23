@@ -55,6 +55,11 @@
         "byteLength": 1331180,
         "sha256": "4e951bbd2c1e11689f8c567f34a7c990818716f19189fb05759e155cb1a8d1e1"
       },
+      "image": {
+        "url": "/terrain/lao_chai_v2_tex.image.png",
+        "byteLength": 501868,
+        "sha256": "0d24dc75c5de5e4fd26210d8ec221284497c047e81392fa0479da74dc9a2d1a6"
+      },
       "metadata": {
         "url": "/terrain/lao_chai_v2_tex.terrain.json",
         "byteLength": 2282,

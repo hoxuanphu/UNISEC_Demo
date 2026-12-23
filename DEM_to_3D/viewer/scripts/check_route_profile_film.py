@@ -22,7 +22,7 @@ def run(url,chrome,captures=None):
         expect(panel).to_be_visible()
         expect(panel.locator('.profile-coverage')).to_have_count(0)
         expect(panel.locator('.profile-stats')).to_contain_text('Độ cao tăng')
-        assert not any('.glb' in request for request in requests),'2D profile loaded a 3D mesh'
+        assert not any('gridTerrain' in request for request in requests),'2D profile loaded a 3D mesh'
         # Every part of E8 is covered by one of the two DEMs, including the old empty half.
         slider=page.locator('#profile-dist-slider')
         for value in [0,1000,3000,4000,6500,7300]:
