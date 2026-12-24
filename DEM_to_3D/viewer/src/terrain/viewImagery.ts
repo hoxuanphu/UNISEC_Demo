@@ -63,7 +63,9 @@ export function visibleImageryPoints(
     };
     // Surface BVH leaves have tight height ranges. A model-wide box includes
     // empty air above valleys and would select a much coarser image than needed.
-    const tree = mesh.geometry.boundsTree ?? (mesh.geometry.boundsTree = new MeshBVH(mesh.geometry));
+    const tree =
+      mesh.geometry.boundsTree ??
+      (mesh.geometry.boundsTree = new MeshBVH(mesh.geometry, mesh.userData.regionalTile ? { maxLeafTris: 96 } : {}));
     tree.shapecast({
       intersectsBounds: (bounds, isLeaf) => {
         if (!frustum.intersectsBox(bounds)) return false;
@@ -166,13 +168,16 @@ export function createViewImagery(
     loadingKey = '';
     status.hidden = true;
   };
-  let held = false;
+  let held = false,
+    moving = false;
   let filmController: AbortController | null = null,
     filmKey = '';
+  let filmDetails: Promise<void> = Promise.resolve();
   let pages: Array<{ tiles: MapTile[]; atlas: ImageryDetailAtlas }> = [];
   const clearFilm = () => {
     filmController?.abort();
     filmController = null;
+    filmDetails = Promise.resolve();
     publishBase(null);
     primeDetail(null);
     pages.forEach((page) => page.atlas.dispose());
@@ -252,7 +257,7 @@ export function createViewImagery(
     return task;
   };
   const schedule = () => {
-    if (!enabled || disposed || held) return;
+    if (!enabled || disposed || held || moving) return;
     const now = performance.now();
     scheduledAt ??= now;
     clearTimeout(timer);
@@ -274,41 +279,54 @@ export function createViewImagery(
   return {
     status,
     schedule,
+    setMoving(value: boolean) {
+      moving = value;
+      if (moving && !held) cancel();
+    },
     /** Hold a completed image of the entire film corridor, not the launch view.
      * Releasing it resumes normal camera-based refinement. Failure keeps the last
      * complete image; no partially loaded atlas is ever published. */
-    async prepare(tiles: MapTile[], detailWindows: MapTile[][] = []) {
+    async prepare(tiles: MapTile[], detailWindows: MapTile[][] = [], deferDetails = false) {
       clearFilm();
       held = true;
       clearTimeout(timer);
       scheduledAt = null;
-      await request(tiles, !!localMapSource());
-      if (!enabled || disposed || !held) return;
-      publishBase(atlas);
       const run = new AbortController();
       filmController = run;
-      const timeout = setTimeout(() => run.abort(), 25000);
-      try {
-        // A small native-detail page per stop, plus the two endpoints. The complete
-        // corridor remains underneath; switching pages never exposes a blank patch.
-        for (const window of detailWindows) {
-          run.signal.throwIfAborted();
-          const next = await loadImageryAtlas(window, run.signal, anisotropy, cache, localMapSource()?.imagery.url);
-          if (next) {
-            if (disposed || run.signal.aborted) {
-              next.dispose();
-              break;
+      await request(tiles, !!localMapSource());
+      if (!enabled || disposed || run.signal.aborted) return;
+      publishBase(atlas);
+      filmDetails = (async () => {
+        const timeout = setTimeout(() => run.abort(), 25000);
+        const seen = new Set<string>();
+        try {
+          // The completed corridor is available while native detail for the stops is prepared.
+          for (const window of detailWindows) {
+            run.signal.throwIfAborted();
+            const template = localMapSource()?.imagery.url;
+            const key = keyOf(window, template);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const next = await loadImageryAtlas(window, run.signal, anisotropy, cache, template);
+            if (next) {
+              if (disposed || run.signal.aborted) {
+                next.dispose();
+                break;
+              }
+              primeDetail(next);
+              pages.push({ tiles: window, atlas: next });
+              invalidate();
             }
-            primeDetail(next);
-            pages.push({ tiles: window, atlas: next });
           }
+        } catch {
+          /* The complete corridor image remains usable. */
+        } finally {
+          clearTimeout(timeout);
         }
-      } catch {
-        /* The complete corridor image remains usable. */
-      } finally {
-        clearTimeout(timeout);
-      }
+      })();
+      if (!deferDetails) await filmDetails;
     },
+    waitForFilmDetails: () => filmDetails,
     filmAt(point: { x: number; y: number }, metadata: TerrainMetadata) {
       if (!held || !pages.length) return;
       const [lon, lat] = proj4(crsDefinition(metadata.crs), 'EPSG:4326', [point.x, point.y]);

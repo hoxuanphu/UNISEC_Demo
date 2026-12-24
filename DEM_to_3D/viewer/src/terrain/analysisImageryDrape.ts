@@ -31,7 +31,8 @@ async function composeTexture(rasters: ImageryRaster[], maxSize: number, anisotr
   const canvas = document.createElement('canvas');
   canvas.width = frame.width;
   canvas.height = frame.height;
-  const context = canvas.getContext('2d');
+  // Feathering reads the full raster before the texture is uploaded to WebGL.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Canvas 2D unavailable');
   context.imageSmoothingQuality = 'high';
   for (const raster of rasters) {
@@ -95,6 +96,7 @@ export function createAnalysisDrape(
         polygonOffsetUnits: -6,
         toneMapped: false
       });
+      material.forceSinglePass = true;
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, {
           analysisMap: uniforms.map,

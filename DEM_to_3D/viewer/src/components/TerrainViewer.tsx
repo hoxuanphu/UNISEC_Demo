@@ -40,6 +40,7 @@ import { MapControls as ThreeMapControls } from 'three/examples/jsm/controls/Map
 import type { LoadedModel, TerrainPoint, TerrainMetadata } from '../types/terrain';
 import { bilinearElevation } from '../terrain/elevationGrid';
 import { projectedToWgs84, projectedToScene, projectedToPixel, sceneToProjected } from '../terrain/coordinate';
+import { createTerrainLod } from '../terrain/terrainLod';
 import { buildBvh, disposeBvh, disposeObjectResources } from '../terrain/raycast';
 import type { SurfaceProfile } from '../terrain/profile';
 import type { GeographicPlacement } from '../terrain/geographic';
@@ -289,7 +290,8 @@ export function TerrainViewer({
 
     const controls = new ThreeMapControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.18;
+    controls.dampingFactor = 0.28;
+    controls.zoomToCursor = true;
     controls.panSpeed = 1;
     controls.rotateSpeed = 0.7;
     controls.zoomSpeed = 0.85;
@@ -302,6 +304,43 @@ export function TerrainViewer({
     };
     controls.target.set(0, 0, 0);
     let markerLayoutDirty = true;
+    let interacting = false,
+      lastLayout = -Infinity;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const finishInteraction = () => {
+      clearTimeout(settleTimer);
+      if (!interacting) return;
+      interacting = false;
+      basemap?.setMoving(false);
+      viewImagery?.setMoving(false);
+      localImagery.setMoving(false);
+      markerLayoutDirty = true;
+      scheduleViewImagery();
+      reportGroundPixel();
+      invalidate();
+    };
+    const trackInteraction = () => {
+      if (flyoverActive || measureModeRef.current) return;
+      if (!interacting) {
+        basemap?.setMoving(true);
+        viewImagery?.setMoving(true);
+        localImagery.setMoving(true);
+      }
+      interacting = true;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(finishInteraction, 180);
+      invalidate();
+    };
+    // Clicks also emit "start". Only reduce quality once the camera actually moves.
+    let gesture = false;
+    const startGesture = () => {
+      gesture = true;
+    };
+    const endGesture = () => {
+      gesture = false;
+    };
+    controls.addEventListener('start', startGesture);
+    controls.addEventListener('end', endGesture);
     let scheduleLocalImagery = () => {};
     let scheduleViewImagery = () => {};
     const reportGroundPixel = () => {
@@ -311,7 +350,8 @@ export function TerrainViewer({
     const onControlsChange = (): void => {
       markerLayoutDirty = true;
       invalidate();
-      scheduleViewImagery();
+      if (gesture || interacting) trackInteraction();
+      else scheduleViewImagery();
       reportGroundPixel();
       host.parentElement?.style.setProperty(
         '--map-bearing',
@@ -344,6 +384,7 @@ export function TerrainViewer({
       return { model, root, group, meshes };
     });
     scene.updateMatrixWorld(true);
+    const terrainLod = createTerrainLod(entries, () => invalidate());
     const primary = entries[0];
     const located = entries.filter((entry) => entry.model.metadata);
     const frame = primary?.model.metadata
@@ -410,7 +451,7 @@ export function TerrainViewer({
         ? createViewImagery(
             () => {
               const context = (basemap?.group.children ?? []).filter(
-                (child): child is THREE.Mesh => (child as THREE.Mesh).isMesh
+                (child): child is THREE.Mesh => child.visible && (child as THREE.Mesh).isMesh
               );
               const points = visibleImageryPoints(
                 frame,
@@ -454,7 +495,7 @@ export function TerrainViewer({
     if (viewImagery) host.append(viewImagery.status);
     // A flyover keeps the imagery it started with: a moving camera would only abort tile requests.
     scheduleViewImagery = () => {
-      if (flyoverActive) return;
+      if (flyoverActive || interacting) return;
       viewImagery?.schedule();
       scheduleLocalImagery();
     };
@@ -1201,6 +1242,8 @@ export function TerrainViewer({
         stopOrbit();
         flyoverActive = true;
         controls.enabled = false;
+        finishInteraction();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         if (contextLayer) contextLayer.group.visible = Boolean(flyoverInputRef.current?.context);
         if (flyoverInputRef.current?.retainContext) {
           rebuildScenarioOverlays();
@@ -1230,7 +1273,10 @@ export function TerrainViewer({
         scheduleViewImagery();
         invalidate();
       },
-      render: () => optionalOverlays.render(() => renderer.render(scene, camera)),
+      render: () =>
+        optionalOverlays.render(() =>
+          terrainLod.render(camera, renderer.domElement.height, false, () => renderer.render(scene, camera))
+        ),
       invalidate: () => invalidate(),
       restoreViewport: () => resize(),
       locale: () => (localeRef.current === 'en' ? 'en' : 'vi'),
@@ -1572,9 +1618,20 @@ export function TerrainViewer({
         }
       }
       const moved = controls.update(delta);
-      optionalOverlays.render(() => renderer.render(scene, camera));
+      const moving = interacting || !!cameraTransition || controls.autoRotate;
+      const ratio = moving ? Math.min(window.devicePixelRatio * 0.8, 1) : Math.min(window.devicePixelRatio, 2);
+      if (renderer.getPixelRatio() !== ratio) {
+        renderer.setPixelRatio(ratio);
+        flyoverController.resize(renderer.domElement.width, renderer.domElement.height);
+      }
+      const draw = () => renderer.render(scene, camera);
+      optionalOverlays.render(() => {
+        if (measureModeRef.current || pointPickRef.current.active) draw();
+        else terrainLod.render(camera, host.clientHeight, moving, draw);
+      });
       updateFocusMarker();
-      if (markerLayoutDirty) {
+      if (markerLayoutDirty && (!moving || time - lastLayout >= 80)) {
+        lastLayout = time;
         mapReference.update(
           camera,
           controls.target,
@@ -1648,6 +1705,10 @@ export function TerrainViewer({
     onViewReadyRef.current?.();
 
     return () => {
+      clearTimeout(settleTimer);
+      controls.removeEventListener('start', startGesture);
+      controls.removeEventListener('end', endGesture);
+      terrainLod.dispose();
       flyoverRef.current = null;
       flyoverController.dispose();
       contextLayer?.dispose();

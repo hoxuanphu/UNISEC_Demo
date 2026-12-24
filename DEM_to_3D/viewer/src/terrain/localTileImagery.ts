@@ -53,6 +53,7 @@ export function createLocalTileImagery(
     );
   let disposed = false,
     enabled = true,
+    moving = false,
     timer: ReturnType<typeof setTimeout> | undefined;
   const states = supported.map((entry) => {
     const metadata = entry.model.tilePyramid!;
@@ -229,7 +230,7 @@ if (localTileReady > 0.5 && all(greaterThanEqual(localTileUv, vec2(0.0))) && all
     }
   };
   const schedule = () => {
-    if (disposed || !enabled || !states.length) return;
+    if (disposed || moving || !enabled || !states.length) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       for (const state of states) void load(state);
@@ -237,12 +238,20 @@ if (localTileReady > 0.5 && all(greaterThanEqual(localTileUv, vec2(0.0))) && all
   };
   return {
     schedule,
+    setMoving(value: boolean) {
+      moving = value;
+      if (moving) {
+        clearTimeout(timer);
+        states.forEach((state) => state.run?.abort());
+      }
+    },
     setEnabled(value: boolean) {
       enabled = value;
       states.forEach((state) => {
         state.uniforms.ready.value = value && state.texture ? 1 : 0;
         if (!value) state.run?.abort();
       });
+      invalidate();
       if (value) schedule();
     },
     dispose() {

@@ -193,6 +193,35 @@ export function createRegionalBasemap(
   >();
   let viewAtlas: ImageryDetailAtlas | null = null,
     baseAtlas: ImageryDetailAtlas | null = null;
+  let rebuilding = false;
+  let moving = false;
+  const pending = new Set<typeof cached extends Map<string, infer V> ? V : never>();
+  /** Raise the shown tiles in short turns, pausing while the camera moves. */
+  async function rebuildTiles() {
+    if (rebuilding) return;
+    rebuilding = true;
+    let turn = performance.now();
+    try {
+      for (const item of [...pending]) {
+        if (disposed || moving) return;
+        pending.delete(item);
+        if (performance.now() - turn > 12) {
+          await new Promise((resolve) => setTimeout(resolve));
+          turn = performance.now();
+          if (disposed || moving) {
+            pending.add(item);
+            return;
+          }
+        }
+        const geometry = tileGeometry(metadata, item.tile, relief!.sample, edges);
+        item.mesh.geometry.dispose();
+        item.mesh.geometry = geometry;
+      }
+    } finally {
+      rebuilding = false;
+      publish(imageryStatus);
+    }
+  }
   const relief =
     elevationSurfaces?.length && tiles.length
       ? createRegionalElevation(
@@ -201,28 +230,12 @@ export function createRegionalBasemap(
           planRegionalTiles(metadata, { padding: 1.2, maxZoom: 11, budget: 48 }),
           () => {
             if (disposed) return;
-            void rebuildTiles();
+            cached.forEach((item) => pending.add(item));
+            if (!moving && pending.size) void rebuildTiles();
+            else publish(imageryStatus);
           }
         )
       : null;
-  let rebuilding = false;
-  /** Raise the shown tiles in short turns, so the map keeps answering while a hundred of them change. */
-  async function rebuildTiles() {
-    rebuilding = true;
-    let turn = performance.now();
-    for (const item of [...cached.values()]) {
-      if (performance.now() - turn > 12) {
-        await new Promise((resolve) => setTimeout(resolve));
-        turn = performance.now();
-      }
-      if (disposed) return;
-      const geometry = tileGeometry(metadata, item.tile, relief!.sample, edges);
-      item.mesh.geometry.dispose();
-      item.mesh.geometry = geometry;
-    }
-    rebuilding = false;
-    publish(imageryStatus);
-  }
   const key = (tile: MapTile, nextStyle = style) => `${nextStyle}/${tile.z}/${tile.x}/${tile.y}`;
   const publish = (status: BasemapState['status']) => {
     imageryStatus = status;
@@ -230,7 +243,7 @@ export function createRegionalBasemap(
       onState({
         status,
         style,
-        ...(relief ? { relief: rebuilding ? ('loading' as const) : relief.status } : {}),
+        ...(relief ? { relief: rebuilding || pending.size ? ('loading' as const) : relief.status } : {}),
         provider: style === 'satellite' ? 'configured' : 'eox',
         loaded: tiles.filter((t) => cached.has(key(t))).length,
         total: tiles.length
@@ -292,6 +305,7 @@ export function createRegionalBasemap(
           );
           // The DEM writes depth first. Tiles test against it, but do not occlude
           // finer tiles in the same flat context plane.
+          mesh.userData.regionalTile = tile;
           mesh.renderOrder = mapLayerOrder.imagery * 2 + tile.z / 32;
           const setDetail = imageryDrape(mesh.material, tile);
           coverage.apply(mesh.material);
@@ -351,6 +365,10 @@ export function createRegionalBasemap(
       viewAtlas = atlas;
       cached.forEach((item) => item.setDetail(item.style === 'satellite' ? atlas : null));
     },
+    setMoving(value: boolean) {
+      moving = value;
+      if (!moving && pending.size && !rebuilding && relief && relief.status !== 'loading') void rebuildTiles();
+    },
     setOptions(nextEnabled: boolean, nextStyle: BasemapStyle): void {
       if (enabled === nextEnabled && style === nextStyle) return;
       enabled = nextEnabled;
@@ -369,6 +387,7 @@ export function createRegionalBasemap(
     },
     dispose(): void {
       disposed = true;
+      pending.clear();
       generation++;
       controller?.abort();
       relief?.dispose();
