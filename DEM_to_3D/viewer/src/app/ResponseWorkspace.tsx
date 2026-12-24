@@ -521,15 +521,27 @@ export function ResponseWorkspace({
     rescueTrailMemory.current={dataset:packet.datasetVersion,trail};setRescueTrail(trail);return trail.dispose;
   },[deviceFeed,packet.datasetVersion]);
   const currentReports=useMemo(()=>latestOperationalReports(gis.records),[gis.records]);
+  const prevResponseMapRecordsRef = useRef<GeometryRecord[]>([]);
   const responseMapRecords=useMemo(()=>{
     const current=new Set(currentReports.map(record=>record.id));
     const devices=new Set(deviceFeed?.getSnapshot().map(device=>device.id)??[]);
-    return displayedGis.filter(record=>{
+    const prevById=new Map(prevResponseMapRecordsRef.current.map(record=>[record.id,record]));
+    const next=displayedGis.filter(record=>{
       const submission=submissionOf(record);
       if(observationOf(record)?.kind!=='help'||!submission)return true;
       if(submission.review.status!=='pending'||!current.has(record.id))return record.id===gisCardId;
       return !(submission.locationSource==='device'&&submission.deviceId&&devices.has(submission.deviceId));
-    }).map(record=>{const submission=submissionOf(record);return submission?{...record,name:submission.authorName}:record;});
+    }).map(record=>{
+      const submission=submissionOf(record);
+      const item=submission?{...record,name:submission.authorName}:record;
+      const existing=prevById.get(item.id);
+      if(existing && existing.id===item.id && existing.name===item.name && existing.role===item.role && existing.visible===item.visible && existing.feature===item.feature) return existing;
+      return item;
+    });
+    const prev=prevResponseMapRecordsRef.current;
+    if(prev.length===next.length && prev.every((record,index)=>record===next[index])) return prev;
+    prevResponseMapRecordsRef.current=next;
+    return next;
   },[displayedGis,currentReports,deviceFeed,gisCardId]);
   const dispatchTo=(target:DispatchTarget)=>{
     const result=rescueDispatch.dispatch(target);

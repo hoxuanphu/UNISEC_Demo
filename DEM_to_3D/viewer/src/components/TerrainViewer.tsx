@@ -461,6 +461,7 @@ export function TerrainViewer({
     let referencePoints:ReturnType<typeof terrainReferencePoints>|null=null;
     let mappedLabel: ReturnType<typeof terrainAreaLabel> = null;
     let scenarioMarkers: ReturnType<typeof createScenarioMarkers> | null = null;
+    let cameraInitialized = false;
     const rebuildScenarioOverlays = (): void => {
       const focused = document.activeElement as HTMLElement | null;
       const focusId = focused?.closest('.map-marker-layer')?.parentElement === host ? focused.dataset.mapObject : undefined;
@@ -560,7 +561,17 @@ export function TerrainViewer({
       }
       for (const group of [scenarioOverlayGroup, mappedAreaGroup, contextLayer?.group]) if (group) applyDrawingOrder(group);
       markerLayoutDirty = true;
-      invalidate();
+      invalidateImmediate();
+      if (cameraInitialized) {
+        camera.updateMatrixWorld();
+        referencePoints?.update(camera);
+        contextLayer?.update(camera);
+        endpointLayer?.update(camera);
+        scenarioMarkers?.update(camera);
+        mappedLabel?.update(camera);
+        const declutterArea = host.closest('.map-area');
+        declutterSymbols(declutterArea instanceof HTMLElement ? declutterArea : host);
+      }
     };
     rebuildScenarioOverlays();
 
@@ -651,6 +662,7 @@ export function TerrainViewer({
       invalidate();
     };
     setInitialCamera(mapModeRef.current);
+    cameraInitialized = true;
     const interruptCameraTransition = (): void => {
       stopOrbit();
       if (!cameraTransition) return;
