@@ -18,11 +18,12 @@ def run(url: str, captures: Path | None, chrome: str | None):
             landing_layer=page.get_by_label('Bãi đáp đề xuất', exact=True)
             if landing_layer.count(): landing_layer.check()
             page.get_by_role('button', name='Đóng lớp bản đồ', exact=True).click()
-            candidates = page.locator(".map-pin:not(.is-selected):not([aria-haspopup]):visible")
+            candidates = page.locator(".map-pin:not(.is-selected):not([aria-haspopup]):not(.has-road-condition):visible")
             expect(candidates.first).to_be_visible(timeout=30000)
             for pin in page.locator(".map-pin:not(.is-selected):visible").all():
                 assert pin.locator(".map-pin-shape svg").count() == 1
                 assert pin.locator(".map-pin-shape svg path").count() == 1
+                assert pin.locator(".map-pin-icon svg").count() == 1
                 assert pin.get_attribute("title") is None
             # Exercise each symbol type present in the selected dataset.
             kinds=page.locator('.map-pin:visible').evaluate_all("nodes=>[...new Set(nodes.map(node=>node.dataset.mapObject?.split(':')[0]).filter(Boolean))]")

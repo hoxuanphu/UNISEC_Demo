@@ -129,7 +129,9 @@ def run(url, chrome, captures):
         expect(inbox.locator('.inbox-record-heading h3')).to_have_text('Ghi nhận đoạn đường 2')
         for width in (1440,390,320):
             page.set_viewport_size({'width':width,'height':900})
-            page.wait_for_timeout(150)
+            # ResizeObserver and window.resize are delivered on BeginMainFrame; under SwiftShader
+            # a viewport resize frame can take >150 ms before those callbacks fire.
+            page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
             inbox.locator('article').evaluate('node => node.scrollTop = 0')
             assert inbox.evaluate('node => node.scrollWidth<=node.clientWidth+1')
             assert inbox.locator('article').evaluate('node => node.scrollWidth<=node.clientWidth+1')
