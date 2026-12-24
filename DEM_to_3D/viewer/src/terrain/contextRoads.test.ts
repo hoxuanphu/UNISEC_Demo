@@ -45,6 +45,29 @@ const dispose = (group: ReturnType<typeof build>) =>
   });
 
 describe('local roads on the main map', () => {
+  it('drapes a separate pulsing foot line only while the route layer is active', () => {
+    const points = [road.points[1], { x: 400150, y: 2402080 }];
+    const route: ScenarioRoute = {
+      id: 'household',
+      name: ['', ''],
+      communityId: '',
+      type: 'candidate',
+      lengthKm: 0.2,
+      status: 'open',
+      segs: [road],
+      points: [...road.points, points[1]],
+      approaches: [{ side: 'end', path: { points, lengthM: 94, maxGrade: 0.2, ascentM: 10, descentM: 0 } }]
+    };
+    const group = build({ route: true }, route),
+      hidden = build({ route: false, roads: true }, route);
+    const line = group.getObjectByName('household-foot-path') as Line2;
+    expect(line.material.color.getHexString()).toBe(roadColors.foot.slice(1));
+    expect(group.userData.approachMaterials).toContain(line.material);
+    expect(line.userData.id).toBeUndefined();
+    expect(hidden.getObjectByName('household-foot-path')).toBeUndefined();
+    dispose(group);
+    dispose(hidden);
+  });
   it('reorders actual road primitives without losing source identity, casings or closure priority', () => {
     const group = build({ roads: true, status: true, imagery: true });
     const ordinary = lines(group).filter((line) => line.userData.id === road.id);

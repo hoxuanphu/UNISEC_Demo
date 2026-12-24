@@ -1613,6 +1613,15 @@ export function TerrainViewer({
         ? (scenarioOverlayGroup.userData.warningMaterials as LineMaterial[] | undefined)
         : undefined;
       if (materials && applyWarningBreath(materials, factor, !reducedMotion.matches)) changed = true;
+      const approaches = scenarioOverlayGroup?.visible
+        ? (scenarioOverlayGroup.userData.approachMaterials as LineMaterial[] | undefined)
+        : undefined;
+      for (const material of approaches ?? []) {
+        if (Math.abs(material.opacity - factor) > 0.002) {
+          material.opacity = factor;
+          changed = true;
+        }
+      }
       if (applyBreath(mappedAreaGroup, factor)) changed = true;
       if (contextLayer?.group.visible && applyBreath(contextLayer.group, factor)) changed = true;
       if (changed) invalidate();

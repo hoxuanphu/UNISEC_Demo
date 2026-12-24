@@ -1,3 +1,34 @@
+.household-foot-path {
+  animation: household-foot-pulse 2.4s ease-in-out infinite;
+}
+@keyframes household-foot-pulse {
+  0%,
+  100% {
+    stroke-opacity: 0.4;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .household-foot-path {
+    animation: none;
+  }
+}
+.journey-foot-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.journey-foot-title::before {
+  content: '';
+  width: 22px;
+  height: 5px;
+  background: #32f68b;
+  border: 2px solid #064b35;
+  border-radius: 6px;
+}
 .road-journey-panel {
   --journey-a: #246b9a;
   --journey-b: #2b7354;

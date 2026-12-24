@@ -98,8 +98,11 @@ export function RoadJourneyPanel({
     // Distances to the road are in the result figures; the stop only reports problems.
     return '';
   };
-  const route = journey.route,
-    access = (journey.start?.anchor?.distance ?? 0) + (journey.end?.anchor?.distance ?? 0);
+  const route = journey.route;
+  const offset = (side: 'start' | 'end') =>
+    journey[side]?.source.startsWith('household:') ? 0 : (journey[side]?.anchor?.distance ?? 0);
+  const access = offset('start') + offset('end');
+  const walking = route?.approaches?.reduce((sum, item) => sum + (item.path?.lengthM ?? 0), 0) ?? 0;
   const status = route?.status ?? 'open';
   const local = [journey.start, journey.end].every((point) => point?.source.startsWith('local:'));
   const shortest = journey.preference === 'distance';
@@ -178,6 +181,9 @@ export function RoadJourneyPanel({
                     onChange={(event) => choose(side, event.target.value)}
                   >
                     <option value="">{side === 'start' ? m.chooseStart : m.chooseEnd}</option>
+                    {endpoint?.source.startsWith('dispatch:') && (
+                      <option value={endpoint.source}>{endpoint.label}</option>
+                    )}
                     {endpoint?.source === 'map' && (
                       <option value="map">
                         {endpoint.label ??
@@ -259,17 +265,59 @@ export function RoadJourneyPanel({
               <strong>
                 {status === 'blocked'
                   ? t('Tuyến có đoạn bị chặn', 'Route has a blocked section')
-                  : journey.advised
-                    ? rescue
-                      ? t('Phương án tiếp cận', 'Approach plan')
-                      : shortest
-                        ? t('Đường ngắn nhất', 'Shortest route')
-                        : t('Đường nên đi', 'Suggested route')
-                    : t('Đường bạn chọn', 'Your chosen route')}
+                  : route.approaches?.length
+                    ? walking
+                      ? t('Tổng quãng đường dự kiến', 'Estimated total distance')
+                      : t('Đoạn theo đường có sẵn', 'Mapped road distance')
+                    : journey.advised
+                      ? rescue
+                        ? t('Phương án tiếp cận', 'Approach plan')
+                        : shortest
+                          ? t('Đường ngắn nhất', 'Shortest route')
+                          : t('Đường nên đi', 'Suggested route')
+                      : t('Đường bạn chọn', 'Your chosen route')}
               </strong>
               <strong className="journey-route-distance">{length(route.lengthKm * 1000)}</strong>
             </div>
             <p className={`journey-condition is-${status}`}>{roadConditionMessage(route, locale, local)}</p>
+            {walking > 0 && (
+              <p className="journey-note">
+                {t('Theo đường có sẵn', 'On mapped roads')} · {length(route.lengthKm * 1000 - walking)}
+              </p>
+            )}
+            {route.approaches?.map(({ side, path }) => (
+              <div key={side} className="journey-access journey-foot">
+                {path === undefined ? (
+                  <p>{t('Đang tìm lối đi bộ theo địa hình…', 'Finding a walking route over the terrain…')}</p>
+                ) : !path ? (
+                  <p>
+                    {t(
+                      'Chưa xác định được lối đi bộ từ dữ liệu địa hình và vùng cản. Cần khảo sát tại chỗ.',
+                      'No walking link could be established with the available terrain and barriers. Check locally.'
+                    )}
+                  </p>
+                ) : (
+                  <>
+                    <strong className="journey-foot-title">
+                      {side === 'end'
+                        ? t('Đi bộ đến hộ dân', 'Walk to the household')
+                        : t('Đi bộ từ hộ dân', 'Walk from the household')}{' '}
+                      · {length(path.lengthM)}
+                    </strong>
+                    <p>
+                      {t('Lên', 'Up')} {Math.round(path.ascentM)} m · {t('Xuống', 'Down')} {Math.round(path.descentM)} m
+                      · {t('Dốc nhất', 'Peak grade')} {number(path.maxGrade * 100, 1)}%
+                    </p>
+                    <p>
+                      {t(
+                        'Đường xanh là gợi ý theo địa hình, ưu tiên quãng ngắn và dốc nhẹ. Cần xác minh lối đi và nguy cơ tại chỗ.',
+                        'The green line favours short, gentler paths based on elevation. Verify access and hazards on site.'
+                      )}
+                    </p>
+                  </>
+                )}
+              </div>
+            ))}
             {rescue && (
               <p className="journey-note">
                 {t(
@@ -278,7 +326,7 @@ export function RoadJourneyPanel({
                 )}
               </p>
             )}
-            {!rescue && (
+            {!rescue && !route.approaches?.length && (
               <p className="journey-note">
                 {shortest
                   ? t('Tính theo chiều dài đường đã có trong dữ liệu.', 'Based on the length of mapped roads.')
@@ -293,7 +341,7 @@ export function RoadJourneyPanel({
                 <p>{t('Đoạn nối nét đứt, chưa xác nhận lối đi:', 'Dotted connections, access not verified:')}</p>
                 <dl className="journey-figures">
                   {sides.map((side) => {
-                    const distance = journey[side]?.anchor?.distance ?? 0;
+                    const distance = offset(side);
                     return distance > 1 ? (
                       <div key={side}>
                         <dt>{side === 'start' ? m.startToRoad : m.roadToEnd}</dt>

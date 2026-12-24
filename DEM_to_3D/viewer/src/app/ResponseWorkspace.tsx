@@ -35,6 +35,7 @@ import { scenarioProperties } from '../domain/response/scenarioProperties';
 import { UiIcon } from '../shared/ui/UiIcon';
 import type { ScenarioRevision } from '../features/access/useScenarioRevision';
 import { useRoadJourney } from '../features/routes/useRoadJourney';
+import { approachBarriers, lastApproachPoint, useHouseholdApproach } from '../features/routes/useHouseholdApproach';
 import { RoadJourneyPanel } from '../features/routes/RoadJourneyPanel';
 import { gisJourneyPlaces } from '../features/routes/journeyPlaces';
 import type { RenameScenario } from '../features/access/ScenarioLabels';
@@ -572,13 +573,26 @@ export function ResponseWorkspace({
       locale === 'vi' ? 'Điểm tập kết' : 'Assembly point',
       localJourneyRoadIds
     );
-    journey.setPoint(
-      'end',
-      order.points.at(-1)!,
-      'dispatch:approach',
-      locale === 'vi' ? 'Điểm tiếp cận' : 'Approach point',
-      localJourneyRoadIds
-    );
+    if (target.id.startsWith('household:')) {
+      const junction = lastApproachPoint(order.points, approachBarriers(localNetwork.network, gis.records));
+      journey.setPoint(
+        'end',
+        target.point,
+        target.id,
+        target.name[locale === 'vi' ? 0 : 1],
+        localJourneyRoadIds,
+        junction
+      );
+      journey.setAvoidBlocked(true);
+      journey.fit();
+    } else
+      journey.setPoint(
+        'end',
+        order.points.at(-1)!,
+        'dispatch:approach',
+        locale === 'vi' ? 'Điểm tiếp cận' : 'Approach point',
+        localJourneyRoadIds
+      );
     closeMapCase();
     resetTools();
     journey.setOpen(true);
@@ -843,12 +857,22 @@ export function ResponseWorkspace({
     () => (models.length ? models : hasGrid(defaultTerrainData) ? [defaultTerrainData, ...contextTerrain] : []),
     [models, defaultTerrainData, contextTerrain]
   );
-  const journey = useRoadJourney(journeyRoads, undefined, 'conditions');
+  const roadJourney = useRoadJourney(journeyRoads, undefined, 'conditions');
+  const approachRoute = useHouseholdApproach(roadJourney, analysisModels, localNetwork.network, gis.records);
+  const journey = { ...roadJourney, route: approachRoute };
   const journeyTerrainEndpoints = useMemo(
     () =>
       journey.open
         ? [journey.start, journey.end].flatMap((endpoint, index) =>
-            endpoint ? [{ label: index === 0 ? 'A' : 'B', point: endpoint.origin, anchor: endpoint.anchor?.point }] : []
+            endpoint
+              ? [
+                  {
+                    label: index === 0 ? 'A' : 'B',
+                    point: endpoint.origin,
+                    anchor: endpoint.source.startsWith('household:') ? undefined : endpoint.anchor?.point
+                  }
+                ]
+              : []
           )
         : [],
     [journey.open, journey.start, journey.end]

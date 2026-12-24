@@ -5,6 +5,8 @@ export type JourneySelection = {
   origin: { x: number; y: number };
   source: string;
   label?: string;
+  /** Reachable road point from a dispatch, distinct from the household location. */
+  roadOrigin?: { x: number; y: number };
   /** Restrict a named place to its source network when choosing its road anchor. */
   roadIds?: readonly string[];
 };
@@ -44,7 +46,11 @@ export function analyseRoadJourney(
     const scope = selection.roadIds ? new Set(selection.roadIds) : null;
     const sourceRoads = scope ? roads.filter((road) => scope.has(road.id)) : roads;
     const eligible = avoidBlocked ? sourceRoads.filter((road) => road.status !== 'blocked') : sourceRoads;
-    const anchor = nearestRoadAnchor(eligible, selection.origin, accessLimitM);
+    const anchor = nearestRoadAnchor(
+      eligible,
+      selection.roadOrigin ?? selection.origin,
+      selection.roadOrigin ? 1 : accessLimitM
+    );
     if (anchor) return { ...selection, anchor, problem: null };
     const nearby = nearestRoadAnchor(sourceRoads, selection.origin, accessLimitM);
     return {
