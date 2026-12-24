@@ -116,12 +116,19 @@ export async function buildContours(
   budget = createContourBudget()
 ): Promise<Float32Array> {
   const steps = contourSteps(grid, metadata, interval, budget);
+  await Promise.resolve();
+  let sliceStarted = performance.now();
   try {
     for (;;) {
-      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      signal.throwIfAborted();
       const step = steps.next();
       if (step.done) return step.value;
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // A generator checkpoint bounds cancellation work. Yield to the browser
+      // once the time slice is spent, even if several checkpoints fit in it.
+      if (performance.now() - sliceStarted >= 8) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStarted = performance.now();
+      }
     }
   } finally {
     steps.return(new Float32Array());

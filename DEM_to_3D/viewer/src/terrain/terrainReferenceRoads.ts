@@ -48,12 +48,12 @@ export function terrainReferenceRoads(
     const selected = record.id === selectedId;
     let positions: number[] = [];
     const flush = () => {
-      if (positions.length >= 6)
+      if (positions.length >= 6) {
+        const geometry = surfaceLineGeometry(positions, 0.6);
         for (const [color, width] of [
           [roadColors.referenceCasing, selected ? 5 : 4],
           [roadColors.reference, selected ? 3 : 2]
         ] as const) {
-          const geometry = surfaceLineGeometry(positions);
           const material = stabiliseSurfaceLine(
             new LineMaterial({ color, linewidth: width, depthWrite: false, depthTest: true, transparent: true })
           );
@@ -63,6 +63,7 @@ export function terrainReferenceRoads(
           setDrawingLayer(line, 'reference', color === roadColors.referenceCasing ? 0 : 0.2);
           group.add(line);
         }
+      }
       positions = [];
     };
     const xy = record.feature.geometry.coordinates.map((p) => proj4('EPSG:4326', crs, p.slice(0, 2)));

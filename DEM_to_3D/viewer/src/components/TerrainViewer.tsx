@@ -257,6 +257,11 @@ export function TerrainViewer({
     const host = hostRef.current;
     if (!host) return undefined;
     let invalidate = () => {};
+    let forceRender = false;
+    const invalidateImmediate = () => {
+      forceRender = true;
+      invalidate();
+    };
     let balanceBasemapMaterials = () => {};
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const scene = new THREE.Scene();
@@ -562,12 +567,12 @@ export function TerrainViewer({
       })
     );
     const localImagery = createLocalTileImagery(entries, camera, renderer.capabilities.maxTextureSize, () =>
-      invalidate()
+      invalidateImmediate()
     );
     const analysisDrape = createAnalysisDrape(
       entries,
       renderer.capabilities.maxTextureSize,
-      () => invalidate(),
+      () => invalidateImmediate(),
       Math.min(16, renderer.capabilities.getMaxAnisotropy()),
       setImageryState
     );
@@ -608,7 +613,7 @@ export function TerrainViewer({
       balanceBasemapMaterials();
       ambient.intensity = Math.PI * (layers?.hillshade === false ? 1 : 0.54);
       sun.intensity = Math.PI * (layers?.hillshade === false ? 0 : 0.6);
-      invalidate();
+      invalidateImmediate();
     };
     updateSurface();
     const optionalOverlays = createTerrainOverlays(
@@ -616,7 +621,7 @@ export function TerrainViewer({
       entries,
       () => {
         markerLayoutDirty = true;
-        invalidate();
+        invalidateImmediate();
       },
       (kind, message) => overlayPropsRef.current.onTerrainOverlayStatus?.(kind, message)
     );
@@ -728,10 +733,14 @@ export function TerrainViewer({
       updateSurface();
       if (scenarioOverlayGroup) {
         scene.remove(scenarioOverlayGroup);
+        const disposedGeometries = new Set<THREE.BufferGeometry>();
         scenarioOverlayGroup.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            mesh.geometry?.dispose();
+            if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+              disposedGeometries.add(mesh.geometry);
+              mesh.geometry.dispose();
+            }
             if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
             else mesh.material?.dispose();
           }
@@ -1593,13 +1602,54 @@ export function TerrainViewer({
     // the markers out, and every second for moving devices, which update between camera changes.
     const declutterHost = mapArea instanceof HTMLElement ? mapArea : host;
     const declutterTimer = window.setInterval(() => declutterSymbols(declutterHost), 1000);
+    const gl = renderer.getContext();
+    const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
+    let mapFrame: WebGLSync | null = null;
+    const releaseMapFrame = () => {
+      if (gl2 && mapFrame) gl2.deleteSync(mapFrame);
+      mapFrame = null;
+    };
+    const syncBreath = (now: number): boolean => {
+      const factor = reducedMotion.matches ? 1 : breathFactor(now);
+      let changed = false;
+      const materials = scenarioOverlayGroup?.visible
+        ? (scenarioOverlayGroup.userData.warningMaterials as LineMaterial[] | undefined)
+        : undefined;
+      if (materials && applyWarningBreath(materials, factor, !reducedMotion.matches)) changed = true;
+      const approaches = scenarioOverlayGroup?.visible
+        ? (scenarioOverlayGroup.userData.approachMaterials as LineMaterial[] | undefined)
+        : undefined;
+      for (const material of approaches ?? []) {
+        if (Math.abs(material.opacity - factor) > 0.002) {
+          material.opacity = factor;
+          changed = true;
+        }
+      }
+      if (applyBreath(mappedAreaGroup, factor)) changed = true;
+      if (contextLayer?.group.visible && applyBreath(contextLayer.group, factor)) changed = true;
+      return changed;
+    };
     let previousFrame = performance.now();
     const loop = renderOnDemand((time) => {
       const delta = Math.min(0.05, Math.max(0, (time - previousFrame) / 1000));
       previousFrame = time;
       // Export renders its own frames; playback drives the camera instead of the controls.
-      if (flyoverController.exporting) return false;
-      if (flyoverActive) return flyoverController.frame(time);
+      if (flyoverController.exporting) {
+        releaseMapFrame();
+        return false;
+      }
+      if (flyoverActive) {
+        releaseMapFrame();
+        return flyoverController.frame(time);
+      }
+      // Throttle continuous animations while a frame is still on the GPU,
+      // while discrete state changes (layer/imagery toggles) render immediately.
+      if (!forceRender && gl2 && mapFrame) {
+        if (gl2.clientWaitSync(mapFrame, 0, 0) === gl2.TIMEOUT_EXPIRED) return true;
+        releaseMapFrame();
+      }
+      forceRender = false;
+      syncBreath(performance.now());
       if (measureModeRef.current) stopOrbit();
       controls.enabled = !measureModeRef.current && !cameraTransition;
       updateProfileOverlay();
@@ -1629,6 +1679,11 @@ export function TerrainViewer({
         if (measureModeRef.current || pointPickRef.current.active) draw();
         else terrainLod.render(camera, host.clientHeight, moving, draw);
       });
+      releaseMapFrame();
+      if (gl2 && !gl2.isContextLost()) {
+        mapFrame = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (mapFrame) gl2.flush();
+      }
       updateFocusMarker();
       if (markerLayoutDirty && (!moving || time - lastLayout >= 80)) {
         lastLayout = time;
@@ -1664,24 +1719,8 @@ export function TerrainViewer({
     // Warning roads and landslide areas breathe at 15 fps; camera, labels and layout remain demand-driven.
     const warningTimer = window.setInterval(() => {
       if (document.hidden || flyoverActive || flyoverController.exporting) return;
-      const factor = reducedMotion.matches ? 1 : breathFactor(performance.now());
-      let changed = false;
-      const materials = scenarioOverlayGroup?.visible
-        ? (scenarioOverlayGroup.userData.warningMaterials as LineMaterial[] | undefined)
-        : undefined;
-      if (materials && applyWarningBreath(materials, factor, !reducedMotion.matches)) changed = true;
-      const approaches = scenarioOverlayGroup?.visible
-        ? (scenarioOverlayGroup.userData.approachMaterials as LineMaterial[] | undefined)
-        : undefined;
-      for (const material of approaches ?? []) {
-        if (Math.abs(material.opacity - factor) > 0.002) {
-          material.opacity = factor;
-          changed = true;
-        }
-      }
-      if (applyBreath(mappedAreaGroup, factor)) changed = true;
-      if (contextLayer?.group.visible && applyBreath(contextLayer.group, factor)) changed = true;
-      if (changed) invalidate();
+      if (gl2 && mapFrame && gl2.clientWaitSync(mapFrame, 0, 0) === gl2.TIMEOUT_EXPIRED) return;
+      if (syncBreath(performance.now())) invalidate();
     }, 66);
 
     const onVisibility = () => {
@@ -1697,8 +1736,9 @@ export function TerrainViewer({
         camera.position.copy(cameraTransition.toPosition);
         controls.target.copy(cameraTransition.toTarget);
         interruptCameraTransition();
-        invalidate();
       }
+      syncBreath(performance.now());
+      invalidateImmediate();
     };
     reducedMotion.addEventListener('change', onReducedMotion);
     invalidate();
@@ -1727,6 +1767,7 @@ export function TerrainViewer({
       analysisDrape.dispose();
       stopOrbit();
       loop.dispose();
+      releaseMapFrame();
       document.removeEventListener('visibilitychange', onVisibility);
       reducedMotion.removeEventListener('change', onReducedMotion);
       if (viewControlRef?.current === viewApi) viewControlRef.current = null;
@@ -1754,9 +1795,13 @@ export function TerrainViewer({
       basemap?.dispose();
       if (scenarioOverlayGroup) {
         scene.remove(scenarioOverlayGroup);
+        const disposedGeometries = new Set<THREE.BufferGeometry>();
         scenarioOverlayGroup.traverse((object) => {
           const mesh = object as THREE.Mesh;
-          mesh.geometry?.dispose();
+          if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+            disposedGeometries.add(mesh.geometry);
+            mesh.geometry.dispose();
+          }
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           materials.forEach((material) => material?.dispose());
         });

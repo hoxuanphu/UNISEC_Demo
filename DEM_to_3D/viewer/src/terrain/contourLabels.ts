@@ -113,12 +113,17 @@ export async function buildContourLabels(
   limit: number
 ): Promise<ContourLabelAnchor[]> {
   const steps = contourLabelSteps(positions, metadata, interval, limit);
+  await Promise.resolve();
+  let sliceStarted = performance.now();
   try {
     for (;;) {
-      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      signal.throwIfAborted();
       const step = steps.next();
       if (step.done) return step.value;
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (performance.now() - sliceStarted >= 8) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStarted = performance.now();
+      }
     }
   } finally {
     steps.return([]);

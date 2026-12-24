@@ -205,9 +205,13 @@ export function terrainLandslideAreas(
 }
 export function disposeTerrainAreas(group: THREE.Group | null): void {
   group?.removeFromParent();
+  const disposedGeometries = new Set<THREE.BufferGeometry>();
   group?.traverse((object) => {
     const item = object as THREE.Mesh;
-    item.geometry?.dispose();
+    if (item.geometry && !disposedGeometries.has(item.geometry)) {
+      disposedGeometries.add(item.geometry);
+      item.geometry.dispose();
+    }
     const materials = item.material ? (Array.isArray(item.material) ? item.material : [item.material]) : [];
     materials.forEach((m) => m.dispose());
   });

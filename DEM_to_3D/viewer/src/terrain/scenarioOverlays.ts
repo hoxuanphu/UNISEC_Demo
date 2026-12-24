@@ -156,6 +156,8 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
         if (!showRoad(condition, Boolean(routeVisible || isRoadSelected), appearance.roads)) return;
 
         const runs = drapedRuns(densePoints, roadSurfaceOffsetM);
+        const isBackgroundContext = contextIds.has(sourceId) && !routeVisible && !hasWarning;
+        const geometries = runs.map((positions) => surfaceLineGeometry(positions, isBackgroundContext ? 0.6 : 0.4));
 
         let lineColor: THREE.ColorRepresentation = routeVisible
           ? roadColors.selected
@@ -182,8 +184,7 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
             ? contextRoadStyle(road, 14, !!layers.imagery, !!layers.status, isRoadSelected, appearance.networkOpacity)
             : null;
         const addLine = (color: THREE.ColorRepresentation, width: number, casing: boolean): void => {
-          for (const positions of runs) {
-            const geometry = surfaceLineGeometry(positions);
+          for (const geometry of geometries) {
             const opacity = routeVisible || isRoadSelected || hasWarning ? 1 : appearance.networkOpacity;
             const material = stabiliseSurfaceLine(
               new LineMaterial({
@@ -204,7 +205,7 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
               materials.push(material);
             }
             const line = new Line2(geometry, material);
-            line.computeLineDistances();
+            if (material.dashed) line.computeLineDistances();
             const order = hasWarning
               ? mapLayerOrder.roadStatus
               : routeVisible || isRoadSelected
