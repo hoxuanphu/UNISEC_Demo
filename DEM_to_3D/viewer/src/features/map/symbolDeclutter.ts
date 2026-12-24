@@ -28,7 +28,7 @@ const ranks: ReadonlyArray<readonly [selector: string, rank: number]> = [
   ['.household-alert', 55], // already rescued: a record, yields to everything live
   ['.road-risk-sign', 50]
 ];
-const selected = '.is-selected,.map-pin.is-route-stop';
+const selected = '.is-selected,.map-pin.is-route-stop,:hover,:focus-visible';
 const candidates = ranks.map(([selector]) => selector).join(',');
 /** Room kept between symbols, in screen pixels. */
 const GAP = 2;
@@ -101,6 +101,10 @@ export function declutterSymbols(host: HTMLElement): void {
   for (const element of symbols) element.classList.toggle('is-decluttered', yielded.has(element));
   // Labels yield before any symbol, as on web maps: a place name over another symbol is hidden.
   for (const entry of placed) {
+    if (entry.element.matches(':hover, :focus-visible, .is-preview')) {
+      entry.element.classList.remove('is-label-yielded');
+      continue;
+    }
     const label = entry.pin ? entry.element.querySelector('.map-pin-label') : null;
     const box = label && getComputedStyle(label).display !== 'none' ? boxOf(label) : null;
     entry.element.classList.toggle(

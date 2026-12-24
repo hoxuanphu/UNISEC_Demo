@@ -118,7 +118,7 @@ export function terrainReferencePoints(
           y < 0 ||
           x > host.clientWidth ||
           y > host.clientHeight;
-        marker.button.style.transform = `translate(${x - marker.metrics.half}px,${y - marker.metrics.tip}px)`;
+        marker.button.style.transform = `translate(${Math.round(x - marker.metrics.half)}px,${Math.round(y - marker.metrics.tip)}px)`;
         // Use the side with room; long survey names remain inspectable in the card.
         const left = x - 40,
           right = host.clientWidth - x - 40;

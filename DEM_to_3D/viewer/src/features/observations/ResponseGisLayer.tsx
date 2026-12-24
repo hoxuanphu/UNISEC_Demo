@@ -12,7 +12,7 @@ import { landslideAreaStyle, landslideBoundaryCasing } from '../landslides/lands
 import { addAreaRoadSections } from '../landslides/leafletAreaRoads';
 import type { RoadSegment } from '../../types/dear';
 import { fieldAreaOwner } from './fieldAreas';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as L from 'leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -24,6 +24,9 @@ import { roadColors } from '../../terrain/roadStyle';
 import { attachPointClusters, type ClusterablePoint } from '../map/pointClusterLayer';
 import './observations.css';
 const emptyRoads: RoadSegment[] = [];
+const sameRecord = (a: GeometryRecord, b: GeometryRecord) =>
+  a === b ||
+  (a.id === b.id && a.name === b.name && a.role === b.role && a.visible === b.visible && a.feature === b.feature);
 
 /** WGS84 reference overlays keep their IDs. They never enter the incident hazard/road assessment. */
 export function ResponseGisLayer({
@@ -69,12 +72,40 @@ export function ResponseGisLayer({
   const openGroup = useRef(onGroup);
   openGroup.current = onGroup;
   const groupKey = groupIds.join('|');
+  const prevPointsRef = useRef<Array<{ record: GeometryRecord; ownerId?: string }>>([]);
+  const pointRecords = useMemo(() => {
+    const next: Array<{ record: GeometryRecord; ownerId?: string }> = [];
+    for (const record of records) {
+      if (!record.visible || record.feature.geometry.type !== 'Point') continue;
+      next.push({ record, ownerId: fieldAreaOwner(record, records)?.id });
+    }
+    const prev = prevPointsRef.current;
+    if (
+      prev.length === next.length &&
+      prev.every(
+        (entry, index) => sameRecord(entry.record, next[index].record) && entry.ownerId === next[index].ownerId
+      )
+    ) {
+      return prev;
+    }
+    prevPointsRef.current = next;
+    return next;
+  }, [records]);
+  const prevShapesRef = useRef<GeometryRecord[]>([]);
+  const shapeRecords = useMemo(() => {
+    const next = records.filter((r) => r.visible && r.feature.geometry.type !== 'Point');
+    const prev = prevShapesRef.current;
+    if (prev.length === next.length && prev.every((record, index) => sameRecord(record, next[index]))) {
+      return prev;
+    }
+    prevShapesRef.current = next;
+    return next;
+  }, [records]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !enabled) return;
     const group = L.layerGroup().addTo(map);
     const disposeLabels = avoidAreaLabelCollisions(map);
-    const clustered: ClusterablePoint[] = [];
     const minorAreas: L.Polygon[] = [];
     const collectMinor = (layer: L.GeoJSON, keep: boolean) => {
       if (!keep)
@@ -82,8 +113,8 @@ export function ResponseGisLayer({
           if (item instanceof L.Polygon) minorAreas.push(item);
         });
     };
-    for (const record of records.filter((r) => r.visible)) {
-      const owner = fieldAreaOwner(record, records);
+    for (const record of shapeRecords) {
+      const owner = fieldAreaOwner(record, shapeRecords);
       const mappedArea = landslideAreaOf(record);
       const observation = observationOf(record),
         selected = record.id === selectedId || owner?.id === selectedId;
@@ -104,54 +135,18 @@ export function ResponseGisLayer({
         const layer = L.geoJSON(record.feature, {
           pane: mapPane(mappedArea ? 'landslides' : 'reference'),
           interactive,
-          // Leaflet applies style after pointToLayer; a static style would repaint point markers.
-          style: (feature) =>
-            feature?.geometry.type === 'Point'
-              ? {}
-              : mappedArea
-                ? {
-                    ...landslideAreaStyle(mappedArea, selected, fillOpacity, compact),
-                    className: 'landslide-area is-' + mappedArea.state
-                  }
-                : {
-                    color,
-                    weight: referenceRoad ? (selected ? 3 : 2) : selected ? 3 : 1.5,
-                    fillOpacity: owner ? 0.18 : 0.03,
-                    dashArray: record.role === 'footprint' ? '7 4' : undefined
-                  },
-          pointToLayer: (_, position) => {
-            if (!observation && (selected || record.feature.properties.sourceDatasetId)) {
-              return L.marker(position, {
-                pane: mapPane('selection'),
-                interactive,
-                keyboard: interactive,
-                zIndexOffset: selected ? 1000 : 0,
-                icon: L.divIcon({
-                  html: surveyPointSvg(selected),
-                  className: 'survey-reference-point ' + (selected ? 'map-selected-reference' : 'map-reference-point'),
-                  iconSize: [28, 28],
-                  iconAnchor: [14, 14],
-                  tooltipAnchor: [0, -28]
-                })
-              });
-            }
-            if (!observation)
-              return L.circleMarker(position, {
-                pane: mapPane('selection'),
-                radius: selected ? 6 : 4,
-                className: selected ? 'map-selected-reference' : 'map-reference-point',
-                color,
-                weight: selected ? 2 : 1.5,
-                fillColor: '#fafbf8',
-                fillOpacity: 1,
-                interactive
-              });
-            return observationMarker(position, record, observation, {
-              pane: mapPane('selection'),
-              selected,
-              interactive
-            });
-          }
+          style: () =>
+            mappedArea
+              ? {
+                  ...landslideAreaStyle(mappedArea, selected, fillOpacity, compact),
+                  className: 'landslide-area is-' + mappedArea.state
+                }
+              : {
+                  color,
+                  weight: referenceRoad ? (selected ? 3 : 2) : selected ? 3 : 1.5,
+                  fillOpacity: owner ? 0.18 : 0.03,
+                  dashArray: record.role === 'footprint' ? '7 4' : undefined
+                }
         });
         const label = mappedArea ? areaMapLabel(record, locale) : document.createElement('span');
         if (!mappedArea) label.textContent = record.name;
@@ -159,7 +154,7 @@ export function ResponseGisLayer({
         const note = record.feature.properties.shape === 'note';
         layer.bindTooltip(label, {
           direction: 'top',
-          permanent: note,
+          permanent: note || Boolean(mappedArea && record.id === selectedId),
           className: note ? 'field-map-tooltip map-note-label' : 'field-map-tooltip'
         });
         if (interactive)
@@ -169,19 +164,6 @@ export function ResponseGisLayer({
           });
         return layer;
       };
-      if (record.feature.geometry.type === 'Point') {
-        const [lng, lat] = record.feature.geometry.coordinates;
-        clustered.push({
-          id: owner?.id ?? record.id,
-          name: record.name,
-          latlng: L.latLng(lat, lng),
-          color,
-          selected,
-          active: groupIds.includes(record.id),
-          render
-        });
-        continue;
-      }
       if (referenceRoad)
         L.geoJSON(record.feature, {
           pane: mapPane('reference'),
@@ -216,8 +198,107 @@ export function ResponseGisLayer({
         displayed.eachLayer((item) => {
           if (item instanceof L.Path) item.getElement()?.setAttribute('data-landslide-area', record.id);
         });
-      if (mappedArea && selected && mappedArea.networkVersion === networkVersion)
-        addAreaRoadSections(group, mappedArea, roads, mapPane('boundary'));
+    }
+    const disposeLegibility = keepAreasLegible(map, minorAreas);
+    return () => {
+      disposeLabels();
+      disposeLegibility();
+      group.remove();
+    };
+  }, [mapRef, shapeRecords, selectedId, enabled, interactive, locale, fillOpacity, compact, alwaysVisibleIds]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !enabled || !selectedId) return;
+    const record = records.find((r) => r.visible && r.id === selectedId);
+    const mappedArea = record && landslideAreaOf(record);
+    if (!mappedArea || mappedArea.networkVersion !== networkVersion) return;
+    const group = L.layerGroup().addTo(map);
+    addAreaRoadSections(group, mappedArea, roads, mapPane('boundary'));
+    return () => {
+      group.remove();
+    };
+  }, [mapRef, records, selectedId, enabled, roads, networkVersion]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !enabled) return;
+    const group = L.layerGroup().addTo(map);
+    const clustered: ClusterablePoint[] = [];
+    for (const { record, ownerId } of pointRecords) {
+      if (record.feature.geometry.type !== 'Point') continue;
+      const observation = observationOf(record),
+        selected = record.id === selectedId || ownerId === selectedId;
+      const color = observation
+        ? observationColor(observation.kind)
+        : record.role === 'aoi'
+          ? '#219a7d'
+          : record.role === 'footprint'
+            ? '#3186bc'
+            : '#b87919';
+      const render = () => {
+        const layer = L.geoJSON(record.feature, {
+          pane: mapPane('reference'),
+          interactive,
+          // Leaflet applies style after pointToLayer; a static style would repaint point markers.
+          style: () => ({}),
+          pointToLayer: (_, position) => {
+            if (!observation && (selected || record.feature.properties.sourceDatasetId)) {
+              return L.marker(position, {
+                pane: mapPane('selection'),
+                interactive,
+                keyboard: interactive,
+                zIndexOffset: selected ? 1000 : 0,
+                icon: L.divIcon({
+                  html: surveyPointSvg(selected),
+                  className: 'survey-reference-point ' + (selected ? 'map-selected-reference' : 'map-reference-point'),
+                  iconSize: [28, 28],
+                  iconAnchor: [14, 14],
+                  tooltipAnchor: [0, -28]
+                })
+              });
+            }
+            if (!observation)
+              return L.circleMarker(position, {
+                pane: mapPane('selection'),
+                radius: selected ? 6 : 4,
+                className: selected ? 'map-selected-reference' : 'map-reference-point',
+                color,
+                weight: selected ? 2 : 1.5,
+                fillColor: '#fafbf8',
+                fillOpacity: 1,
+                interactive
+              });
+            return observationMarker(position, record, observation, {
+              pane: mapPane('selection'),
+              selected,
+              interactive
+            });
+          }
+        });
+        const label = document.createElement('span');
+        label.textContent = record.name;
+        const note = record.feature.properties.shape === 'note';
+        layer.bindTooltip(label, {
+          direction: 'top',
+          permanent: note,
+          className: note ? 'field-map-tooltip map-note-label' : 'field-map-tooltip'
+        });
+        if (interactive)
+          layer.on('click', (event) => {
+            L.DomEvent.stopPropagation(event.originalEvent);
+            action.current(ownerId ?? record.id);
+          });
+        return layer;
+      };
+      const [lng, lat] = record.feature.geometry.coordinates;
+      clustered.push({
+        id: ownerId ?? record.id,
+        name: record.name,
+        latlng: L.latLng(lat, lng),
+        color,
+        selected,
+        active: groupIds.includes(record.id),
+        render
+      });
     }
     const disposeClusters = attachPointClusters(map, group, clustered, {
       pane: mapPane('selection'),
@@ -228,29 +309,12 @@ export function ResponseGisLayer({
       // Without a group panel, fall back to opening the first member.
       onOpenGroup: (ids) => (openGroup.current ? openGroup.current(ids) : action.current(ids[0]))
     });
-    const disposeLegibility = keepAreasLegible(map, minorAreas);
     return () => {
-      disposeLabels();
-      disposeLegibility();
       disposeClusters();
       group.remove();
     };
     // groupKey stands in for groupIds so a new array with the same members does not redraw.
-  }, [
-    mapRef,
-    records,
-    selectedId,
-    enabled,
-    interactive,
-    locale,
-    groupKey,
-    pointMode,
-    roads,
-    networkVersion,
-    fillOpacity,
-    compact,
-    alwaysVisibleIds
-  ]);
+  }, [mapRef, pointRecords, selectedId, enabled, interactive, locale, groupKey, pointMode]);
   useEffect(() => {
     if (pointMode === 'individual' && groupKey) openGroup.current?.([]);
   }, [pointMode, groupKey]);

@@ -33,7 +33,11 @@ function routeLandslides(route: ScenarioRoute, areas: ContextArea[]) {
 
 /** The same area IDs drive map selection, stop highlights and illustrative photos. */
 export function localRouteStops(route: ScenarioRoute, areas: ContextArea[]) {
-  const candidates = routeLandslides(route, areas).sort(
+  return selectRouteStops(route, routeLandslides(route, areas));
+}
+
+function selectRouteStops(route: ScenarioRoute, landslides: ReturnType<typeof routeLandslides>) {
+  const candidates = [...landslides].sort(
     (a, b) => Number(b.difficult) - Number(a.difficult) || a.offset - b.offset || a.area.id.localeCompare(b.area.id)
   );
   const selected: typeof candidates = [];
@@ -81,7 +85,8 @@ export function buildLocalFlyover(
   households: HouseholdAccess[] = []
 ): FlyoverInput | null {
   if (!route || !start || !end) return null;
-  const stops = localRouteStops(route, context.areas).map(({ area }) => ({
+  const landslides = routeLandslides(route, context.areas);
+  const stops = selectRouteStops(route, landslides).map(({ area }) => ({
     id: area.id,
     name: area.name,
     projected: area.center,
@@ -107,7 +112,7 @@ export function buildLocalFlyover(
   const from = placeName(start.label ?? 'A'),
     to = placeName(end.label ?? 'B');
   const km = (locale: string) => route.lengthKm.toLocaleString(locale, { maximumFractionDigits: 1 });
-  const slides = routeLandslides(route, context.areas).length,
+  const slides = landslides.length,
     difficult = difficultSections(route);
   const alerts = households
     .filter((item) => item.isolated && !item.cluster.rescued)

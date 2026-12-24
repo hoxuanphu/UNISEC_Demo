@@ -724,6 +724,7 @@ export function TerrainViewer({
     let referencePoints: ReturnType<typeof terrainReferencePoints> | null = null;
     let mappedLabel: ReturnType<typeof terrainAreaLabel> = null;
     let scenarioMarkers: ReturnType<typeof createScenarioMarkers> | null = null;
+    let cameraInitialized = false;
     const rebuildScenarioOverlays = (): void => {
       const focused = document.activeElement as HTMLElement | null;
       const focusId =
@@ -900,7 +901,17 @@ export function TerrainViewer({
       for (const group of [scenarioOverlayGroup, mappedAreaGroup, contextLayer?.group])
         if (group) applyDrawingOrder(group);
       markerLayoutDirty = true;
-      invalidate();
+      invalidateImmediate();
+      if (cameraInitialized) {
+        camera.updateMatrixWorld();
+        referencePoints?.update(camera);
+        contextLayer?.update(camera);
+        endpointLayer?.update(camera);
+        scenarioMarkers?.update(camera);
+        mappedLabel?.update(camera);
+        const declutterArea = host.closest('.map-area');
+        declutterSymbols(declutterArea instanceof HTMLElement ? declutterArea : host);
+      }
     };
     rebuildScenarioOverlays();
 
@@ -1008,6 +1019,7 @@ export function TerrainViewer({
       invalidate();
     };
     setInitialCamera(mapModeRef.current);
+    cameraInitialized = true;
     const interruptCameraTransition = (): void => {
       stopOrbit();
       if (!cameraTransition) return;
@@ -1225,9 +1237,12 @@ export function TerrainViewer({
           );
           await Promise.all([
             reliefSettled,
-            viewImagery?.prepare(viewImageryTiles(frame, points, imagerySource.maxNativeZoom, 384, axis), windows)
+            viewImagery?.prepare(viewImageryTiles(frame, points, imagerySource.maxNativeZoom, 384, axis), windows, true)
           ]);
         } else await reliefSettled;
+      },
+      readyForExport: async () => {
+        await viewImagery?.waitForFilmDetails();
       },
       cancelPreparation: () => viewImagery?.release(),
       onFrame: (target, areaId) => {
@@ -1584,7 +1599,8 @@ export function TerrainViewer({
       scheduleViewImagery();
     });
     resizeObserver.observe(host);
-    const mapUiObserver = new MutationObserver(() => {
+    const mapUiObserver = new MutationObserver((records) => {
+      if (records.every((record) => host.contains(record.target))) return;
       markerLayoutDirty = true;
       invalidate();
     });

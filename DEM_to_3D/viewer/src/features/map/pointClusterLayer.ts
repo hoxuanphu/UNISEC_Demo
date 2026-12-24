@@ -116,7 +116,7 @@ export function attachPointClusters(
     marker.bindTooltip(selected ? tipTitle : tip, {
       direction: 'top',
       offset: [0, selected ? -30 : -size / 2],
-      permanent: false,
+      permanent: !!selected,
       className: options.tooltipClass
     });
     marker.on('add', () => marker.getElement()?.setAttribute('aria-label', label));
@@ -144,21 +144,26 @@ export function attachPointClusters(
     marker.on('click', (event: L.LeafletMouseEvent) => {
       if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
       clearHull();
-      marker.closeTooltip();
+      if (!selected) marker.closeTooltip();
       options.onOpenGroup(members.map((member) => member.id));
     });
     return marker;
   };
 
+  let renderedKey = '';
   const draw = () => {
-    clearHull();
-    layer.clearLayers();
     const zoom = map.getZoom();
     const projected = points.map((point) => {
       const pixel = map.project(point.latlng, zoom);
       return { point, x: pixel.x, y: pixel.y };
     });
-    for (const group of pointScreenGroups(projected, zoom, options.mode ?? 'group')) {
+    const groups = pointScreenGroups(projected, zoom, options.mode ?? 'group');
+    const key = groups.map((group) => group.map((entry) => entry.point.id).join(',')).join('|');
+    if (key === renderedKey) return;
+    renderedKey = key;
+    clearHull();
+    layer.clearLayers();
+    for (const group of groups) {
       if (group.length === 1) layer.addLayer(group[0].point.render());
       else layer.addLayer(clusterMarker(group.map((entry) => entry.point)));
     }

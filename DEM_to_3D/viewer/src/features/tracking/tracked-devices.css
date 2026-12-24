@@ -23,6 +23,7 @@
   background: transparent;
   pointer-events: auto;
   cursor: pointer;
+  transition: none;
 }
 .tracked-device-dot {
   display: block;

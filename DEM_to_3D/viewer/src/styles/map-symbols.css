@@ -322,7 +322,7 @@
 .map-pin.is-label-hidden .map-pin-label {
   display: none;
 }
-.map-pin.is-label-yielded .map-pin-label {
+.map-pin.is-label-yielded:not(:hover, :focus-visible, .is-preview) .map-pin-label {
   visibility: hidden;
 }
 .map-pin.is-label-hidden:is(:hover, :focus-visible, .is-preview) .map-pin-label {
