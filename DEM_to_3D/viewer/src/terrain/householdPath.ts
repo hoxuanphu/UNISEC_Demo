@@ -117,7 +117,8 @@ export function householdPath({
   const span = distance(start, end);
   if (!Number.isFinite(span) || span < 0.01 || span > maxSpanM || !tiles.length) return null;
   const refGrade = Number.isFinite(gradeRef) && gradeRef > 0 ? gradeRef : 0.2;
-  const safeSlopeDeg = Number.isFinite(maxSafeSlopeDeg) && maxSafeSlopeDeg > 0 ? maxSafeSlopeDeg : DEFAULT_SAFE_DEM_SLOPE_DEG;
+  const safeSlopeDeg =
+    Number.isFinite(maxSafeSlopeDeg) && maxSafeSlopeDeg > 0 ? maxSafeSlopeDeg : DEFAULT_SAFE_DEM_SLOPE_DEG;
   const frames = tiles.map((t) => t.metadata);
   if (frames.some((m) => !m.analysis_supported || m.crs.authority.toUpperCase() !== 'EPSG' || m.crs.code !== 32648))
     return null;

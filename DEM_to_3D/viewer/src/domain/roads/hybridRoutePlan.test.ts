@@ -33,11 +33,7 @@ describe('hybrid road + terrain routing planner', () => {
   });
 
   it('uses intact roads up to a blocked cut, inserts a terrain bridge across the gap, and resumes intact road', () => {
-    const roads = [
-      road('A', [p(0), p(400)]),
-      road('CUT', [p(400), p(550)], 'blocked'),
-      road('B', [p(550), p(1000)])
-    ];
+    const roads = [road('A', [p(0), p(400)]), road('CUT', [p(400), p(550)], 'blocked'), road('B', [p(550), p(1000)])];
     const plan = planHybridJourney(roads, [sel(20), sel(980)], 'vehicle', true, []);
     expect(plan.kind).toBe('ready');
     const pieces = plan.legs[0].pieces;
@@ -78,11 +74,7 @@ describe('hybrid road + terrain routing planner', () => {
   });
 
   it('handles 3+ stops mixing intact roads, cuts, and off-road points', () => {
-    const roads = [
-      road('A', [p(0), p(400)]),
-      road('CUT', [p(400), p(500)], 'blocked'),
-      road('B', [p(500), p(900)])
-    ];
+    const roads = [road('A', [p(0), p(400)]), road('CUT', [p(400), p(500)], 'blocked'), road('B', [p(500), p(900)])];
     const plan = planHybridJourney(roads, [sel(20), sel(850), sel(1100, 150)], 'foot', true, []);
     expect(plan.kind).toBe('ready');
     expect(plan.legs).toHaveLength(2);

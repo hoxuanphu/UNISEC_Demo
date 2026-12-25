@@ -239,17 +239,10 @@ export function RoadJourneyPanel({
                             <span className="journey-rescue-badge">
                               {m.rescueOptionLabel.replace('{n}', String(option.rank))}
                             </span>
-                            <span
-                              className={
-                                'journey-rescue-safety ' + (option.safe ? 'is-safe' : 'is-hazard')
-                              }
-                            >
+                            <span className={'journey-rescue-safety ' + (option.safe ? 'is-safe' : 'is-hazard')}>
                               {option.safe
                                 ? m.rescueOptionSafe
-                                : m.rescueOptionHazard.replace(
-                                    '{d}',
-                                    length(option.roadRiskM + option.terrainHazardM)
-                                  )}
+                                : m.rescueOptionHazard.replace('{d}', length(option.roadRiskM + option.terrainHazardM))}
                             </span>
                           </span>
                           <strong>{length(option.route.lengthKm * 1000)}</strong>
@@ -485,8 +478,8 @@ export function RoadJourneyPanel({
                   {hasRoadSegs ? m.terrainSegmentTitle : m.terrainPathTitle} · {length(terrainLengthM)}
                 </strong>
                 <p>
-                  {t('Lên', 'Up')} {Math.round(terrainAscentM)} m · {t('Xuống', 'Down')}{' '}
-                  {Math.round(terrainDescentM)} m · {t('Dốc nhất', 'Peak grade')} {number(terrainMaxGrade * 100, 1)}%
+                  {t('Lên', 'Up')} {Math.round(terrainAscentM)} m · {t('Xuống', 'Down')} {Math.round(terrainDescentM)} m
+                  · {t('Dốc nhất', 'Peak grade')} {number(terrainMaxGrade * 100, 1)}%
                   {terrainMaxSlopeDeg > 0 && (
                     <>
                       {' '}
@@ -634,8 +627,8 @@ export function RoadJourneyPanel({
                     >
                       <strong>{record.name}</strong>
                       <small>
-                        {meta.mode === 'foot' ? m.savedRouteModeFoot : m.savedRouteModeVehicle} ·{' '}
-                        {length(meta.lengthM)} · {m.stopsCount.replace('{n}', String(meta.stops.length))}
+                        {meta.mode === 'foot' ? m.savedRouteModeFoot : m.savedRouteModeVehicle} · {length(meta.lengthM)}{' '}
+                        · {m.stopsCount.replace('{n}', String(meta.stops.length))}
                       </small>
                     </button>
                     <div className="journey-saved-actions">

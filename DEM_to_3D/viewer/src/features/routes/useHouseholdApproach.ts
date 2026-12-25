@@ -329,7 +329,19 @@ export function useHouseholdApproach(
       advised: true,
       terrainCoveredStops
     };
-  }, [open, plan, hasPlannedTerrain, selections.length, journey.route, journey.alternatives, journey.advised, requests, result, mode, avoidBlocked]);
+  }, [
+    open,
+    plan,
+    hasPlannedTerrain,
+    selections.length,
+    journey.route,
+    journey.alternatives,
+    journey.advised,
+    requests,
+    result,
+    mode,
+    avoidBlocked
+  ]);
 }
 
 function stitchHybridRoute(

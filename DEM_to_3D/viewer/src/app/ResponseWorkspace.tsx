@@ -631,10 +631,7 @@ export function ResponseWorkspace({
         showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
         return;
       }
-      showToast([
-        `Đã giao đội cứu hộ 05 theo ${option.title[0]}.`,
-        `Rescue team 05 assigned via ${option.title[1]}.`
-      ]);
+      showToast([`Đã giao đội cứu hộ 05 theo ${option.title[0]}.`, `Rescue team 05 assigned via ${option.title[1]}.`]);
       return;
     }
     showToast(
@@ -939,8 +936,7 @@ export function ResponseWorkspace({
     hazards,
     presence?.clusters
   );
-  const activeRescueOption =
-    roadJourney.open && rescueApproaches.target ? rescueApproaches.selectedOption : null;
+  const activeRescueOption = roadJourney.open && rescueApproaches.target ? rescueApproaches.selectedOption : null;
   const hybrid = useHouseholdApproach(
     roadJourney,
     journeyRoads,
@@ -1059,8 +1055,7 @@ export function ResponseWorkspace({
       journey.open
         ? (rescueStops ?? journey.stops).flatMap((endpoint, index, list) => {
             if (!endpoint) return [];
-            const role: 'start' | 'via' | 'end' =
-              index === 0 ? 'start' : index === list.length - 1 ? 'end' : 'via';
+            const role: 'start' | 'via' | 'end' = index === 0 ? 'start' : index === list.length - 1 ? 'end' : 'via';
             return [
               {
                 label: String.fromCharCode(65 + index),
@@ -1117,15 +1112,7 @@ export function ResponseWorkspace({
       viewControlRef.current?.frameProjected?.(points, { right, bottom });
     });
     return () => cancelAnimationFrame(frame);
-  }, [
-    journey.open,
-    journey.fitSequence,
-    journey.route,
-    journey.stops,
-    mapMode,
-    viewReadyVersion,
-    terrain3DBusy
-  ]);
+  }, [journey.open, journey.fitSequence, journey.route, journey.stops, mapMode, viewReadyVersion, terrain3DBusy]);
   // One map tool at a time: opening the journey already resets the others, so the
   // others close the journey too. Its chosen points are kept for when it reopens.
   const otherMapTool = measurementOpen || drawOpen || locationOpen;

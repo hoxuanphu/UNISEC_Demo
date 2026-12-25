@@ -31,8 +31,7 @@ export function createRouteEndpoints(
     if (!endpoint.reusePlaceSymbol) {
       const role = endpoint.role ?? (endpoint.label === 'A' ? 'start' : endpoint.label === 'B' ? 'end' : 'via');
       const element = document.createElement('span');
-      element.className =
-        'terrain-route-endpoint ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b');
+      element.className = 'terrain-route-endpoint ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b');
       if (role === 'via') element.textContent = endpoint.label;
       else element.innerHTML = routeStopSvg(role === 'start');
       element.setAttribute('role', 'img');

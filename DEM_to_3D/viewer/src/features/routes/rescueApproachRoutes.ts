@@ -18,11 +18,7 @@ import type { RescueBase } from '../tracking/rescueBase';
 type Point = { x: number; y: number };
 
 export type RescueApproachStrategy =
-  | 'nearest-foot'
-  | 'alternate-base'
-  | 'vehicle-gentle'
-  | 'detour-road'
-  | 'detour-terrain';
+  'nearest-foot' | 'alternate-base' | 'vehicle-gentle' | 'detour-road' | 'detour-terrain';
 
 export type RescueApproachCandidateSpec = {
   id: string;
@@ -78,7 +74,13 @@ function obstacleDisc(center: Point, radiusM: number): HybridBarrier {
 }
 
 function gapSide(kind: TerrainGap['kind']): 'start' | 'end' | 'bridge' | 'terrain' {
-  return kind === 'approach-start' ? 'start' : kind === 'approach-end' ? 'end' : kind === 'bridge' ? 'bridge' : 'terrain';
+  return kind === 'approach-start'
+    ? 'start'
+    : kind === 'approach-end'
+      ? 'end'
+      : kind === 'bridge'
+        ? 'bridge'
+        : 'terrain';
 }
 
 /**
@@ -138,10 +140,7 @@ export function buildPrimaryRescueSpecs(
       base,
       'foot',
       index === 0 ? 'nearest-foot' : 'alternate-base',
-      [
-        `${base.name[0]} · Đi bộ`,
-        `${base.name[1]} · On foot`
-      ],
+      [`${base.name[0]} · Đi bộ`, `${base.name[1]} · On foot`],
       roads
     );
   });
@@ -153,19 +152,14 @@ export function buildPrimaryRescueSpecs(
     primaryBase,
     'vehicle',
     'vehicle-gentle',
-    [
-      `${primaryBase.name[0]} · Phương tiện (dốc thoải)`,
-      `${primaryBase.name[1]} · Vehicle (gentle slope)`
-    ],
+    [`${primaryBase.name[0]} · Phương tiện (dốc thoải)`, `${primaryBase.name[1]} · Vehicle (gentle slope)`],
     roads
   );
 
   // 3. Road-detour variant from the closest base (exclude the longest mapped road section of spec 0).
   const firstRoadSegs = specs[0]?.leg.pieces.flatMap((piece) => (piece.kind === 'road' ? piece.route.segs : [])) ?? [];
   if (firstRoadSegs.length) {
-    const longest = [...firstRoadSegs].sort(
-      (a, b) => projectedPathLength(b.points) - projectedPathLength(a.points)
-    )[0];
+    const longest = [...firstRoadSegs].sort((a, b) => projectedPathLength(b.points) - projectedPathLength(a.points))[0];
     const excludedId = longest.sourceRoadId ?? (isCutSection(longest.id) ? uncutRoadId(longest.id) : longest.id);
     const filteredRoads = roads.filter((road) => road.id !== excludedId && road.sourceRoadId !== excludedId);
     addSpec(
@@ -173,10 +167,7 @@ export function buildPrimaryRescueSpecs(
       primaryBase,
       'foot',
       'detour-road',
-      [
-        `${primaryBase.name[0]} · Tuyến vòng thay thế`,
-        `${primaryBase.name[1]} · Alternate detour`
-      ],
+      [`${primaryBase.name[0]} · Tuyến vòng thay thế`, `${primaryBase.name[1]} · Alternate detour`],
       filteredRoads
     );
   }
@@ -229,10 +220,7 @@ export function buildLateralTerrainSpecs(
   ).map(({ side, blockSign, title }) => {
     // Two overlapping discs cover the midpoint and the opposite side, forcing the path to the chosen flank.
     const centerDisc = obstacleDisc(mid, radius * 0.75);
-    const sideDisc = obstacleDisc(
-      { x: mid.x + -dy * shift * blockSign, y: mid.y + dx * shift * blockSign },
-      radius
-    );
+    const sideDisc = obstacleDisc({ x: mid.x + -dy * shift * blockSign, y: mid.y + dx * shift * blockSign }, radius);
     return {
       id: `${baseSpec.id}-lateral-${side}`,
       base: baseSpec.base,
@@ -253,7 +241,10 @@ export type RescueSearchJob = {
   search: FootSearch;
 };
 
-export function collectRescueJobs(specs: readonly RescueApproachCandidateSpec[], tiles: TerrainTile[]): RescueSearchJob[] {
+export function collectRescueJobs(
+  specs: readonly RescueApproachCandidateSpec[],
+  tiles: TerrainTile[]
+): RescueSearchJob[] {
   const jobs: RescueSearchJob[] = [];
   specs.forEach((spec, specIndex) => {
     spec.leg.pieces.forEach((piece, pieceIndex) => {

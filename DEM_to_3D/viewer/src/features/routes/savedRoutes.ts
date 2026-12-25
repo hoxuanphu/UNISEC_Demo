@@ -69,7 +69,9 @@ export function savedRouteOf(record: GeometryRecord): SavedRouteMeta | null {
     mode,
     avoidBlocked: meta.avoidBlocked,
     lengthM: meta.lengthM,
-    ...(typeof meta.roadLengthM === 'number' && Number.isFinite(meta.roadLengthM) ? { roadLengthM: meta.roadLengthM } : {}),
+    ...(typeof meta.roadLengthM === 'number' && Number.isFinite(meta.roadLengthM)
+      ? { roadLengthM: meta.roadLengthM }
+      : {}),
     ...(typeof meta.terrainLengthM === 'number' && Number.isFinite(meta.terrainLengthM)
       ? { terrainLengthM: meta.terrainLengthM }
       : {}),

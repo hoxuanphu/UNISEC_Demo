@@ -225,7 +225,11 @@ describe('journey matching and business rules', () => {
     expect(result.route?.segs.some((seg) => seg.status === 'blocked')).toBe(false);
     expect(result.route?.lengthKm).toBeCloseTo(0.29);
 
-    const backAndForth = analyseMultiStopJourney([road('R', [p(0), p(100)])], [selection(10), selection(90), selection(20)], true);
+    const backAndForth = analyseMultiStopJourney(
+      [road('R', [p(0), p(100)])],
+      [selection(10), selection(90), selection(20)],
+      true
+    );
     expect(backAndForth.kind).toBe('route');
     const ids = backAndForth.route!.segs.map((seg) => seg.id);
     expect(new Set(ids).size).toBe(ids.length);

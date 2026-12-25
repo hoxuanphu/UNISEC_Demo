@@ -99,7 +99,9 @@ export function normalizeTravelMode(preference: JourneyPreference): TravelMode {
 }
 
 function outsideBarriers(point: Point, barriers: readonly HybridBarrier[]): boolean {
-  return !barriers.some((b) => b.ring.length >= 3 && withinArea(point, b.ring) && !b.holes?.some((h) => withinArea(point, h)));
+  return !barriers.some(
+    (b) => b.ring.length >= 3 && withinArea(point, b.ring) && !b.holes?.some((h) => withinArea(point, h))
+  );
 }
 
 /** Step along a polyline away from an end that lies inside a barrier polygon. */
@@ -284,9 +286,7 @@ export function planHybridJourney(
     return { kind: 'incomplete', legs: [], alternatives: [], terrainCoveredStops: [] };
   }
   const roads = avoidBlocked ? applyLandslidePointsToRoads(rawRoads, reportedLandslides) : rawRoads;
-  const effectiveBarriers = avoidBlocked
-    ? [...barriers, ...landslidePointBarriers(reportedLandslides)]
-    : barriers;
+  const effectiveBarriers = avoidBlocked ? [...barriers, ...landslidePointBarriers(reportedLandslides)] : barriers;
   const stops = selections as JourneySelection[];
   const eligibleRoads = avoidBlocked ? roads.filter((road) => road.status !== 'blocked') : roads;
   const legs: HybridLegPlan[] = [];
@@ -302,8 +302,16 @@ export function planHybridJourney(
     }
     const anchorA = resolveAnchor(roads, a, avoidBlocked, accessLimitM);
     const anchorB = resolveAnchor(roads, b, avoidBlocked, accessLimitM);
-    const offA = anchorA ? (a.source.startsWith('household:') ? dist(a.origin, anchorA.point) : anchorA.distance) : Infinity;
-    const offB = anchorB ? (b.source.startsWith('household:') ? dist(b.origin, anchorB.point) : anchorB.distance) : Infinity;
+    const offA = anchorA
+      ? a.source.startsWith('household:')
+        ? dist(a.origin, anchorA.point)
+        : anchorA.distance
+      : Infinity;
+    const offB = anchorB
+      ? b.source.startsWith('household:')
+        ? dist(b.origin, anchorB.point)
+        : anchorB.distance
+      : Infinity;
     const needTerrainA = anchorA ? (a.source.startsWith('household:') ? offA > 0.01 : offA > offRoadThresholdM) : true;
     const needTerrainB = anchorB ? (b.source.startsWith('household:') ? offB > 0.01 : offB > offRoadThresholdM) : true;
     const directFallback: TerrainGap = { from: a.origin, to: b.origin, kind: 'direct' };
@@ -512,7 +520,8 @@ export function planHybridJourney(
     const best = candidates[0];
     if (best.coversA) terrainCovered.add(i);
     if (best.coversB) terrainCovered.add(i + 1);
-    const isDirectOnly = best.pieces.length === 1 && best.pieces[0].kind === 'terrain' && best.pieces[0].gap.kind === 'direct';
+    const isDirectOnly =
+      best.pieces.length === 1 && best.pieces[0].kind === 'terrain' && best.pieces[0].gap.kind === 'direct';
     legs.push({
       legIndex: i,
       pieces: best.pieces,

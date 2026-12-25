@@ -1015,8 +1015,7 @@ export function Map2D(props: Props): JSX.Element {
         keyboard: false,
         icon: L.divIcon({
           html: pin,
-          className:
-            'journey-map-pin ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b'),
+          className: 'journey-map-pin ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b'),
           iconSize: [PIN.width, PIN.height],
           iconAnchor: [PIN.tipX, PIN.tipY + (p.place ? PLACE_SYMBOL_CLEARANCE : 0)]
         }),

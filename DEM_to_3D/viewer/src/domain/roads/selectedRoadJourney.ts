@@ -1,11 +1,6 @@
 import type { RoadSegment, RoutingAssumptions, ScenarioRoute } from '../../types/dear';
 import { projectedPathLength } from '../../geo/pathGeometry';
-import {
-  findConditionAwarePath,
-  findPreparedNetworkPath,
-  findRescueFootPath,
-  routingPolicy
-} from './networkRouting';
+import { findConditionAwarePath, findPreparedNetworkPath, findRescueFootPath, routingPolicy } from './networkRouting';
 import { routeStatus } from './roadConditions';
 import { cutSectionId } from './roadSections';
 export type JourneyPreference = 'distance' | 'conditions' | 'rescue-foot' | 'vehicle' | 'foot';

@@ -199,11 +199,7 @@ export function ResponseObservationCard({
               <>
                 <div>
                   <dt>{t('Cách đi', 'Travel mode')}</dt>
-                  <dd>
-                    {savedRoute.mode === 'foot'
-                      ? t('Đi bộ', 'On foot')
-                      : t('Đi bằng phương tiện', 'By vehicle')}
-                  </dd>
+                  <dd>{savedRoute.mode === 'foot' ? t('Đi bộ', 'On foot') : t('Đi bằng phương tiện', 'By vehicle')}</dd>
                 </div>
                 <div>
                   <dt>{t('Chiều dài', 'Length')}</dt>
