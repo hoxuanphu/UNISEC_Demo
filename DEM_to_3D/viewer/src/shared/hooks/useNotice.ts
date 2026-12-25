@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Notice = { id: number; text: [string, string] };
 
@@ -13,9 +13,7 @@ export function useNotice() {
     setNotice(null);
   }, []);
   const notify = useCallback((text: [string, string]) => {
-    document.dispatchEvent(
-      new CustomEvent("dear:notice", { detail: owner.current }),
-    );
+    document.dispatchEvent(new CustomEvent('dear:notice', { detail: owner.current }));
     clearTimeout(timer.current);
     setNotice({ id: ++serial.current, text });
     timer.current = setTimeout(() => setNotice(null), 6000);
@@ -24,10 +22,10 @@ export function useNotice() {
     const onNotice = (event: Event) => {
       if ((event as CustomEvent).detail !== owner.current) dismiss();
     };
-    document.addEventListener("dear:notice", onNotice);
+    document.addEventListener('dear:notice', onNotice);
     return () => {
       clearTimeout(timer.current);
-      document.removeEventListener("dear:notice", onNotice);
+      document.removeEventListener('dear:notice', onNotice);
     };
   }, [dismiss]);
   return { notice, notify, dismiss };

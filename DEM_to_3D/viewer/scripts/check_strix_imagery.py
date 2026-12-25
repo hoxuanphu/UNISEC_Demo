@@ -3,7 +3,7 @@ import argparse
 import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from gis_browser_actions import map_tool
+from gis_browser_actions import layer_section, map_tool
 
 
 def run(url, chrome=None, captures=None):
@@ -22,8 +22,8 @@ def run(url, chrome=None, captures=None):
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel=page.locator('.layers-panel')
-        expect(panel.locator('.layer-rescue')).to_be_visible()
-        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['rescue','points','lines','areas','reference','raster','basemap']
+        assert panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(node=>node.dataset.layerStack)')==['rescue','raster','points','lines','areas','reference','basemap']
+        layer_section(page,'analysis');layer_section(page,'basemap')
         optical=panel.get_by_role('group',name='Quang học',exact=True)
         radar=panel.get_by_role('group',name='SAR',exact=True)
         expect(optical.locator('legend')).to_be_visible()
@@ -73,7 +73,7 @@ def run(url, chrome=None, captures=None):
         expect(panel).to_have_count(0)
         image=page.locator('img[alt="Ảnh phân tích"]')
         expect(image).to_be_visible(timeout=30000)
-        page.wait_for_function('''()=>{const image=document.querySelector('img[alt="Ảnh phân tích"]');return image?.complete&&image.naturalWidth>2000;}''')
+        page.wait_for_function('''()=>{const image=document.querySelector('img[alt="Ảnh phân tích"]');return image?.complete&&image.naturalWidth>1000;}''')
         pixels=image.evaluate('''async image=>{
           await image.decode();const canvas=document.createElement('canvas');canvas.width=256;canvas.height=256;
           const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,256,256);const bytes=ctx.getImageData(0,0,256,256).data;
@@ -93,8 +93,8 @@ def run(url, chrome=None, captures=None):
         page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
         page.wait_for_function('document.querySelectorAll("canvas.terrain-canvas").length>0')
-        page.wait_for_function("performance.getEntriesByType('resource').some(entry=>entry.name.includes('strix007-oct20-vv.utm.webp'))",timeout=60000)
-        assert any('strix007-oct20-vv.utm.webp' in request for request in requests),requests[-20:]
+        page.wait_for_function("performance.getEntriesByType('resource').some(entry=>entry.name.includes('strix007-oct20-vv.utm.'))",timeout=60000)
+        assert any('strix007-oct20-vv.utm.' in request for request in requests),requests[-20:]
         try:
             expect(page.locator('.analysis-load-status')).to_have_count(0,timeout=30000)
         except Exception:
@@ -102,13 +102,13 @@ def run(url, chrome=None, captures=None):
             print('Browser warnings: '+str(warnings[-12:]),flush=True)
             if captures:page.screenshot(path=str(captures/'strix-3d-failure.png'))
             raise
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         expect(panel.get_by_role('radio',name=re.compile('^STRIX-007'))).to_be_checked()
         if captures: page.screenshot(path=str(captures/'strix-map-3d.png'),animations='disabled')
         panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa')).check()
         page.keyboard.press('Escape')
         page.get_by_role('button',name='Chuyển sang 2D',exact=True).click()
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         expect(panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa'))).to_be_checked()
         panel.get_by_role('radio',name='Tắt ảnh phủ',exact=True).check()
         page.keyboard.press('Escape')

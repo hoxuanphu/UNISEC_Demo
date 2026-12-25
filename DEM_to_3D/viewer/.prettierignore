@@ -1,0 +1,11 @@
+dist
+dist-release
+node_modules
+public
+vendor
+scripts
+src/shared/ui/carbonIconData.ts
+src/data/fixtures
+src/data/*.json
+package-lock.json
+tsconfig.tsbuildinfo

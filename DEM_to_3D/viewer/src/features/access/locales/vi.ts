@@ -1,32 +1,26 @@
 export const vi = {
   roadInformationAndDisasterResponse: 'Thông tin đường và ứng phó thiên tai',
-  simulatedSignInForTwoRolesSubmissions:
-    'Chọn cách sử dụng và tên của bạn.',
+  simulatedSignInForTwoRolesSubmissions: 'Chọn cách sử dụng và tên của bạn.',
   yourRole: 'Bạn sử dụng với vai trò',
   resident: 'Người dân',
-  viewRoadsAndSubmitFieldPhotosAnd:
-    'Xem đường, gửi ảnh và thông tin hiện trường',
+  viewRoadsAndSubmitFieldPhotosAnd: 'Xem đường, gửi ảnh và thông tin hiện trường',
   responseCoordinator: 'Điều phối viên',
-  reviewReportsAssessAccessAndCoordinateResponse:
-    'Kiểm tra báo cáo, đường tiếp cận và nhu cầu cứu trợ',
+  reviewReportsAssessAccessAndCoordinateResponse: 'Kiểm tra báo cáo, đường tiếp cận và nhu cầu cứu trợ',
   displayName: 'Tên hiển thị',
   homeCommunityOptional: 'Nơi cư trú (không bắt buộc)',
   notSelected: 'Chưa chọn',
-  youCanAlsoReportFromAnotherArea:
-    'Bạn vẫn có thể gửi ghi nhận ở khu vực khác.',
+  youCanAlsoReportFromAnotherArea: 'Bạn vẫn có thể gửi ghi nhận ở khu vực khác.',
   enterApp: 'Vào ứng dụng',
   fieldReport: 'Ghi nhận hiện trường',
   residentReport: 'Báo cáo người dân',
   chooseAReportLocationBeforeSubmitting: 'Chọn vị trí ghi nhận trước khi gửi.',
-  submittedInThisDemoSessionAwaitingCoordinator:
-    'Đã lưu ghi nhận trên thiết bị này.',
-  couldNotSaveTheReportCheckCoordinates:
-    'Chưa lưu được ghi nhận. Kiểm tra tọa độ hoặc dung lượng lưu trữ.',
+  submittedInThisDemoSessionAwaitingCoordinator: 'Đã lưu ghi nhận trên thiết bị này.',
+  couldNotSaveTheReportCheckCoordinates: 'Chưa lưu được ghi nhận. Kiểm tra tọa độ hoặc dung lượng lưu trữ.',
   communityInformation: 'Thông tin cộng đồng',
   help: 'Hướng dẫn',
   switchRole: 'Đổi vai trò',
   residentTasks: 'Công việc của người dân',
-  roadInformation: 'Thông tin đường',
+  roadInformation: 'Tìm đường',
   reportAnObservation: 'Gửi ghi nhận',
   myReports: 'Đã gửi',
   accessToAnArea: 'Thông tin đường',
@@ -34,21 +28,18 @@ export const vi = {
   noMappedRouteInTheCurrentDataset: 'Chưa có thông tin đường đến nơi này. Hỏi cán bộ xã trước khi đi.',
   chooseAnotherJourney: 'Tìm đường giữa hai nơi khác',
   fieldObservation: 'Ghi nhận tại hiện trường',
-  attachPhotosDescribeWhatYouSawAnd:
-    'Thêm ảnh, mô tả điều bạn thấy và kiểm tra vị trí trước khi gửi.',
+  attachPhotosDescribeWhatYouSawAnd: 'Thêm ảnh, mô tả điều bạn thấy và kiểm tra vị trí trước khi gửi.',
   observationLocation: 'Vị trí ghi nhận',
   chooseOnMap: 'Chọn trên bản đồ',
   locationIsNotAvailable: 'Thiết bị không hỗ trợ định vị.',
-  couldNotObtainLocationChooseOnMap:
-    'Không lấy được vị trí. Chọn trên bản đồ hoặc nhập tọa độ.',
+  couldNotObtainLocationChooseOnMap: 'Không lấy được vị trí. Chọn trên bản đồ hoặc nhập tọa độ.',
   locating: 'Đang định vị',
   myLocation: 'Vị trí của tôi',
   latitude: 'Vĩ độ',
   reportLatitude: 'Vĩ độ ghi nhận',
   longitude: 'Kinh độ',
   reportLongitude: 'Kinh độ ghi nhận',
-  usingCameraGpsAdjustTheLocationIf:
-    'Đang dùng GPS máy ảnh. Sửa vị trí nếu hiện tượng nằm ở nơi khác.',
+  usingCameraGpsAdjustTheLocationIf: 'Đang dùng GPS máy ảnh. Sửa vị trí nếu hiện tượng nằm ở nơi khác.',
   submitReport: 'Gửi ghi nhận',
   submittedObservations: 'Ghi nhận đã gửi',
   youHaveNotSubmittedAReport: 'Bạn chưa gửi ghi nhận.',
@@ -70,8 +61,7 @@ export const vi = {
   incomingReports: 'Ghi nhận gửi đến',
   areaAndRoadNames: 'Tên địa bàn, đường',
   reportList: 'Danh sách ghi nhận',
-  noReportsSubmittedInThisDemoSession:
-    'Chưa có ghi nhận nào được gửi đến.',
+  noReportsSubmittedInThisDemoSession: 'Chưa có ghi nhận nào được gửi đến.',
   coordinator: 'Điều phối viên',
   needsInformation: 'Cần bổ sung',
   submittedBy: 'Người gửi',
@@ -80,8 +70,7 @@ export const vi = {
   reportedLocation: 'Vị trí ghi nhận',
   showOnMap: 'Xem trên bản đồ',
   openRecordAndDelineate: 'Mở hồ sơ và khoanh vùng',
-  recordYourFindingsOrTheInformationNeeded:
-    'Ghi kết quả kiểm tra hoặc nội dung cần bổ sung.',
+  recordYourFindingsOrTheInformationNeeded: 'Ghi kết quả kiểm tra hoặc nội dung cần bổ sung.',
   reviewSaved: 'Đã lưu kết quả kiểm tra.',
   couldNotSaveTheReview: 'Chưa lưu được kết quả.',
   reviewReport: 'Kiểm tra ghi nhận',
@@ -90,8 +79,7 @@ export const vi = {
   saveReview: 'Lưu kết quả kiểm tra',
   thisReviewsTheSubmittedReportRoadStatus:
     'Kết quả được lưu vào ghi nhận. Để đổi tình trạng đường, mở hồ sơ đoạn đường và cập nhật riêng.',
-  selectAReportToViewPhotosLocation:
-    'Chọn một ghi nhận để xem ảnh, vị trí và kiểm tra.',
+  selectAReportToViewPhotosLocation: 'Chọn một ghi nhận để xem ảnh, vị trí và kiểm tra.',
   couldNotSaveTheName: 'Chưa lưu được tên.',
   renameLoadedFeaturesIdsGeometryAndAssessment:
     'Chọn đối tượng, nhập tên mới rồi bấm Lưu tên. Tên mới được dùng trong danh sách và trên bản đồ.',
@@ -118,5 +106,5 @@ export const vi = {
   minutes: '{n} phút',
   hours: '{h} giờ',
   hoursMinutes: '{h} giờ {n} phút',
-  showRouteOnMap: 'Xem đường trên bản đồ',
+  showRouteOnMap: 'Xem đường trên bản đồ'
 };

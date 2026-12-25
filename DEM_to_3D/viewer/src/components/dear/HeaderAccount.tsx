@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useId, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { useDismissiblePopover } from '../../shared/hooks/useDismissiblePopover';
@@ -14,7 +15,7 @@ export function HeaderAccount({
   onSwitchRole: () => void;
   role?: 'resident' | 'manager';
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     id = useId();

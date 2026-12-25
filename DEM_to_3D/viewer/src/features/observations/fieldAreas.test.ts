@@ -2,16 +2,8 @@ import { formatArea } from '../geodata/geometryPresentation';
 import { describe, expect, it } from 'vitest';
 import { createGeometryRecords } from '../geodata/geometrySession';
 import { parseSpatialInput } from '../geodata/parseSpatialInput';
-import {
-  exportGeometryGeoJSON,
-  exportGeometryKml
-} from '../geodata/geometryExports';
-import {
-  createFieldArea,
-  linkedFieldAreas,
-  removeWithFieldAreas,
-  fieldAreaOf
-} from './fieldAreas';
+import { exportGeometryGeoJSON, exportGeometryKml } from '../geodata/geometryExports';
+import { createFieldArea, linkedFieldAreas, removeWithFieldAreas, fieldAreaOf } from './fieldAreas';
 const point = () =>
   createGeometryRecords(
     {
@@ -61,15 +53,8 @@ describe('field point and manual suspected areas', () => {
     it(`remaps ${format} associations with fresh IDs on import`, () => {
       const p = point(),
         a = createFieldArea(p, polygon, 'A');
-      const text =
-        format === 'GeoJSON'
-          ? exportGeometryGeoJSON([p, a])
-          : exportGeometryKml([p, a]);
-      const restored = createGeometryRecords(
-        parseSpatialInput(text),
-        format,
-        'auto'
-      );
+      const text = format === 'GeoJSON' ? exportGeometryGeoJSON([p, a]) : exportGeometryKml([p, a]);
+      const restored = createGeometryRecords(parseSpatialInput(text), format, 'auto');
       expect(restored[0].id).not.toBe(p.id);
       expect(linkedFieldAreas(restored, restored[0].id)).toHaveLength(1);
       expect(linkedFieldAreas([p, a, ...restored], p.id)).toHaveLength(1);
@@ -77,20 +62,12 @@ describe('field point and manual suspected areas', () => {
   it('does not bind an imported orphan area to an existing point', () => {
     const p = point(),
       a = createFieldArea(p, polygon, 'A');
-    const imported = createGeometryRecords(
-      parseSpatialInput(exportGeometryGeoJSON([a])),
-      'GeoJSON',
-      'auto'
-    );
+    const imported = createGeometryRecords(parseSpatialInput(exportGeometryGeoJSON([a])), 'GeoJSON', 'auto');
     expect(linkedFieldAreas([p, ...imported], p.id)).toHaveLength(0);
   });
   it('requires valid polygon and point geometries', () => {
     const p = point();
-    expect(() =>
-      createFieldArea(p, { type: 'Point', coordinates: [104, 21] }, 'A')
-    ).toThrow();
-    expect(() =>
-      createFieldArea(createFieldArea(p, polygon, 'A'), polygon, 'B')
-    ).toThrow();
+    expect(() => createFieldArea(p, { type: 'Point', coordinates: [104, 21] }, 'A')).toThrow();
+    expect(() => createFieldArea(createFieldArea(p, polygon, 'A'), polygon, 'B')).toThrow();
   });
 });

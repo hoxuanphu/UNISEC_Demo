@@ -14,7 +14,12 @@ export type WorkspaceInteraction = {
   fallbackVersion: number;
 };
 export const initialWorkspaceInteraction: WorkspaceInteraction = {
-  tool: 'browse', dialog: null, mapMode: '3d', homeMapMode: '3d', focusDistance: null, fallbackVersion: 0
+  tool: 'browse',
+  dialog: null,
+  mapMode: '2d',
+  homeMapMode: '2d',
+  focusDistance: null,
+  fallbackVersion: 0
 };
 export type InteractionAction =
   | { type: 'toggle-tool'; tool: Exclude<MapTool, 'browse'> }
@@ -27,19 +32,45 @@ export type InteractionAction =
   | { type: 'reset' };
 
 /** One tool owns map input. Opening/closing a tool never changes its saved result. */
-export function workspaceInteractionReducer(state: WorkspaceInteraction, action: InteractionAction): WorkspaceInteraction {
+export function workspaceInteractionReducer(
+  state: WorkspaceInteraction,
+  action: InteractionAction
+): WorkspaceInteraction {
   switch (action.type) {
-    case 'toggle-tool': return { ...state, tool: state.tool === action.tool ? 'browse' : action.tool,
-      dialog: null, focusDistance: null, mapMode: sketchTool(action.tool) ? '2d' : state.mapMode };
-    case 'close-tool': return state.tool !== action.tool ? state : { ...state, tool: 'browse', focusDistance: null };
-    case 'dialog': return action.dialog === 'help' ? { ...state, dialog: 'help' }
-      : action.dialog ? { ...state, dialog: action.dialog, tool: 'browse', focusDistance: null } : { ...state, dialog: null };
-    case 'navigate': return { ...state, tool: 'browse', dialog: null, focusDistance: null };
-    case 'map-mode': return { ...state, mapMode: action.mode,
-      tool: action.mode === '3d' && sketchTool(state.tool) ? 'browse' : state.tool };
-    case 'focus-distance': return state.tool === 'profile' ? { ...state, focusDistance: action.distance } : state;
-    case 'fallback-2d': return { ...state, mapMode: '2d', homeMapMode: '2d', fallbackVersion: state.fallbackVersion + 1 };
-    case 'reset': return { ...initialWorkspaceInteraction, mapMode: state.homeMapMode, homeMapMode: state.homeMapMode,
-      fallbackVersion: state.fallbackVersion };
+    case 'toggle-tool':
+      return {
+        ...state,
+        tool: state.tool === action.tool ? 'browse' : action.tool,
+        dialog: null,
+        focusDistance: null,
+        mapMode: sketchTool(action.tool) ? '2d' : state.mapMode
+      };
+    case 'close-tool':
+      return state.tool !== action.tool ? state : { ...state, tool: 'browse', focusDistance: null };
+    case 'dialog':
+      return action.dialog === 'help'
+        ? { ...state, dialog: 'help' }
+        : action.dialog
+          ? { ...state, dialog: action.dialog, tool: 'browse', focusDistance: null }
+          : { ...state, dialog: null };
+    case 'navigate':
+      return { ...state, tool: 'browse', dialog: null, focusDistance: null };
+    case 'map-mode':
+      return {
+        ...state,
+        mapMode: action.mode,
+        tool: action.mode === '3d' && sketchTool(state.tool) ? 'browse' : state.tool
+      };
+    case 'focus-distance':
+      return state.tool === 'profile' ? { ...state, focusDistance: action.distance } : state;
+    case 'fallback-2d':
+      return { ...state, mapMode: '2d', homeMapMode: '2d', fallbackVersion: state.fallbackVersion + 1 };
+    case 'reset':
+      return {
+        ...initialWorkspaceInteraction,
+        mapMode: state.homeMapMode,
+        homeMapMode: state.homeMapMode,
+        fallbackVersion: state.fallbackVersion
+      };
   }
 }

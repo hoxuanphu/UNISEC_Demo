@@ -36,10 +36,10 @@ def check_control_surfaces(browser, url, captures=None):
                     if (nav.scrollWidth > nav.clientWidth + 1) errors.push('navigation overflow');
                     nav.querySelectorAll('button').forEach(button => {
                         const r = button.getBoundingClientRect(), label = button.querySelector('span').getBoundingClientRect();
-                        const icon = button.querySelector('svg').getBoundingClientRect();
+                        const icon = [...button.querySelectorAll('svg')].map(el => el.getBoundingClientRect()).find(b => b.width) ?? label;
                         if (r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom) errors.push('tab outside navigation');
                         if (icon.left - r.left < 7 || r.right - label.right < 7) errors.push('tab content touches border: ' + button.textContent);
-                        if (label.left - icon.right < 5) errors.push('tab icon touches label');
+                        if (icon !== label && label.left - icon.right < 5) errors.push('tab icon touches label');
                     });
                     return errors;
                 }""")

@@ -1,15 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import {
-  pointRenderingKey,
-  pointRenderingMode,
-  type PointRenderingMode
-} from './pointRendering';
+import { pointRenderingKey, pointRenderingMode, type PointRenderingMode } from './pointRendering';
 
 function readPreference(): PointRenderingMode {
   try {
-    return typeof window === 'undefined'
-      ? 'group'
-      : pointRenderingMode(window.localStorage.getItem(pointRenderingKey));
+    return typeof window === 'undefined' ? 'group' : pointRenderingMode(window.localStorage.getItem(pointRenderingKey));
   } catch {
     return 'group';
   }

@@ -17,9 +17,7 @@ describe('clusterScreenPoints', () => {
       { id: 'c', x: 96, y: 112 },
       { id: 'd', x: 400, y: 400 }
     ];
-    const groups = clusterScreenPoints(points, 40).map((group) =>
-      group.map((p) => p.id)
-    );
+    const groups = clusterScreenPoints(points, 40).map((group) => group.map((p) => p.id));
     expect(groups).toEqual([['a', 'b', 'c'], ['d']]);
   });
 
@@ -50,12 +48,8 @@ describe('scale-aware point presentation', () => {
       { x: 100, y: 100 },
       { x: 118, y: 100 }
     ];
-    expect(clusterScreenPoints(points, clusterRadiusAtZoom(10))).toHaveLength(
-      1
-    );
-    expect(clusterScreenPoints(points, clusterRadiusAtZoom(17))).toHaveLength(
-      2
-    );
+    expect(clusterScreenPoints(points, clusterRadiusAtZoom(10))).toHaveLength(1);
+    expect(clusterScreenPoints(points, clusterRadiusAtZoom(17))).toHaveLength(2);
   });
 
   it('keeps coincident records selectable at every scale', () => {
@@ -64,9 +58,7 @@ describe('scale-aware point presentation', () => {
       { x: 100, y: 100 }
     ];
     for (const zoom of [5, 13, 16, 19]) {
-      expect(
-        clusterScreenPoints(points, clusterRadiusAtZoom(zoom))
-      ).toHaveLength(1);
+      expect(clusterScreenPoints(points, clusterRadiusAtZoom(zoom))).toHaveLength(1);
     }
   });
 });
@@ -74,9 +66,7 @@ describe('scale-aware point presentation', () => {
 describe('ground measures', () => {
   it('measures metres on the ground', () => {
     // 0.0001° of latitude ≈ 11.1 m.
-    expect(
-      groundDistance({ lat: 21, lng: 104 }, { lat: 21.0001, lng: 104 })
-    ).toBeCloseTo(11.1, 0);
+    expect(groundDistance({ lat: 21, lng: 104 }, { lat: 21.0001, lng: 104 })).toBeCloseTo(11.1, 0);
   });
 
   it('treats photos a few metres apart as one site', () => {
@@ -86,9 +76,7 @@ describe('ground measures', () => {
       { lat: 21.78292, lng: 104.05352 }
     ];
     expect(groundSpread(site)).toBeLessThan(SAME_SITE_METERS);
-    expect(
-      groundSpread([...site, { lat: 21.7835, lng: 104.0535 }])
-    ).toBeGreaterThan(SAME_SITE_METERS);
+    expect(groundSpread([...site, { lat: 21.7835, lng: 104.0535 }])).toBeGreaterThan(SAME_SITE_METERS);
     expect(groundSpread([site[0]])).toBe(0);
   });
 });

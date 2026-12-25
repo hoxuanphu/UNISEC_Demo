@@ -9,8 +9,10 @@ type Props = {
 
 /** Status stays readable without a colored badge or reliance on color alone. */
 export function StatusText({ tone = 'neutral', icon, children }: Props): JSX.Element {
-  return <span className={`status-text ${tone}`}>
-    {icon && <UiIcon name={icon} size={15}/>}
-    {children}
-  </span>;
+  return (
+    <span className={`status-text ${tone}`}>
+      {icon && <UiIcon name={icon} size={15} />}
+      {children}
+    </span>
+  );
 }

@@ -7,8 +7,11 @@ export function validateGeometryBudget(geometries: VectorGeometry[]): void {
   let total = 0;
   for (const geometry of geometries) {
     let positions: number[][];
-    try { positions = geometryPositions(geometry); }
-    catch { throw new GeometryError('coordinates'); }
+    try {
+      positions = geometryPositions(geometry);
+    } catch {
+      throw new GeometryError('coordinates');
+    }
     if (!Array.isArray(positions)) throw new GeometryError('geometry-type');
     total += positions.length;
     if (positions.length > GEOMETRY_LIMITS.verticesPerFeature || total > GEOMETRY_LIMITS.verticesPerWorkspace)

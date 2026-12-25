@@ -12,7 +12,12 @@ describe('measurement session', () => {
     expect(reduce(finished, { type: 'pause' })).toBe(finished);
   });
   it('restores the original geometry and source when an edit is closed by another tool', () => {
-    const result = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const result = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     const edited = reduce(reduce(result, { type: 'edit' }), { type: 'points', points: [a] });
     const paused = reduce(edited, { type: 'pause' });
     expect(paused.points).toEqual(result.points);
@@ -27,16 +32,22 @@ describe('measurement session', () => {
     expect(finished.activeId).toBe(1);
     expect(reduce(finished, { type: 'finish' })).toBe(finished);
     const moved = [a, { ...b, x: b.x + 100 }];
-    const applied = reduce(reduce(reduce(finished, { type: 'edit' }), { type: 'points', points: moved }), { type: 'finish' });
+    const applied = reduce(reduce(reduce(finished, { type: 'edit' }), { type: 'points', points: moved }), {
+      type: 'finish'
+    });
     expect(applied.saved).toEqual([{ id: 1, mode: 'distance', points: moved, visible: true, source: undefined }]);
     const next = reduce(applied, { type: 'new' });
     expect(next.activeId).toBeUndefined();
     expect(next.saved).toBe(applied.saved);
   });
   it('saves fixed-point measurements when their last point completes them', () => {
-    const bearing = reduce(reduce(initialMeasurementSession, { type: 'mode', mode: 'bearing' }), { type: 'points', points: [a, b], automatic: true });
+    const bearing = reduce(reduce(initialMeasurementSession, { type: 'mode', mode: 'bearing' }), {
+      type: 'points',
+      points: [a, b],
+      automatic: true
+    });
     expect(bearing.finished).toBe(true);
-    expect(bearing.saved.map(item => [item.id, item.mode])).toEqual([[1, 'bearing']]);
+    expect(bearing.saved.map((item) => [item.id, item.mode])).toEqual([[1, 'bearing']]);
   });
   it('hides the current measurement when its result is deleted', () => {
     const finished = reduce(reduce(initialMeasurementSession, { type: 'points', points: [a, b] }), { type: 'finish' });
@@ -51,9 +62,11 @@ describe('measurement session', () => {
     const finished = reduce(draft, { type: 'finish' });
     expect(reduce(finished, { type: 'cancel' })).toBe(finished);
     const next = reduce(finished, { type: 'new' });
-    expect(next.points).toEqual([]); expect(next.saved[0].points).toEqual([a, b]);
+    expect(next.points).toEqual([]);
+    expect(next.saved[0].points).toEqual([a, b]);
     const hidden = reduce(next, { type: 'visible', id: 1 });
-    expect(hidden.saved[0].visible).toBe(false); expect(next.saved[0].visible).toBe(true);
+    expect(hidden.saved[0].visible).toBe(false);
+    expect(next.saved[0].visible).toBe(true);
     expect(reduce(hidden, { type: 'delete', id: 1 }).saved).toEqual([]);
     expect(reduce(next, { type: 'reset' })).toEqual(initialMeasurementSession);
   });
@@ -62,19 +75,31 @@ describe('measurement session', () => {
     expect(reduce(one, { type: 'finish' }).finished).toBe(false);
     const two = reduce(one, { type: 'points', points: [a, b] });
     const undo = reduce(two, { type: 'undo' });
-    expect(undo.points).toEqual([a]); expect(reduce(undo, { type: 'redo' }).points).toEqual([a, b]);
+    expect(undo.points).toEqual([a]);
+    expect(reduce(undo, { type: 'redo' }).points).toEqual([a, b]);
     expect(reduce(undo, { type: 'points', points: [b] }).redo).toEqual([]);
   });
   it('archives valid imports and removes their source attribution after vertex editing', () => {
-    const imported = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const imported = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     expect(imported.finished).toBe(true);
     expect(reduce(imported, { type: 'mode', mode: 'area' }).saved[0].source).toBe('Road');
     const edited = reduce(reduce(imported, { type: 'edit' }), { type: 'points', points: [a, { ...b, x: b.x + 100 }] });
-    expect(edited.source).toBeUndefined(); expect(edited.finished).toBe(true);
+    expect(edited.source).toBeUndefined();
+    expect(edited.finished).toBe(true);
     expect(reduce(imported, { type: 'import', mode: 'area', points: [a, b], source: 'Bad polygon' })).toBe(imported);
   });
   it('locks a completed result until editing, and restores geometry and source on cancel', () => {
-    const imported = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const imported = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     expect(reduce(imported, { type: 'points', points: [b] })).toBe(imported);
     expect(reduce(imported, { type: 'undo' })).toBe(imported);
     const editing = reduce(imported, { type: 'edit' });
@@ -103,24 +128,47 @@ describe('measurement session', () => {
     expect(reduce(invalid, { type: 'cancel' }).points).toEqual([a, b]);
   });
   it('retains valid edits in their original mode and starts a new measurement', () => {
-    const imported = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const imported = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     const editedPoints = [a, { ...b, x: b.x + 100 }];
     const edited = reduce(reduce(imported, { type: 'edit' }), { type: 'points', points: editedPoints });
     expect(reduce(edited, { type: 'mode', mode: 'distance' })).toBe(edited);
     const switched = reduce(edited, { type: 'mode', mode: 'area' });
-    expect(switched.saved).toEqual([{ id: 1, mode: 'distance', points: editedPoints, visible: true, source: undefined }]);
+    expect(switched.saved).toEqual([
+      { id: 1, mode: 'distance', points: editedPoints, visible: true, source: undefined }
+    ]);
     expect(switched.points).toEqual([]);
     expect(switched.editStart).toBeUndefined();
     expect(switched.undo).toEqual([]);
     expect(switched.finished).toBe(false);
   });
   it('preserves source attribution when an invalid edit is discarded during a mode change', () => {
-    const imported = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const imported = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     const invalid = reduce(reduce(imported, { type: 'edit' }), { type: 'points', points: [a] });
-    expect(reduce(invalid, { type: 'mode', mode: 'bearing' }).saved[0]).toEqual({ id: 1, mode: 'distance', points: [a, b], visible: true, source: 'Road' });
+    expect(reduce(invalid, { type: 'mode', mode: 'bearing' }).saved[0]).toEqual({
+      id: 1,
+      mode: 'distance',
+      points: [a, b],
+      visible: true,
+      source: 'Road'
+    });
   });
   it('discards an unfinished sketch when switching tools without losing completed results', () => {
-    const imported = reduce(initialMeasurementSession, { type: 'import', mode: 'distance', points: [a, b], source: 'Road' });
+    const imported = reduce(initialMeasurementSession, {
+      type: 'import',
+      mode: 'distance',
+      points: [a, b],
+      source: 'Road'
+    });
     const next = reduce(imported, { type: 'new' });
     const draft = reduce(next, { type: 'points', points: [a] });
     const switched = reduce(draft, { type: 'mode', mode: 'area' });

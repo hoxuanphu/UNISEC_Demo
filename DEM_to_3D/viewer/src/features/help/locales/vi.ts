@@ -17,28 +17,61 @@ export const vi: GuideContent = {
       steps: [
         {
           icon: 'history',
-          title: 'Vùng và thời điểm dữ liệu',
-          text: 'Bấm tên vùng ở đầu màn hình để xem sự kiện, nguồn dữ liệu và lịch sử cập nhật. “Dữ liệu đến” cho biết thời điểm cập nhật của thông tin trên bản đồ.'
+          title: 'Kiểm tra vùng và thời điểm',
+          text: 'Bấm tên sự kiện ở đầu màn hình để xem vùng, nguồn và thời điểm dữ liệu. Ngày ảnh vệ tinh và giờ gửi ghi nhận có thể khác nhau.'
         },
         {
           icon: 'people',
-          title: 'Chọn địa bàn',
-          text: 'Trong tab Sự kiện, chọn một địa bàn ưu tiên để mở phương án tiếp cận.'
+          title: 'Mở việc cần xử lý',
+          text: 'Trong Sự kiện, chọn ghi nhận sạt lở, hộ dân hoặc thiết bị để xem hồ sơ. Các mục Đường, Địa bàn và Cứu hộ mở danh sách công việc tương ứng.'
         },
         {
           icon: 'route',
-          title: 'So sánh tuyến',
-          text: 'Chọn từng tuyến để xem chiều dài, thời gian di chuyển và đường đi. Chi tiết mở bên phải khi đủ chỗ; trên màn hình hẹp, chi tiết thay bảng danh sách.'
+          title: 'Đánh giá đường tiếp cận',
+          text: 'Chọn địa bàn hoặc đoạn đường để xem tình trạng, căn cứ và đường liên quan. Chưa ghi nhận bị chặn không có nghĩa đường đã được xác nhận an toàn.'
         },
         {
-          icon: 'blocked',
-          title: 'Kiểm tra đoạn có vấn đề',
-          text: 'Mở một đoạn trong Các đoạn trên tuyến để xem báo cáo hiện trường và mặt cắt địa hình.'
+          icon: 'settings',
+          title: 'Tài khoản và cài đặt',
+          text: 'Mục Tài khoản trên đầu màn hình chứa thông tin người dùng và Đổi vai trò. Cài đặt chứa ngôn ngữ, giao diện sáng/tối, kiểu chữ và hướng dẫn này.'
+        }
+      ]
+    },
+    {
+      id: 'map',
+      audience: 'manager',
+      title: 'Bản đồ và tìm đường',
+      image: 'guide/map.jpg',
+      steps: [
+        {
+          icon: 'fit',
+          title: 'Mở bản đồ 2D',
+          text: 'Ứng dụng mở 2D mặc định. Kéo để di chuyển, dùng nút phóng to/thu nhỏ hoặc cuộn chuột. Xem toàn khu vực đưa dữ liệu về khung nhìn.'
         },
         {
-          icon: 'bell',
-          title: 'Cập nhật báo cáo mới',
-          text: 'Mở chuông thông báo, đọc báo cáo rồi chọn Cập nhật bản đồ để đưa vào đánh giá.'
+          icon: 'area',
+          title: 'Dùng bản đồ tổng quan',
+          text: 'Mở Tổng quan ở góc dưới. Khung nét liền là vùng đang xem trên bản đồ chính. Bấm trong tổng quan để chuyển tâm và giữ mức zoom. Mở rộng bảng chỉ đổi kích thước bảng. Khi thiếu dữ liệu ở nơi chọn, ứng dụng giữ vùng nhìn và báo rõ.'
+        },
+        {
+          icon: 'route',
+          title: 'Tìm đường giữa hai điểm',
+          text: 'Mở Tìm đường, chọn nơi đi và nơi đến hoặc chọn trực tiếp trên bản đồ. Bật Tránh đoạn bị chặn. Nét chấm nối điểm vào mạng đường chưa xác nhận có lối đi; quãng đường hiển thị tính phần theo mạng đường.'
+        },
+        {
+          icon: 'layers',
+          title: 'Chọn lớp cần xem',
+          text: 'Trong Lớp bản đồ, các nhóm được xếp từ điểm và đường đến vùng, ảnh phủ và nền. Chọn ảnh quang học hoặc SAR trong Ảnh phủ; Nền nằm dưới. Kiểm tra ngày và nguồn trước khi đối chiếu.'
+        },
+        {
+          icon: 'ruler',
+          title: 'Đo và xem địa hình',
+          text: 'Mở Công cụ để đo khoảng cách, diện tích, xem tọa độ hoặc vẽ đối tượng GIS trên 2D. Chọn 3D khi cần xem địa hình; giữ Ctrl và kéo để nghiêng hoặc xoay.'
+        },
+        {
+          icon: 'people',
+          title: 'Đọc thông tin cứu hộ',
+          text: 'Vùng sáng quanh vị trí đội là phần hiển thị theo vị trí và lộ trình đã ghi nhận. Nó chưa xác nhận toàn vùng đã được kiểm tra hoặc đường đã thông. Chọn đội hay hộ dân để xem hồ sơ cụ thể.'
         }
       ]
     },
@@ -50,99 +83,94 @@ export const vi: GuideContent = {
       steps: [
         {
           icon: 'image',
-          title: 'Xem ghi nhận gửi đến',
-          text: 'Bấm Ghi nhận ở đầu màn hình. Chọn một ghi nhận trong danh sách để xem ảnh và vị trí; bấm ảnh để xem lớn.'
+          title: 'Mở ghi nhận gửi đến',
+          text: 'Bấm Ghi nhận trên đầu màn hình. Chọn một ghi nhận để xem mô tả, ảnh và vị trí. Bấm ảnh để xem lớn; Escape đóng ảnh trước khi đóng hồ sơ.'
         },
         {
           icon: 'location',
-          title: 'Đối chiếu nguồn',
-          text: 'Kiểm tra vị trí ghi nhận và giờ chụp. Dữ liệu có sẵn trong ảnh được điền tự động; thông số ảnh nằm trong phần mở rộng để đối chiếu khi cần.'
+          title: 'Đối chiếu vị trí và giờ chụp',
+          text: 'Nếu có, thông tin ngày chụp và GPS của ảnh được hiển thị để đối chiếu. GPS ảnh có thể là nơi đứng chụp, không phải vị trí sạt lở. Thiếu thông tin ảnh thì kiểm tra với người gửi.'
         },
         {
           icon: 'check',
           title: 'Lưu kết quả kiểm tra',
-          text: 'Trong Kiểm tra ghi nhận, chọn kết quả rồi bấm Lưu. Kết quả kiểm tra được lưu vào ghi nhận. Muốn đổi tình trạng đường, mở hồ sơ đoạn đường và cập nhật riêng.'
+          text: 'Trong Kiểm tra ghi nhận, chọn kết quả và lưu. Ghi rõ nội dung cần bổ sung khi thông tin chưa đủ. Duyệt ghi nhận không tự đổi tình trạng đường.'
         },
         {
           icon: 'area',
-          title: 'Thêm ảnh và khoanh vùng',
-          text: 'Trong GIS, chọn điểm rồi Thêm ghi nhận thực địa để thêm ảnh của bạn. Vẽ vùng nghi ảnh hưởng để gắn ranh giới với điểm; ghi rõ khi đây còn là vùng cần xác minh.'
-        }
-      ]
-    },
-    {
-      id: 'map',
-      audience: 'manager',
-      title: 'Bản đồ và tìm đường',
-      image: 'guide/map.jpg',
-      steps: [
-        {
-          icon: 'route',
-          title: 'Tìm đường giữa hai điểm',
-          text: 'Chọn A và B từ danh sách, hoặc bấm biểu tượng vị trí rồi bấm lên bản đồ. Tránh đoạn bị chặn áp dụng cả khi chọn điểm nối vào đường. Nét đứt chỉ là đoạn nối thẳng chưa xác nhận lối đi; độ dài kết quả chỉ tính phần theo đường. Bấm Xem A, B và tuyến để đưa cả tuyến đường vào khung nhìn; trên điện thoại, mở lại chi tiết bằng nút mở rộng.'
-        },
-        {
-          icon: 'layers',
-          title: 'Lớp bản đồ',
-          text: 'Đổi nền ảnh vệ tinh hoặc địa hình, bật tắt từng nhóm dữ liệu.'
-        },
-        {
-          icon: 'ruler',
-          title: 'Đo',
-          text: 'Đo khoảng cách và diện tích trên bản đồ 2D.'
-        },
-        {
-          icon: 'location',
-          title: 'Vị trí',
-          text: 'Bấm một điểm trên bản đồ để xem tọa độ và cao độ.'
-        },
-        {
-          icon: 'fit',
-          title: '2D và 3D',
-          text: 'Chuyển chế độ ở góc phải thanh công cụ. Trong 3D, giữ Ctrl và kéo để nghiêng, xoay.'
+          title: 'Liên kết với vùng và đường',
+          text: 'Mở Sửa trong GIS khi cần khoanh vùng hoặc bổ sung liên kết. Giữ riêng điểm ghi nhận, ranh vùng sạt lở và đánh giá khả năng đi lại của đoạn đường.'
         }
       ]
     },
     {
       id: 'gis',
       audience: 'manager',
-      title: 'Dữ liệu GIS và ảnh',
+      title: 'Dữ liệu GIS',
       image: 'guide/gis.jpg',
       steps: [
         {
           icon: 'polygon',
-          title: 'Mở GIS',
-          text: 'Bấm GIS trên thanh công cụ bản đồ.'
-        },
-        {
-          icon: 'edit',
-          title: 'Sửa đối tượng ứng phó',
-          text: 'Chọn sự cố, bãi đáp, địa bàn hoặc đoạn đường trên bản đồ ứng phó rồi bấm Sửa trong GIS. Trong GIS, chọn đối tượng từ danh sách thu gọn; các điểm chưa xác minh hoặc bãi đáp chưa khảo sát có thể lọc riêng. Đổi tên, nhãn, loại sự cố hoặc vị trí; ghi lý do và xác nhận trước khi lưu.'
+          title: 'Mở đúng nhóm công việc',
+          text: 'Mở Công cụ rồi GIS. Dữ liệu quản lý điểm, tệp nhập và địa điểm. Vùng sạt lở quản lý ranh giới và ghi nhận. Đường dùng để xem và cập nhật tình trạng đoạn đường.'
         },
         {
           icon: 'plus',
-          title: 'Thêm sự cố và bãi đáp',
-          text: 'Trong Đối tượng ứng phó, bấm Thêm sự cố hoặc Thêm bãi đáp. Chọn vị trí trên bản đồ, hoặc dán vĩ độ, kinh độ WGS84; ghi tên và nguồn. Bãi đáp mới chưa khảo sát. Thêm sự cố không tự đổi tình trạng đường: kiểm tra và cập nhật đoạn đường riêng.'
-        },
-        {
-          icon: 'plus',
-          title: 'Nhập dữ liệu tham chiếu',
-          text: 'Thêm điểm bằng cách chọn trên bản đồ hoặc nhập tọa độ. Cũng có thể nhập KML, GeoJSON, WKT. Dữ liệu nhập và đối tượng ứng phó nằm trong hai nhóm riêng; điểm tham chiếu không tự trở thành sự cố đã xác minh.'
-        },
-        {
-          icon: 'image',
-          title: 'Nhóm điểm gần nhau',
-          text: 'Ở mục Hiển thị điểm, chọn Gom điểm gần nhau rồi bấm nhóm điểm để xem danh sách và ảnh. Chọn Hiện từng điểm để xem từng tọa độ gốc.'
+          title: 'Nhập và quản lý dữ liệu',
+          text: 'Trong Dữ liệu, dùng Thêm điểm hoặc Nhập dữ liệu để đọc KML, GeoJSON, WKT. Tìm theo tên, lọc tệp nguồn và chọn nhiều khi cần. Điểm tham chiếu chưa phải sự cố đã xác minh.'
         },
         {
           icon: 'area',
           title: 'Khoanh vùng sạt lở',
-          text: 'Trong mục Vùng sạt lở, chọn Khoanh vùng nguy cơ hoặc Khoanh vết sạt lở. Vẽ ranh giới, ghi nguồn và căn cứ, rồi chọn đường liên quan. Chọn hai đầu trên bản đồ nếu chỉ một phần đường bị ảnh hưởng. Tình trạng đường được đánh giá riêng; bấm Áp dụng thay đổi để dùng chung bản nháp.'
+          text: 'Chọn Khoanh vùng nguy cơ hoặc Khoanh vết sạt lở. Vẽ ranh giới, ghi nguồn, căn cứ và mức rà soát. Liên kết đường liên quan; có thể chọn đầu và cuối phần đường bị ảnh hưởng.'
+        },
+        {
+          icon: 'edit',
+          title: 'Sửa đối tượng và tình trạng đường',
+          text: 'Chọn đối tượng từ danh sách hoặc bản đồ. Sửa tên, tọa độ, ranh giới hoặc liên kết theo hồ sơ. Trong Đường, cập nhật tình trạng riêng sau khi kiểm tra căn cứ; khoanh vùng không tự kết luận đường bị chặn.'
+        },
+        {
+          icon: 'layers',
+          title: 'Giữ bản đồ gọn',
+          text: 'Trong Hiển thị, chọn gom điểm hoặc hiện từng điểm và bật tắt lớp đường, điểm điều phối. Chọn nhóm để xem từng thành viên. Các tùy chọn này không đổi tọa độ gốc.'
+        },
+        {
+          icon: 'check',
+          title: 'Áp dụng toàn bộ bản nháp',
+          text: 'Thao tác Lưu ở từng đối tượng mới lưu vào bản nháp GIS. Bấm Áp dụng thay đổi, đọc đầy đủ danh sách rồi xác nhận. Hoàn tác/Làm lại hỗ trợ sửa nhầm; Bỏ bản nháp trả về dữ liệu đã áp dụng.'
+        }
+      ]
+    },
+    {
+      id: 'imagery',
+      audience: 'manager',
+      title: 'Tìm ảnh vệ tinh',
+      image: 'guide/imagery.jpg',
+      steps: [
+        {
+          icon: 'search',
+          title: 'Mở tìm ảnh',
+          text: 'Trong GIS, vào Dữ liệu rồi bấm Tìm ảnh vệ tinh. Vùng tìm ảnh, bộ lọc và kết quả nằm cùng một màn; nút quay lại đưa về Dữ liệu và giữ lựa chọn trong phiên.'
+        },
+        {
+          icon: 'polygon',
+          title: 'Chọn vùng tìm ảnh',
+          text: 'Dùng vùng có sẵn hoặc Vẽ vùng tìm ảnh/Vẽ hình chữ nhật. Xác nhận khi đổi vùng đang dùng. Nút bút chì đổi tên; Sửa ranh giới chỉnh vùng. Trên điện thoại, vẽ xong tự trở lại phần tìm ảnh.'
+        },
+        {
+          icon: 'image',
+          title: 'Lọc và chọn ảnh',
+          text: 'Chọn bộ sản phẩm và khoảng ngày UTC rồi bấm Tìm ảnh. Giới hạn mây chỉ có với ảnh quang học. Bấm kết quả để xem thông tin; đánh dấu các ảnh cần đối chiếu.'
         },
         {
           icon: 'area',
-          title: 'Ghi nhận và vùng ảnh hưởng',
-          text: 'Chọn một điểm để thêm ghi nhận, ảnh và vẽ vùng nghi ảnh hưởng gắn với điểm.'
+          title: 'Hiểu phạm vi ảnh',
+          text: 'Lưu phạm vi vào lớp thêm ranh phủ của ảnh, không tự tải ảnh raster. Kiểm tra độ phủ cho biết phần vùng nằm trong footprint, chưa loại mây hoặc pixel thiếu dữ liệu.'
+        },
+        {
+          icon: 'layers',
+          title: 'Hiển thị ảnh quang học hoặc SAR',
+          text: 'Để xem raster đã có, chọn Ảnh phủ trên thanh GIS hoặc trong Lớp bản đồ của màn điều phối. Chọn đúng nguồn, ngày và kênh SAR có sẵn. Không dùng riêng màu ảnh để kết luận đường bị chặn.'
         }
       ]
     },
@@ -153,24 +181,24 @@ export const vi: GuideContent = {
       image: 'guide/save.jpg',
       steps: [
         {
-          icon: 'download',
-          title: 'Xuất đánh giá',
-          text: 'Trong hồ sơ địa bàn, chọn Xuất đánh giá để xem trước và tải tệp đánh giá.'
+          icon: 'check',
+          title: 'Phân biệt lưu và áp dụng',
+          text: 'Sửa đối tượng trong GIS chưa đổi bản đồ điều phối cho đến khi áp dụng toàn bộ bản nháp. Khi rời GIS còn thay đổi, chọn áp dụng, bỏ bản nháp hoặc quay lại sửa.'
         },
         {
           icon: 'download',
           title: 'Xuất dữ liệu GIS',
-          text: 'Trong GIS, chọn phạm vi ở Xuất dữ liệu rồi bấm GeoJSON hoặc KML.'
+          text: 'Mở Xuất dữ liệu ở cuối bảng GIS, chọn tất cả đối tượng hoặc vùng quan tâm, rồi chọn GeoJSON/KML. Kiểm tra số đối tượng và bấm Tải tệp. Tệp GIS không thay bản sao ảnh gốc.'
         },
         {
-          icon: 'settings',
-          title: 'Cài đặt',
-          text: 'Đổi giao diện sáng/tối, phông chữ, ngôn ngữ hoặc đặt lại phiên làm việc.'
+          icon: 'download',
+          title: 'Xuất đánh giá',
+          text: 'Trong hồ sơ địa bàn có phương án tiếp cận, dùng Xuất đánh giá để xem trước và tải kết quả. Kiểm tra thời điểm và căn cứ trước khi chia sẻ.'
         },
         {
           icon: 'info',
-          title: 'Sao lưu',
-          text: 'Dữ liệu lưu trong trình duyệt này. Xuất bản sao trước khi xóa dữ liệu trình duyệt.'
+          title: 'Dùng khi mất mạng và sao lưu',
+          text: 'Gói offline chỉ có dữ liệu đã chuẩn bị; không tự có cảnh báo mới khi mất mạng. Bản web hiện lưu ghi nhận và thay đổi trên trình duyệt này. Giữ riêng ảnh gốc và xuất dữ liệu trước khi xóa dữ liệu trình duyệt hoặc đổi thiết bị.'
         }
       ]
     },
@@ -181,19 +209,24 @@ export const vi: GuideContent = {
       image: 'guide/resident-roads.jpg',
       steps: [
         {
-          icon: 'people',
-          title: 'Chọn khu vực',
-          text: 'Chọn Thông tin đường ở thanh dưới. Trong xã hiển thị mạng đường và địa điểm Chế Tạo; Đường về thôn, bản hiển thị các tuyến đã công bố.'
-        },
-        {
-          icon: 'blocked',
-          title: 'Xem đường nên đi',
-          text: 'Đi theo đường xanh dương. Trong xã, đoạn màu cam khó đi nhưng vẫn qua được. Đường đỏ bị chặn. Chạm vùng sạt lở để xem thông tin. Nút Hiển thị có chú giải đầy đủ.'
+          icon: 'map',
+          title: 'Mở bản đồ hoặc tìm đường',
+          text: 'Thanh dưới có Bản đồ, Tìm đường, Gửi ghi nhận và Đã gửi. Vào Tìm đường để chọn nơi đi và nơi đến. Trong xã xem đường và địa điểm; Đường chính xem tuyến đến thôn, bản.'
         },
         {
           icon: 'route',
-          title: 'Tìm đường giữa hai nơi khác',
-          text: 'Chọn nơi đi và nơi đến, hoặc dùng Vị trí của tôi. Bấm Xem trên bản đồ. Chụm hai ngón để phóng bản đồ.'
+          title: 'Xem tuyến đề xuất',
+          text: 'Chọn nơi đi và nơi đến, hoặc Vị trí của bạn. Bấm Xem trên bản đồ. Đường xanh là tuyến đang chọn. Nét chấm chỉ là phần nối chưa có thông tin đường đi.'
+        },
+        {
+          icon: 'blocked',
+          title: 'Đọc cảnh báo trên đường',
+          text: 'Biển tròn đỏ có vạch trắng là đoạn bị chặn. Tam giác vàng là cảnh báo cần kiểm tra. Chạm ký hiệu hoặc vùng sạt lở để xem thông tin. Nếu có cảnh báo, hỏi lại cán bộ hoặc đội cứu hộ trước khi đi.'
+        },
+        {
+          icon: 'fit',
+          title: 'Xem vừa tuyến và vị trí',
+          text: 'Chụm hai ngón để phóng bản đồ. Nút Vừa bản đồ đưa tuyến về khung nhìn; nút vị trí lấy vị trí thiết bị khi bạn cho phép. Chạm bảng thông tin dưới bản đồ để xem chi tiết tuyến.'
         }
       ]
     },
@@ -206,17 +239,22 @@ export const vi: GuideContent = {
         {
           icon: 'image',
           title: 'Thêm ảnh',
-          text: 'Kéo thả hoặc bấm để chọn tối đa 3 ảnh. Vị trí và giờ chụp trong ảnh được điền tự động.'
+          text: 'Vào Gửi ghi nhận. Chụp ảnh nếu thiết bị hỗ trợ hoặc chọn ảnh trong máy, tối đa 3 ảnh. Chụp rõ tình trạng đường và cảnh vật xung quanh khi có thể đứng ở nơi an toàn.'
         },
         {
           icon: 'location',
-          title: 'Kiểm tra vị trí',
-          text: 'Nếu vị trí chưa đúng, dùng Vị trí của tôi, chọn trên bản đồ hoặc nhập tọa độ.'
+          title: 'Kiểm tra nơi xảy ra',
+          text: 'Kiểm tra vị trí và ngày giờ đọc được từ ảnh. Nếu ảnh thiếu thông tin hoặc vị trí chưa đúng, dùng Vị trí của tôi, chọn trên bản đồ hoặc chọn thôn, bản. Vị trí chụp có thể khác nơi xảy ra.'
+        },
+        {
+          icon: 'edit',
+          title: 'Mô tả điều đã thấy',
+          text: 'Ghi ngắn gọn: có đất đá, nước hay cây đổ, xe hoặc người đi bộ có qua được không. Có thể ghi âm khi thiết bị hỗ trợ. Kiểm tra thời điểm quan sát trước khi gửi.'
         },
         {
           icon: 'check',
-          title: 'Gửi',
-          text: 'Bấm Gửi ghi nhận. Ghi nhận chuyển sang tab Đã gửi.'
+          title: 'Lưu ghi nhận',
+          text: 'Bấm Gửi ghi nhận rồi kiểm tra trong Đã gửi. Bản web hiện lưu trên thiết bị này; chưa có xác nhận điều phối đã nhận chỉ từ thông báo lưu thành công.'
         }
       ]
     },
@@ -227,14 +265,19 @@ export const vi: GuideContent = {
       image: 'guide/resident-mine.jpg',
       steps: [
         {
-          icon: 'image',
-          title: 'Xem trạng thái',
-          text: 'Mỗi ghi nhận có nhãn Chờ kiểm tra, Đã kiểm tra hoặc Cần bổ sung.'
+          icon: 'history',
+          title: 'Xem lại nội dung',
+          text: 'Mở Đã gửi rồi chạm ghi nhận để xem ảnh, mô tả và vị trí đã lưu. Danh sách này thuộc tài khoản đang dùng trên trình duyệt này.'
+        },
+        {
+          icon: 'check',
+          title: 'Đọc kết quả kiểm tra',
+          text: 'Xem nhãn Chờ kiểm tra, Đã kiểm tra, Cần bổ sung hoặc Không sử dụng và ghi chú nếu có. Đã kiểm tra ghi nhận chưa có nghĩa đường đã thông.'
         },
         {
           icon: 'edit',
-          title: 'Bổ sung thông tin',
-          text: 'Bấm vào ghi nhận rồi chọn Sửa ghi nhận khi cần thêm ảnh hoặc mô tả.'
+          title: 'Bổ sung khi cần',
+          text: 'Nếu hồ sơ còn cho sửa, mở Sửa ghi nhận, bổ sung ảnh hoặc mô tả rồi lưu. Ghi nhận sửa lại sẽ chờ kiểm tra. Giữ ảnh gốc trong máy; không xóa dữ liệu trình duyệt khi chưa sao lưu.'
         }
       ]
     }

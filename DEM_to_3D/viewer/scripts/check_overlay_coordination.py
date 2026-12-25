@@ -15,7 +15,8 @@ def run(url,chrome=None,captures=None):
    for mode in ['3d','2d']:
     print('Checking overlay mode',mode,flush=True)
     page.goto(url+'/?offline=1&demoRole=manager&map='+mode+'&lang=en')
-    overview=page.locator('.map-overview');expect(overview.locator('.map-overview-surface')).to_be_visible(timeout=45000)
+    overview=page.locator('.map-overview');overview.get_by_role('button',name='Show overview map',exact=True).click()
+    expect(overview.locator('.map-overview-surface')).to_be_visible(timeout=45000)
     target=overview.bounding_box()
     page.locator('.incident-household-row').first.click();case=page.locator('.household-card');expect(case).to_be_visible()
     handle=case.locator('header').bounding_box();x,y=handle['x']+20,handle['y']+20

@@ -42,6 +42,8 @@ def run(url, captures, chrome=None):
             expect(marker).to_have_count(1,timeout=60000)
             expect(marker).to_be_visible(timeout=60000)
             expected={'width':34 if selected else 30,'height':46 if selected else 30}
+            # The marker is replaced once when the hidden map gains its size.
+            page.wait_for_function('''([selector,width])=>document.querySelector(selector)?.querySelector('.field-map-symbol > svg')?.getBoundingClientRect().width===width''',arg=[selector,expected['width']],timeout=10000)
             actual=marker.locator('.field-map-symbol > svg').evaluate('e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height}}')
             assert actual==expected,(selector,actual,expected)
             expect(marker.locator('b')).to_have_text('!')

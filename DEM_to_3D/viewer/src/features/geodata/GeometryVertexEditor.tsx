@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { VectorGeometry } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -15,7 +16,7 @@ export function GeometryVertexEditor({
   const [index, setIndex] = useState(0),
     handles = vertexHandles(geometry);
   const selected = handles[Math.min(index, handles.length - 1)];
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const vertexLabel = (path: number[], i: number) => {
     if (geometry.type === 'Point' || geometry.type === 'LineString') return String(i + 1);
     const ring = geometry.type === 'MultiPolygon' ? path[1] : path[0];

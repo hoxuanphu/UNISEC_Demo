@@ -1,17 +1,10 @@
-import {poiGeometry} from '../map/poiGeometry';
 import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { SELECTED_PIN, selectedPinSvg } from '../../terrain/poiFrame';
 import * as L from 'leaflet';
-import type {
-  Community,
-  Hazard,
-  Locale,
-  ResponseSite,
-  RoadSegment
-} from '../../types/dear';
-import { roadGeographic } from '../routes/selectedRoadJourney';
-import { roadColors, roadStroke } from '../../terrain/roadStyle';
-import type { ScenarioTargetType } from '../access/scenarioEdits';
+import type { Community, Hazard, Locale, ResponseSite, RoadSegment } from '../../types/dear';
+import { roadGeographic } from '../../geo/projection';
+import { cautionDash, roadColors, roadStroke } from '../../terrain/roadStyle';
+import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 
 /** Incident-scenario features drawn under GIS data. Managers can select, move and restatus them. */
 export type ScenarioOverlay = {
@@ -22,8 +15,7 @@ export type ScenarioOverlay = {
   roads: RoadSegment[];
 };
 export type ScenarioTarget = { type: ScenarioTargetType; id: string };
-export const targetKey = (target: ScenarioTarget | null) =>
-  target ? `${target.type}:${target.id}` : '';
+export const targetKey = (target: ScenarioTarget | null) => (target ? `${target.type}:${target.id}` : '');
 
 const geo = (point: { x: number; y: number }) => {
   const { latitude, longitude } = roadGeographic(point);
@@ -54,8 +46,7 @@ export function scenarioOverlayLayer(
     onMoved?: (target: ScenarioTarget, position: L.LatLng) => void;
   }
 ): L.LayerGroup {
-  const t = (pair: readonly [string, string]) =>
-    options.locale === 'vi' ? pair[0] : pair[1];
+  const t = (pair: readonly [string, string]) => (options.locale === 'vi' ? pair[0] : pair[1]);
   const group = L.layerGroup();
   const selectedKey = targetKey(options.selected ?? null);
   const interactive = !!options.onSelect;
@@ -94,10 +85,12 @@ export function scenarioOverlayLayer(
       pane: options.pane,
       interactive,
       color:
-        road.status === 'open' ? roadColors[options.imagery ? 'networkImagery' : 'networkTerrain'] : roadColors[road.status],
+        road.status === 'open'
+          ? roadColors[options.imagery ? 'networkImagery' : 'networkTerrain']
+          : roadColors[road.status],
       weight: selected ? roadStroke.emphasis : roadStroke.normal,
       opacity: 0.9,
-      dashArray: road.status === 'uncertain' ? '6 5' : undefined
+      ...(road.status === 'uncertain' ? cautionDash : {})
     }).addTo(group);
     if (selected)
       L.polyline(road.points.map(geo), {
@@ -109,11 +102,7 @@ export function scenarioOverlayLayer(
       })
         .addTo(group)
         .bringToBack();
-    tooltip(
-      line,
-      options.locale === 'vi' ? road.name[0] : road.name[1],
-      scenarioKindLabel.road
-    );
+    tooltip(line, options.locale === 'vi' ? road.name[0] : road.name[1], scenarioKindLabel.road);
     select(line, target);
     // A wide transparent stroke makes thin roads easy to click.
     if (interactive)
@@ -126,52 +115,35 @@ export function scenarioOverlayLayer(
         target
       );
   }
-  const point = (
-    target: ScenarioTarget,
-    latlng: L.LatLng,
-    className: string
-  ) => {
+  const point = (target: ScenarioTarget, latlng: L.LatLng, className: string) => {
     const selected = targetKey(target) === selectedKey;
     const draggable = selected && !!options.moving;
-    const marker = L.marker(
-      selected && options.pendingAt ? options.pendingAt : latlng,
-      {
-        pane: options.pane,
-        keyboard: interactive,
-        interactive,
-        draggable,
-        zIndexOffset: selected ? 1000 : 0,
-        icon: L.divIcon({
-          className:
-            'scenario-drag-pin ' + className + (draggable ? ' is-moving' : ''),
-          html: selectedPinSvg(),
-          iconSize: [SELECTED_PIN.width, SELECTED_PIN.height],
-          iconAnchor: [SELECTED_PIN.width / 2, SELECTED_PIN.tipY]
-        })
-      }
-    ).addTo(group);
+    const marker = L.marker(selected && options.pendingAt ? options.pendingAt : latlng, {
+      pane: options.pane,
+      keyboard: interactive,
+      interactive,
+      draggable,
+      zIndexOffset: selected ? 1000 : 0,
+      icon: L.divIcon({
+        className: 'scenario-drag-pin ' + className + (draggable ? ' is-moving' : ''),
+        html: selectedPinSvg(),
+        iconSize: [SELECTED_PIN.width, SELECTED_PIN.height],
+        iconAnchor: [SELECTED_PIN.width / 2, SELECTED_PIN.tipY]
+      })
+    }).addTo(group);
     select(marker, target);
-    if (draggable)
-      marker.on('dragend', () => options.onMoved?.(target, marker.getLatLng()));
+    if (draggable) marker.on('dragend', () => options.onMoved?.(target, marker.getLatLng()));
     return marker;
   };
   // One screen-marker renderer across GIS and response, including overlap picking.
-  const excludes = (type: ScenarioTargetType, id: string) =>
-    options.moving && selectedKey === `${type}:${id}`;
+  const excludes = (type: ScenarioTargetType, id: string) => options.moving && selectedKey === `${type}:${id}`;
   let markers: ReturnType<typeof createScreenMarkers> | null = null;
-  const update = () =>
-    markers?.update((position) =>
-      options.map.latLngToContainerPoint(geo(position))
-    );
+  const update = () => markers?.update((position) => options.map.latLngToContainerPoint(geo(position)));
   group.on('add', () => {
     markers = createScreenMarkers(options.map.getContainer(), {
-      communities: scenario.communities.filter(
-        (item) => !excludes('community', item.id)
-      ),
+      communities: scenario.communities.filter((item) => !excludes('community', item.id)),
       hazards: scenario.hazards.filter((item) => !excludes('hazard', item.id)),
-      responseSites: scenario.responseSites.filter(
-        (item) => !excludes('site', item.id)
-      ),
+      responseSites: scenario.responseSites.filter((item) => !excludes('site', item.id)),
       locale: options.locale,
       interactive: interactive && !options.moving,
       layers: {
@@ -183,15 +155,25 @@ export function scenarioOverlayLayer(
         hlz: true,
         imagery: options.imagery
       },
-      selectedCommunityId:
-        options.selected?.type === 'community' ? options.selected.id : null,
+      selectedCommunityId: options.selected?.type === 'community' ? options.selected.id : null,
       selectedObjectId:
         options.selected?.type === 'hazard'
           ? `hazard:${options.selected.id}`
           : options.selected?.type === 'site'
             ? `poi:${options.selected.id}`
             : null,
-      onPreviewFocus:point=>{const dock=options.map.getContainer().closest('.geodata-map')?.querySelector('.scenario-card')?.getBoundingClientRect();options.map.panInside(geo(point),{paddingTopLeft:[48,72],paddingBottomRight:[dock?dock.width+32:48,72],animate:false});},
+      onPreviewFocus: (point) => {
+        const dock = options.map
+          .getContainer()
+          .closest('.geodata-map')
+          ?.querySelector('.scenario-card')
+          ?.getBoundingClientRect();
+        options.map.panInside(geo(point), {
+          paddingTopLeft: [48, 72],
+          paddingBottomRight: [dock ? dock.width + 32 : 48, 72],
+          animate: false
+        });
+      },
       onSelect: (hit) =>
         options.onSelect?.({
           type: hit.type === 'poi' ? 'site' : hit.type,
@@ -223,17 +205,8 @@ export function scenarioOverlayLayer(
             ? scenario.hazards.find((item) => item.id === target.id)
             : null;
     if (item) {
-      const symbol =
-        target.type === 'community'
-          ? 'community'
-          : 'kind' in item
-            ? item.kind
-            : 'landslide';
-      const marker = point(
-        target,
-        geo(item.projected),
-        `is-${symbol}`
-      );
+      const symbol = target.type === 'community' ? 'community' : 'kind' in item ? item.kind : 'landslide';
+      const marker = point(target, geo(item.projected), `is-${symbol}`);
       tooltip(
         marker,
         typeof item.name === 'string' ? item.name : t(item.name),

@@ -10,8 +10,4 @@ export type GeometryMapDetail =
       pending: { x: number; y: number } | null;
     };
 
-export type GeometryDetail =
-  | { kind: 'feature' }
-  | { kind: 'scene'; id: string }
-  | GeometryMapDetail
-  | null;
+export type GeometryDetail = { kind: 'feature' } | { kind: 'scene'; id: string } | GeometryMapDetail | null;

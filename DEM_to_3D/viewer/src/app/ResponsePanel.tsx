@@ -29,13 +29,16 @@ type Props = Pick<
   | 'onSelectCommunity'
   | 'onInspectObject'
   | 'onRevealPanel'
-  | 'onOpenDialog'
 > & {
   /** Prepared survey photos by hazard ID. */
   fieldPhotos?: Map<string, PreparedPhotoPoint>;
   /** @deprecated The overview no longer lists reference datasets; GIS owns them. */
-  survey?: {areas:number;points:number}; onShowSurvey?:()=>void; onShowCorridor?:()=>void;
-  households?: HouseholdView[]; onSelectHousehold?: (id: string) => void; onShowHouseholds?: () => void;
+  survey?: { areas: number; points: number };
+  onShowSurvey?: () => void;
+  onShowCorridor?: () => void;
+  households?: HouseholdView[];
+  onSelectHousehold?: (id: string) => void;
+  onShowHouseholds?: () => void;
   /** The rescue tab, where teams are tracked. */
   residentDevices?: import('react').ReactNode;
   rescueView?: import('react').ReactNode;
@@ -63,19 +66,16 @@ export function ResponsePanel({
   onSelectCommunity,
   onInspectObject,
   onRevealPanel,
-  onOpenDialog, fieldPhotos, households, onSelectHousehold, onShowHouseholds, rescueView, residentDevices, communityExtra
+  fieldPhotos,
+  households,
+  onSelectHousehold,
+  onShowHouseholds,
+  rescueView,
+  residentDevices,
+  communityExtra
 }: Props): JSX.Element {
-  const {
-    view,
-    selectedCommunityId,
-    roadFilter,
-    communityFilter,
-    roadQuery,
-    impactTab,
-    communityQuery
-  } = navigation;
-  const { roads, hazards, routes, assessments, communities, incident } =
-    snapshot;
+  const { view, selectedCommunityId, roadFilter, communityFilter, roadQuery, impactTab, communityQuery } = navigation;
+  const { roads, hazards, routes, assessments, communities, incident } = snapshot;
   const panelRef = useRef<HTMLElement>(null);
   const screenKey =
     view === 'priority'
@@ -116,7 +116,8 @@ export function ResponsePanel({
     );
   } else if (view === 'incident') {
     content = (
-      <IncidentView residentDevices={residentDevices}
+      <IncidentView
+        residentDevices={residentDevices}
         incident={incident}
         hazards={hazards}
         roads={roads}
@@ -156,16 +157,10 @@ export function ResponsePanel({
         locale={locale}
         roadFilter={roadFilter}
         query={roadQuery}
-        onChangeQuery={(roadQuery) =>
-          onNavigate({ type: 'filters', values: { roadQuery } })
-        }
+        onChangeQuery={(roadQuery) => onNavigate({ type: 'filters', values: { roadQuery } })}
         tab={impactTab}
-        onChangeTab={(impactTab) =>
-          onNavigate({ type: 'filters', values: { impactTab } })
-        }
-        onChangeRoadFilter={(roadFilter) =>
-          onNavigate({ type: 'filters', values: { roadFilter } })
-        }
+        onChangeTab={(impactTab) => onNavigate({ type: 'filters', values: { impactTab } })}
+        onChangeRoadFilter={(roadFilter) => onNavigate({ type: 'filters', values: { roadFilter } })}
         onSelectObject={onInspectObject}
         selectedId={navigation.objectIds.impact}
       />
@@ -177,12 +172,8 @@ export function ResponsePanel({
         locale={locale}
         filter={communityFilter}
         query={communityQuery}
-        onChangeQuery={(communityQuery) =>
-          onNavigate({ type: 'filters', values: { communityQuery } })
-        }
-        onChangeFilter={(communityFilter) =>
-          onNavigate({ type: 'filters', values: { communityFilter } })
-        }
+        onChangeQuery={(communityQuery) => onNavigate({ type: 'filters', values: { communityQuery } })}
+        onChangeFilter={(communityFilter) => onNavigate({ type: 'filters', values: { communityFilter } })}
         onSelectCommunity={onSelectCommunity}
         selectedId={selectedCommunityId}
         routes={routes}
@@ -196,9 +187,7 @@ export function ResponsePanel({
       id="response-panel"
       ref={panelRef}
       className="sidebar"
-      aria-label={
-        locale === 'vi' ? 'Thông tin ứng phó' : 'Response information'
-      }
+      aria-label={locale === 'vi' ? 'Thông tin ứng phó' : 'Response information'}
     >
       {content}
     </aside>

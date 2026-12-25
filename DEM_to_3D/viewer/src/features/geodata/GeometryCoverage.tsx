@@ -1,3 +1,4 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { polygonCoverage } from '../../geo/vector/polygonCoverage';
 import type { Locale } from '../../types/dear';
@@ -13,10 +14,10 @@ export function GeometryCoverage({
   locale: Locale;
   onSelect: (id: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [method, setMethod] = useState(false);
   const percent = (fraction: number) =>
-    new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    new Intl.NumberFormat(localeTag(locale), {
       style: 'percent',
       maximumFractionDigits: 1
     }).format(fraction);
@@ -35,29 +36,21 @@ export function GeometryCoverage({
       </h2>
       {!coverage ? (
         <p className="geodata-empty">
-          {t(
-            'Chọn một vùng làm vùng quan tâm.',
-            'Assign a polygon as the area of interest (AOI).'
-          )}
+          {t('Chọn một vùng làm vùng quan tâm.', 'Assign a polygon as the area of interest (AOI).')}
         </p>
       ) : !coverage.rows.length ? (
         <p className="geodata-empty">
-          {t(
-            'Chọn phạm vi ảnh để so với ',
-            'Import or assign image footprints to compare with '
-          )}
+          {t('Chọn phạm vi ảnh để so với ', 'Import or assign image footprints to compare with ')}
           <strong>{coverage.aoiName}</strong>.
         </p>
       ) : (
         <>
           <div className="geodata-coverage-summary">
             <span>{coverage.aoiName}</span>
-            <strong data-coverage-total>
-              {percent(coverage.fraction ?? 0)}
-            </strong>
+            <strong data-coverage-total>{percent(coverage.fraction ?? 0)}</strong>
             <small>
-              {t('khoảng ', 'about ')}{formatArea(coverage.coveredArea ?? 0, locale)} /{' '}
-              {formatArea(coverage.aoiArea, locale)}
+              {t('khoảng ', 'about ')}
+              {formatArea(coverage.coveredArea ?? 0, locale)} / {formatArea(coverage.aoiArea, locale)}
             </small>
           </div>
           <table>
@@ -71,10 +64,7 @@ export function GeometryCoverage({
               {coverage.rows.map((row) => (
                 <tr key={row.id}>
                   <td>
-                    <button
-                      className="geodata-coverage-link"
-                      onClick={() => onSelect(row.id)}
-                    >
+                    <button className="geodata-coverage-link" onClick={() => onSelect(row.id)}>
                       {row.name}
                     </button>
                   </td>
@@ -87,18 +77,8 @@ export function GeometryCoverage({
       )}
       {method && (
         <div className="geodata-method">
-          <p>
-            {t(
-              'Phần AOI nằm trong vùng phủ của ảnh.',
-              'Share of the AOI inside the image footprints.'
-            )}
-          </p>
-          <p>
-            {t(
-              'Chưa tính mây và chất lượng ảnh.',
-              'Clouds and image quality not assessed.'
-            )}
-          </p>
+          <p>{t('Phần AOI nằm trong vùng phủ của ảnh.', 'Share of the AOI inside the image footprints.')}</p>
+          <p>{t('Chưa tính mây và chất lượng ảnh.', 'Clouds and image quality not assessed.')}</p>
           <code>polygon-coverage-v1</code>
         </div>
       )}

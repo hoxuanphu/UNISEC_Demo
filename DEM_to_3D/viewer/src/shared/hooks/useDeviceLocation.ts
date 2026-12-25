@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
 export type DeviceLocation = {
   latitude: number;
   longitude: number;
   accuracy: number;
   timestamp: number;
 };
-export type LocationFailure =
-  "unsupported" | "insecure" | "denied" | "timeout" | "unavailable";
+export type LocationFailure = 'unsupported' | 'insecure' | 'denied' | 'timeout' | 'unavailable';
 export function useDeviceLocation() {
   const [location, setLocation] = useState<DeviceLocation | null>(null),
     [busy, setBusy] = useState(false),
@@ -28,12 +27,12 @@ export function useDeviceLocation() {
     const id = ++version.current;
     setError(null);
     if (!window.isSecureContext) {
-      setError("insecure");
+      setError('insecure');
       setBusy(false);
       return null;
     }
     if (!navigator.geolocation) {
-      setError("unsupported");
+      setError('unsupported');
       setBusy(false);
       return null;
     }
@@ -50,7 +49,7 @@ export function useDeviceLocation() {
               latitude: p.coords.latitude,
               longitude: p.coords.longitude,
               accuracy: p.coords.accuracy,
-              timestamp: p.timestamp,
+              timestamp: p.timestamp
             };
             if (
               !Number.isFinite(v.latitude) ||
@@ -60,7 +59,7 @@ export function useDeviceLocation() {
               Math.abs(v.longitude) > 180 ||
               v.accuracy < 0
             ) {
-              setError("unavailable");
+              setError('unavailable');
               setBusy(false);
               resolve(null);
               return;
@@ -71,21 +70,15 @@ export function useDeviceLocation() {
           },
           (e) => {
             if (alive.current && id === version.current) {
-              setError(
-                e.code === 1
-                  ? "denied"
-                  : e.code === 3
-                    ? "timeout"
-                    : "unavailable",
-              );
+              setError(e.code === 1 ? 'denied' : e.code === 3 ? 'timeout' : 'unavailable');
               setBusy(false);
             }
             resolve(null);
           },
-          { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
         );
       } catch {
-        setError("unavailable");
+        setError('unavailable');
         setBusy(false);
         resolve(null);
       }

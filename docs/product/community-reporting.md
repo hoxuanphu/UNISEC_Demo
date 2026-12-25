@@ -77,3 +77,15 @@ Tìm đường và đường về bản dùng chung thứ tự đánh giá trong
 ## Khi triển khai dùng chung
 
 Cần xác thực thật, API tiếp nhận, kho ảnh gốc riêng tư, cơ sở dữ liệu điểm/vùng, phân quyền ở server và lịch sử xét duyệt. Chỉ công bố thông tin đã được người có quyền duyệt; dữ liệu cá nhân và ảnh gốc không mặc định công khai. Phần này thuộc EO Platform/DEAR vận hành, chưa có trong bản web tĩnh.
+
+## Hướng triển khai mobile
+
+Đề xuất giữ GIS, xử lý ảnh, duyệt thông tin và điều phối trên web. Mobile ưu tiên người dân và đội hiện trường, Android trước để thử trên thiết bị thực tế. React Native và MapLibre Native là phương án cần thử nghiệm với dữ liệu Chế Tạo; có thể dùng lại hợp đồng TypeScript, tính tuyến và kiểm tra dữ liệu, nhưng giao diện React DOM, Leaflet và trình xem Three.js không chuyển nguyên sang native. Không đưa toàn bộ toolbar GIS lên điện thoại.
+
+1. Chốt dữ liệu và đồng bộ. Thay feed vị trí/tình trạng biên soạn bằng nguồn thực có thời điểm, người kiểm tra và phạm vi hiệu lực. Hoàn thiện API, xác thực, phân quyền, lưu ảnh gốc riêng tư và lịch sử thay đổi. Phân biệt đã lưu trên máy, đang gửi, máy chủ đã nhận và đã kiểm tra. Thiết kế offline ngay từ hợp đồng dữ liệu.
+2. Làm luồng hiện trường cốt lõi. Bản đồ 2D, đường trong xã, địa điểm, đoạn bị chặn/nguy cơ và gợi ý đường theo cách di chuyển. Đường mòn cần dữ liệu nối mạng thật, khả năng đi bộ/xe máy/xe cứu hộ và nguồn kiểm tra. Ảnh vệ tinh hỗ trợ đánh giá, không tự xác nhận đường thông. Giữ thao tác gửi ảnh, ghi âm, vị trí kèm sai số, thời điểm và sửa nơi xảy ra.
+3. Hoàn thiện offline. Lưu gói bản đồ, graph đường và cảnh báo theo vùng/phiên bản, tính tuyến tại máy và hiển thị thời điểm dữ liệu. Lưu ghi nhận/ảnh vào hàng đợi bền vững, tiếp tục tải khi có mạng, chống gửi trùng và xử lý xung đột. Kiểm tra quyền dùng và đóng gói nguồn tile; khả năng cache kỹ thuật không thay quyền phân phối ảnh.
+4. Thêm nghiệp vụ cứu hộ sau khi luồng cơ bản ổn định. Nhận nhiệm vụ, xác nhận hướng dẫn, đến hiện trường, cập nhật khả năng đi qua và hoàn thành. Chỉ thêm theo dõi vị trí nền khi có nhu cầu nghiệp vụ, quyền truy cập và cách dừng rõ ràng. Không suy diễn một vùng đã được kiểm tra từ vị trí đội.
+5. Thử tại xã. Kiểm tra điện thoại Android cấu hình thấp, mất mạng, GPS yếu, ảnh thiếu EXIF, hết dung lượng, đóng ứng dụng giữa lúc gửi, dữ liệu đường hết hạn và báo cáo mâu thuẫn. Chỉ mở rộng khi dữ liệu, cách vận hành và khả năng khôi phục sau lỗi đã được nghiệm thu.
+
+Tham khảo kỹ thuật: [React Native native components](https://reactnative.dev/docs/intro-react-native-components), [MapLibre React Native offline packs](https://maplibre.org/maplibre-react-native/docs/modules/offline-manager/). Đây là đề xuất triển khai, không phải các khả năng đã có trong web hiện tại.

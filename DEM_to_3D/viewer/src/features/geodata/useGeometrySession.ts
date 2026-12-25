@@ -1,16 +1,18 @@
 import type { FieldDataset } from '../landslides/fieldDataset';
-import { preparedSources, installPreparedRecords, gisValueKey, publishedGisKey, readPublishedGis, writePublishedRecords } from './publishedGis';
-import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../landslides/landslideAreas';
+import {
+  preparedSources,
+  installPreparedRecords,
+  gisValueKey,
+  publishedGisKey,
+  readPublishedGis,
+  writePublishedRecords
+} from './publishedGis';
+import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../../domain/landslides/landslideAreas';
 import { GEOMETRY_LIMITS, textBytes } from '../../geo/vector/limits';
 import { validateGeometryBudget } from '../../geo/vector/geometryBudget';
 import { importGeometryFiles } from './importGeometryFiles';
 import { useEffect, useRef, useState } from 'react';
-import {
-  GeometryError,
-  isPolygon,
-  type GeometryRecord,
-  type VectorGeometry
-} from '../../geo/vector/types';
+import { GeometryError, isPolygon, type GeometryRecord, type VectorGeometry } from '../../geo/vector/types';
 import { validateGeometry } from '../../geo/vector/validateGeometry';
 import { parseSpatialInput } from './parseSpatialInput';
 import {
@@ -26,44 +28,62 @@ import { annotateRecord, type FieldObservation } from '../observations/model';
 
 import { removeWithFieldAreas, fieldAreaOf } from '../observations/fieldAreas';
 
-
 function read(prepared?: FieldDataset) {
   try {
     const text = JSON.stringify((prepared ? installPreparedRecords(prepared) : readPublishedGis()).records);
-    if (text && textBytes(text) > GEOMETRY_LIMITS.storageBytes)
-      throw new GeometryError('storage');
+    if (text && textBytes(text) > GEOMETRY_LIMITS.storageBytes) throw new GeometryError('storage');
     return {
       records: text ? restoreGeometryRecords(JSON.parse(text)) : [],
       error: null as unknown
     };
   } catch {
     // A failed source installation must not hide records that were already saved.
-    let records = prepared ? preparedSources(prepared).flatMap(source => source.records) : [] as GeometryRecord[];
+    let records = prepared ? preparedSources(prepared).flatMap((source) => source.records) : ([] as GeometryRecord[]);
     try {
       const saved = readPublishedGis();
-      const ids = new Set(saved.records.map(record => record.id));
-      const pending = prepared ? preparedSources(prepared).filter(source => !saved.installedSources?.includes(source.id)).flatMap(source => source.records) : [];
-      records = [...saved.records, ...pending.filter(record => !ids.has(record.id))];
-    } catch { /* Invalid or inaccessible storage remains read-only. */ }
-    return {records, error: new GeometryError('storage')};
+      const ids = new Set(saved.records.map((record) => record.id));
+      const pending = prepared
+        ? preparedSources(prepared)
+            .filter((source) => !saved.installedSources?.includes(source.id))
+            .flatMap((source) => source.records)
+        : [];
+      records = [...saved.records, ...pending.filter((record) => !ids.has(record.id))];
+    } catch {
+      /* Invalid or inaccessible storage remains read-only. */
+    }
+    return { records, error: new GeometryError('storage') };
   }
 }
 
-export function useGeometrySession(options: {draft?:boolean;initialRecords?:GeometryRecord[];initialSelectedId?:string|null;prepared?:FieldDataset} = {}) {
-  const [initial] = useState(()=>options.initialRecords?{records:options.initialRecords,error:null}:read(options.prepared));
+export function useGeometrySession(
+  options: {
+    draft?: boolean;
+    initialRecords?: GeometryRecord[];
+    initialSelectedId?: string | null;
+    prepared?: FieldDataset;
+  } = {}
+) {
+  const [initial] = useState(() =>
+    options.initialRecords ? { records: options.initialRecords, error: null } : read(options.prepared)
+  );
   // Records as last read from or written to storage; writes merge against it (see mergeRecords).
   const synced = useRef(initial.records);
   // Set when a write had to merge in another tab's changes; the next commit adopts it.
   const merged = useRef<GeometryRecord[] | null>(null);
-  const write=(next:GeometryRecord[])=>{validateGeometryStorageBudget(next);if(options.draft)return;
-    const written=writePublishedRecords(next,synced.current);synced.current=written;merged.current=written===next?null:written;};
+  const write = (next: GeometryRecord[]) => {
+    validateGeometryStorageBudget(next);
+    if (options.draft) return;
+    const written = writePublishedRecords(next, synced.current);
+    synced.current = written;
+    merged.current = written === next ? null : written;
+  };
   const [records, setRecords] = useState(initial.records);
   const [error, setError] = useState<unknown>(initial.error);
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(() => options.initialSelectedId ?? null);
   const [viewRequest, setViewRequest] = useState({
     version: initial.records.length ? 1 : 0,
-    id: options.initialSelectedId ?? null as string | null
+    id: options.initialSelectedId ?? (null as string | null)
   });
   const latest = useRef(records);
   latest.current = records;
@@ -97,12 +117,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
     return true;
   };
   const travel = (action: 'undo' | 'redo') => {
-    const next = geometryHistory(
-      past.current,
-      latest.current,
-      future.current,
-      action
-    );
+    const next = geometryHistory(past.current, latest.current, future.current, action);
     if (!store(next.present)) return;
     const present = merged.current ?? next.present;
     merged.current = null;
@@ -110,9 +125,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
     future.current = next.future;
     latest.current = present;
     setRecords(present);
-    setSelectedId((id) =>
-      next.present.some((record) => record.id === id) ? id : null
-    );
+    setSelectedId((id) => (next.present.some((record) => record.id === id) ? id : null));
     setError(null);
     setHistoryVersion((value) => value + 1);
   };
@@ -131,8 +144,8 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
       past.current = [];
       future.current = [];
       setRecords(stored.records);
-      setSelectedId(id => stored.records.some(record => record.id === id) ? id : null);
-      setHistoryVersion(value => value + 1);
+      setSelectedId((id) => (stored.records.some((record) => record.id === id) ? id : null));
+      setHistoryVersion((value) => value + 1);
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
@@ -144,8 +157,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
       alive.current = false;
     };
   }, []);
-  const fit = (id: string | null = null) =>
-    setViewRequest((previous) => ({ version: previous.version + 1, id }));
+  const fit = (id: string | null = null) => setViewRequest((previous) => ({ version: previous.version + 1, id }));
   const add = (additions: GeometryRecord[]) => {
     const combined = addGeometryRecords(latest.current, additions);
     write(combined);
@@ -157,13 +169,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
   const importText = (text: string, role: ImportRole) => {
     try {
       const parsed = parseSpatialInput(text);
-      add(
-        createGeometryRecords(
-          parsed,
-          parsed.format === 'coordinate' ? 'WGS84' : parsed.format,
-          role
-        )
-      );
+      add(createGeometryRecords(parsed, parsed.format === 'coordinate' ? 'WGS84' : parsed.format, role));
       return true;
     } catch (reason) {
       setError(reason);
@@ -190,26 +196,19 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
   const select = (id: string) => {
     setSelectedId(id);
   };
-  const update = (
-    id: string,
-    patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>
-  ) => {
+  const update = (id: string, patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>) => {
     const previous = latest.current;
     const target = previous.find((record) => record.id === id);
     if (
       !target ||
       ((fieldAreaOf(target) || landslideAreaOf(target)) && patch.role && patch.role !== 'reference') ||
-      (patch.role &&
-        patch.role !== 'reference' &&
-        !isPolygon(target.feature.geometry))
+      (patch.role && patch.role !== 'reference' && !isPolygon(target.feature.geometry))
     )
       return false;
     return persist(
       previous.map((record) => {
         if (record.id === id) return { ...record, ...patch };
-        return patch.role === 'aoi' && record.role === 'aoi'
-          ? { ...record, role: 'reference' as const }
-          : record;
+        return patch.role === 'aoi' && record.role === 'aoi' ? { ...record, role: 'reference' as const } : record;
       })
     );
   };
@@ -225,7 +224,9 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
               geometry,
               properties: {
                 ...record.feature.properties,
-                ...(landslideAreaOf(record) ? { [landslideAreaKey]: revisedLandslideBoundary(landslideAreaOf(record)!, new Date().toISOString()) } : {}),
+                ...(landslideAreaOf(record)
+                  ? { [landslideAreaKey]: revisedLandslideBoundary(landslideAreaOf(record)!, new Date().toISOString()) }
+                  : {}),
                 editedAt: new Date().toISOString(),
                 editMethod: geometry.type === 'Point' ? 'manual-coordinates-v1' : 'manual-vertices-v1'
               }
@@ -242,11 +243,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
     if (selectedId === id) setSelectedId(null);
     return true;
   };
-  const annotate = (
-    id: string,
-    observation: FieldObservation,
-    properties: Record<string, unknown> = {}
-  ): boolean => {
+  const annotate = (id: string, observation: FieldObservation, properties: Record<string, unknown> = {}): boolean => {
     try {
       const target = latest.current.find((record) => record.id === id);
       if (!target) return false;
@@ -260,9 +257,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
         },
         observation
       );
-      const next = latest.current.map((record) =>
-        record.id === id ? edited : record
-      );
+      const next = latest.current.map((record) => (record.id === id ? edited : record));
       validateGeometryStorageBudget(next);
       // Fail before changing the map if storage cannot retain the observation and photo previews.
       write(next);
@@ -274,10 +269,7 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
       return false;
     }
   };
-  const updateProperties = (
-    id: string,
-    properties: Record<string, unknown>
-  ): boolean => {
+  const updateProperties = (id: string, properties: Record<string, unknown>): boolean => {
     try {
       const target = latest.current.find((r) => r.id === id);
       if (!target) return false;
@@ -302,30 +294,21 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
       return false;
     }
   };
-  const batch = (
-    ids: string[],
-    action: 'show' | 'hide' | 'delete'
-  ): boolean => {
+  const batch = (ids: string[], action: 'show' | 'hide' | 'delete'): boolean => {
     try {
       const chosen = new Set(ids);
       // Linked extents follow their parent when hidden or removed.
       const affected = latest.current
-        .filter(
-          (r) =>
-            chosen.has(r.id) || chosen.has(fieldAreaOf(r)?.observationId ?? '')
-        )
+        .filter((r) => chosen.has(r.id) || chosen.has(fieldAreaOf(r)?.observationId ?? ''))
         .map((r) => r.id);
       const set = new Set(affected);
       const next =
         action === 'delete'
           ? latest.current.filter((r) => !set.has(r.id))
-          : latest.current.map((r) =>
-              set.has(r.id) ? { ...r, visible: action === 'show' } : r
-            );
+          : latest.current.map((r) => (set.has(r.id) ? { ...r, visible: action === 'show' } : r));
       write(next);
       commit(next);
-      if (action === 'delete' && selectedId && set.has(selectedId))
-        setSelectedId(null);
+      if (action === 'delete' && selectedId && set.has(selectedId)) setSelectedId(null);
       setError(null);
       return true;
     } catch {
@@ -338,14 +321,17 @@ export function useGeometrySession(options: {draft?:boolean;initialRecords?:Geom
     if (!options.draft) synced.current = next;
     latest.current = next;
     setRecords(next);
-    setSelectedId(id => next.some(record => record.id === id) ? id : null);
-    if (!preserveHistory) { past.current = []; future.current = []; }
-    setHistoryVersion(v => v + 1);
+    setSelectedId((id) => (next.some((record) => record.id === id) ? id : null));
+    if (!preserveHistory) {
+      past.current = [];
+      future.current = [];
+    }
+    setHistoryVersion((v) => v + 1);
     setError(null);
   };
   return {
     accept,
-    draft:!!options.draft,
+    draft: !!options.draft,
     batch,
     updateProperties,
     annotate,

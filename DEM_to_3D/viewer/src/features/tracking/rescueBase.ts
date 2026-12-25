@@ -1,5 +1,6 @@
 import type { ResponseSite, RoadSegment } from '../../types/dear';
-import { nearestRoadAnchor } from '../routes/selectedRoadJourney';
+import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
+import { isRoadCutOff } from '../../domain/roads/roadConditions';
 
 type Point = { x: number; y: number };
 export type RescueBase = { id: string; name: [vi: string, en: string]; projected: Point };
@@ -12,9 +13,11 @@ const ON_NETWORK_M = 300;
  * its open road, so every team leaving it starts from the same spot.
  */
 export function rescueBases(sites: readonly ResponseSite[], roads: readonly RoadSegment[]): RescueBase[] {
-  const open = roads.filter(road => road.status !== 'blocked' && !road.landslideAreaId);
-  return sites.filter(site => site.kind === 'staging').flatMap(site => {
-    const anchor = nearestRoadAnchor(open, site.projected, ON_NETWORK_M);
-    return anchor ? [{ id: site.id, name: site.name, projected: anchor.point }] : [];
-  });
+  const open = roads.filter((road) => !isRoadCutOff(road));
+  return sites
+    .filter((site) => site.kind === 'staging')
+    .flatMap((site) => {
+      const anchor = nearestRoadAnchor(open, site.projected, ON_NETWORK_M);
+      return anchor ? [{ id: site.id, name: site.name, projected: anchor.point }] : [];
+    });
 }

@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from prepare_local_network import prepare
+from prepare_local_network import prepare, split_source
 
 
 class LocalNetworkTests(unittest.TestCase):
@@ -39,6 +39,10 @@ class LocalNetworkTests(unittest.TestCase):
         self.assertEqual(len(crossing['points']),2)
         self.assertFalse(data['topology']['crossingsConnected'])
         self.assertIsNone(data['source']['observedAt'])
+        network,source=split_source(data)
+        self.assertNotIn('sourceRoads',network)
+        self.assertEqual(source['sourceRoads'],data['sourceRoads'])
+        self.assertEqual(network['closures'],[{'id':'closure-1','longitude':104.035,'latitude':21.725}])
 
 
 if __name__=='__main__':unittest.main()

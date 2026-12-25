@@ -34,7 +34,7 @@ def run(url, captures, only=None, chrome=None):
             finally:
                 ctx.close()
         def ready(page):
-            expect(page.locator('.incident-landslide-row')).to_have_count(3,timeout=45000)
+            expect(page.locator('.incident-landslide-row[data-map-preview^="hazard:"]')).to_have_count(3,timeout=45000)
         def overview(page):
             page.goto(url+'/?offline=1&map=2d&demoRole=manager')
             ready(page)
@@ -89,7 +89,7 @@ def run(url, captures, only=None, chrome=None):
             expect(page.locator('.survey-reference-point')).to_have_count(1)
         def close_gis(page,ctx):
             overview(page)
-            page.locator('.incident-landslide-row').first.click()
+            page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
             detail=page.locator('#response-details')
             detail.get_by_role('button',name='Sửa trong GIS',exact=True).click()
             workspace=page.locator('.geodata-workspace')
@@ -99,7 +99,6 @@ def run(url, captures, only=None, chrome=None):
             expect(detail.locator('h2')).to_be_visible()
             detail.get_by_role('button',name='Đóng chi tiết',exact=True).click()
             expect(detail).to_have_count(0)
-            expect(detail).to_have_count(0)
             expect(page.locator('.map-pin.is-selected')).to_have_count(0)
         def responsive(page,ctx):
             overview(page)
@@ -108,7 +107,7 @@ def run(url, captures, only=None, chrome=None):
                 if width<=900:
                     page.locator('.mobile-view-switch').get_by_role('button',name='Thông tin',exact=True).click()
                 page.locator('.workspace-nav button[data-view="incident"]').click()
-                page.locator('.incident-landslide-row').last.click()
+                page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').last.click()
                 if width<=900:
                     page.locator('.mobile-view-switch').get_by_role('button',name='Bản đồ',exact=True).click()
                 ensure_selection(page,'.map-pin.is-selected')
@@ -117,14 +116,14 @@ def run(url, captures, only=None, chrome=None):
         def gis_focus(page,ctx):
             overview(page)
             page.set_viewport_size({'width':1024,'height':900})
-            page.locator('.incident-landslide-row').first.click()
+            page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
             page.locator('#response-details').get_by_role('button',name='Sửa trong GIS',exact=True).click()
             expect(page.locator('.geodata-workspace')).to_be_visible()
             expect(page.locator('.geodata-map .map-pin.is-selected:visible')).to_have_count(1)
             page.screenshot(path=str(captures/'gis-focus-1024.png'))
         def location_pick(page,ctx):
             overview(page)
-            page.locator('.incident-landslide-row').first.click()
+            page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
             page.get_by_role('button',name='Chuyển sang 3D',exact=True).click()
             ensure_selection(page,'.map-pin.is-selected')
             # Enabling a terrain tool rebuilds the screen marker layer. Save the geographic

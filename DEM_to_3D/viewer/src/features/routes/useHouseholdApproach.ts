@@ -1,94 +1,429 @@
-import {useEffect,useMemo,useState} from 'react';
-import type {ScenarioRoute} from '../../types/dear';
-import type {GeometryRecord} from '../../geo/vector/types';
-import {selectAnalysisTerrain} from '../../terrain/analysisTerrain';
-import {withinArea} from '../../terrain/areaGeometry';
-import type {FootBarrier,FootPath,FootSearch} from '../../terrain/householdPath';
-import type {LocalNetwork} from '../route-film/localNetwork';
-import {localConditionAreas} from '../route-film/localRoadConditions';
-import {roadProjected} from './selectedRoadJourney';
-import type {useRoadJourney} from './useRoadJourney';
+import { useEffect, useMemo, useState } from 'react';
+import type { Hazard, RoadSegment, ScenarioRoute } from '../../types/dear';
+import type { GeometryRecord } from '../../geo/vector/types';
+import { selectAnalysisTerrain } from '../../terrain/analysisTerrain';
+import { withinArea } from '../../geo/areaGeometry';
+import { projectedPathLength } from '../../geo/pathGeometry';
+import type { FootBarrier, FootPath, FootSearch } from '../../terrain/householdPath';
+import type { LocalNetwork } from '../../data/localNetwork';
+import { localConditionAreas } from '../../domain/roads/localRoadConditions';
+import { routeStatus } from '../../domain/roads/roadConditions';
+import { cutSectionId, isCutSection, uncutRoadId } from '../../domain/roads/roadSections';
+import {
+  landslidePointBarriers,
+  normalizeTravelMode,
+  planHybridJourney,
+  type ReportedLandslidePoint,
+  type TerrainGap
+} from '../../domain/roads/hybridRoutePlan';
+import { observationOf } from '../observations/model';
+import type { PresenceCluster } from '../presence/residentPresence';
+import { roadProjected } from '../../geo/projection';
+import type { useRoadJourney } from './useRoadJourney';
 
-export function approachBarriers(network:LocalNetwork|null,records:GeometryRecord[]):FootBarrier[] {
-  const project = (ring:number[][]) => ring.map(([lon,lat])=>roadProjected(lat,lon));
+export type TerrainApproachStatus = 'idle' | 'computing' | 'ready' | 'unavailable';
+
+const EMPTY_SET: ReadonlySet<number> = new Set();
+
+/**
+ * Collect all reported/suspected landslide coordinates from incident hazards,
+ * resident/field GIS observations, and household reported cuts.
+ */
+export function collectReportedLandslidePoints(
+  hazards: readonly Hazard[] = [],
+  records: readonly GeometryRecord[] = [],
+  clusters: ReadonlyArray<Pick<PresenceCluster, 'reportedCuts'>> = []
+): ReportedLandslidePoint[] {
+  const points: ReportedLandslidePoint[] = [];
+  for (const hazard of hazards) {
+    if (hazard.kind === 'landslide') points.push({ x: hazard.projected.x, y: hazard.projected.y });
+  }
+  for (const record of records) {
+    if (record.feature.geometry.type !== 'Point') continue;
+    const obs = observationOf(record);
+    if (obs?.kind !== 'suspected-landslide') continue;
+    const [lon, lat] = record.feature.geometry.coordinates;
+    points.push(roadProjected(lat, lon));
+  }
+  for (const cluster of clusters) {
+    for (const cut of cluster.reportedCuts ?? []) {
+      points.push(roadProjected(cut.latitude, cut.longitude));
+    }
+  }
+  return points;
+}
+
+export function approachBarriers(
+  network: LocalNetwork | null,
+  records: GeometryRecord[],
+  reportedLandslides: readonly ReportedLandslidePoint[] = []
+): FootBarrier[] {
+  const project = (ring: number[][]) => ring.map(([lon, lat]) => roadProjected(lat, lon));
   return [
-    ...(network?.areas ?? []).map(area=>({ring:project(area.coordinates)})),
-    ...localConditionAreas(records).map(area=>({ring:project(area.coordinates),holes:area.holes?.map(project)}))
+    ...(network?.areas ?? []).map((area) => ({ ring: project(area.coordinates) })),
+    ...localConditionAreas(records).map((area) => ({
+      ring: project(area.coordinates),
+      holes: area.holes?.map(project)
+    })),
+    ...landslidePointBarriers(reportedLandslides)
   ];
 }
 
 /** A road anchor may fall inside a water or slide polygon. Walk back along
  * the connected road before starting the terrain search, without changing orders. */
-export function lastApproachPoint(points:ScenarioRoute['points'],barriers:FootBarrier[]) {
-  const outside = (point:ScenarioRoute['points'][number]) => !barriers.some(b=>
-    withinArea(point,b.ring) && !b.holes?.some(h=>withinArea(point,h)));
+export function lastApproachPoint(points: ScenarioRoute['points'], barriers: FootBarrier[]) {
+  const outside = (point: ScenarioRoute['points'][number]) =>
+    !barriers.some((b) => withinArea(point, b.ring) && !b.holes?.some((h) => withinArea(point, h)));
   const last = points.at(-1)!;
   if (outside(last)) return last;
-  for (let i=points.length-1;i>0;i--) {
-    const a=points[i], b=points[i-1];
-    const n=Math.ceil(Math.hypot(a.x-b.x,a.y-b.y)/10);
-    for (let j=1;j<=n;j++) {
-      const p={x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n};
+  for (let i = points.length - 1; i > 0; i--) {
+    const a = points[i],
+      b = points[i - 1];
+    const n = Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) / 10);
+    for (let j = 1; j <= n; j++) {
+      const p = { x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n };
       if (outside(p)) return p;
     }
   }
   return last;
 }
 
-type Request = {side:'start'|'end'; search:FootSearch};
-type Result = {requests:Request[]; paths:(FootPath|null)[]};
+type TerrainRequest = {
+  legIndex: number;
+  pieceIndex: number;
+  gap: TerrainGap;
+  search: FootSearch;
+};
+type WorkerResult = {
+  requests: TerrainRequest[];
+  paths: Array<FootPath | null>;
+  fallbackLegs: Map<number, FootPath | null>;
+};
 
-/** Derive an ephemeral walking leg for either direction. Never persist an
- * inferred path as a road, or attach a stale worker result to another family. */
+const gapSide = (kind: TerrainGap['kind']): 'start' | 'end' | 'bridge' | 'terrain' =>
+  kind === 'approach-start' ? 'start' : kind === 'approach-end' ? 'end' : kind === 'bridge' ? 'bridge' : 'terrain';
+
+/**
+ * Unified hybrid routing hook: prioritises intact existing roads first, then
+ * computes gentle-slope DEM terrain paths via Web Worker for any road gaps,
+ * blocked road bypasses, or off-road endpoints.
+ */
 export function useHouseholdApproach(
-  {open,route,start,end}:ReturnType<typeof useRoadJourney>,
-  models:Parameters<typeof selectAnalysisTerrain>[0],
-  network:LocalNetwork|null,
-  records:GeometryRecord[]
-):ScenarioRoute|null {
-  const requests = useMemo<Request[]>(()=>{
-    if (!open || !route || route.status==='blocked' || !route.points.length ||
-        ![start,end].some(p=>p?.source.startsWith('household:'))) return [];
-    const tiles = selectAnalysisTerrain(models)?.tiles ?? [];
-    const barriers = approachBarriers(network,records);
-    const result:Request[] = [];
-    for (const side of ['start','end'] as const) {
-      const endpoint = side==='start' ? start : end;
-      if (!endpoint?.source.startsWith('household:')) continue;
-      const road = side==='start' ? route.points[0] : route.points.at(-1)!;
-      const home = endpoint.origin;
-      if (Math.hypot(road.x-home.x,road.y-home.y)<.01) continue;
-      result.push({side,search:{start:side==='start'?home:road,end:side==='start'?road:home,tiles,barriers}});
+  journey: ReturnType<typeof useRoadJourney>,
+  roads: RoadSegment[],
+  models: Parameters<typeof selectAnalysisTerrain>[0],
+  network: LocalNetwork | null,
+  records: GeometryRecord[],
+  hazards: readonly Hazard[] = [],
+  clusters: readonly PresenceCluster[] = []
+): {
+  route: ScenarioRoute | null;
+  terrainStatus: TerrainApproachStatus;
+  alternatives: ScenarioRoute[];
+  advised: boolean;
+  terrainCoveredStops: ReadonlySet<number>;
+} {
+  const { open, selections, preference, avoidBlocked } = journey;
+  const mode = normalizeTravelMode(preference);
+  const isRescueRouting = useMemo(
+    () => selections.some((s) => Boolean(s && (s.source.startsWith('household:') || s.source.startsWith('dispatch:')))),
+    [selections]
+  );
+  const reportedLandslides = useMemo(
+    () => (isRescueRouting ? collectReportedLandslidePoints(hazards, records, clusters) : []),
+    [isRescueRouting, hazards, records, clusters]
+  );
+  const barriers = useMemo(
+    () => (avoidBlocked ? approachBarriers(network, records, reportedLandslides) : []),
+    [avoidBlocked, network, records, reportedLandslides]
+  );
+  const plan = useMemo(() => {
+    if (!open) return null;
+    return planHybridJourney(roads, selections, mode, avoidBlocked, barriers, undefined, 35, reportedLandslides);
+  }, [open, roads, selections, mode, avoidBlocked, barriers, reportedLandslides]);
+
+  const terrainAnalysis = useMemo(() => selectAnalysisTerrain(models), [models]);
+  const gradeRef = mode === 'vehicle' ? 0.12 : 0.2;
+
+  const requests = useMemo<TerrainRequest[]>(() => {
+    if (!open || !plan || plan.kind !== 'ready') return [];
+    const tiles = terrainAnalysis?.tiles ?? [];
+    if (!tiles.length) return [];
+    const list: TerrainRequest[] = [];
+    for (const leg of plan.legs) {
+      leg.pieces.forEach((piece, pieceIndex) => {
+        if (piece.kind !== 'terrain') return;
+        list.push({
+          legIndex: leg.legIndex,
+          pieceIndex,
+          gap: piece.gap,
+          search: {
+            start: piece.gap.from,
+            end: piece.gap.to,
+            tiles,
+            barriers,
+            maxSpanM: 30_000,
+            gradeRef,
+            safetyFirst: avoidBlocked
+          }
+        });
+      });
     }
-    return result;
-  },[open,route,start,end,models,network,records]);
-  const [result,setResult] = useState<Result|null>(null);
-  useEffect(()=>{
-    if (!requests.length) { setResult(null); return; }
-    let worker:Worker|undefined;
-    const fail = () => {worker?.terminate();setResult({requests,paths:requests.map(()=>null)});};
-    try {
-      worker = new Worker(new URL('../../terrain/householdPath.worker.ts',import.meta.url),{type:'module'});
-      worker.onmessage = ({data}:MessageEvent<Result['paths']>)=>{
-        worker?.terminate();
-        setResult({requests,paths:data});
+    return list;
+  }, [open, plan, terrainAnalysis, barriers, gradeRef, avoidBlocked]);
+
+  const hasPlannedTerrain = useMemo(
+    () => Boolean(plan?.legs.some((leg) => leg.pieces.some((piece) => piece.kind === 'terrain'))),
+    [plan]
+  );
+
+  const [result, setResult] = useState<WorkerResult | null>(null);
+  useEffect(() => {
+    if (!requests.length || !plan) {
+      setResult(null);
+      return;
+    }
+    let cancelled = false;
+    let worker: Worker | undefined;
+    const tiles = terrainAnalysis?.tiles ?? [];
+    const runWorker = (jobs: FootSearch[], onDone: (paths: Array<FootPath | null>) => void) => {
+      try {
+        worker = new Worker(new URL('../../terrain/householdPath.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = ({ data }: MessageEvent<Array<FootPath | null>>) => {
+          worker?.terminate();
+          worker = undefined;
+          if (!cancelled) onDone(data);
+        };
+        worker.onerror = () => {
+          worker?.terminate();
+          worker = undefined;
+          if (!cancelled) onDone(jobs.map(() => null));
+        };
+        worker.postMessage(jobs);
+      } catch {
+        if (!cancelled) onDone(jobs.map(() => null));
+      }
+    };
+    runWorker(
+      requests.map((item) => item.search),
+      (paths) => {
+        // If any bridge/approach gap failed on a leg with a direct terrain fallback, try direct terrain once.
+        const failedLegIndices = new Set<number>();
+        requests.forEach((req, idx) => {
+          if (!paths[idx]) failedLegIndices.add(req.legIndex);
+        });
+        const fallbacks = [...failedLegIndices].flatMap((legIdx) => {
+          const leg = plan.legs[legIdx];
+          return leg?.directFallback
+            ? [
+                {
+                  legIndex: legIdx,
+                  search: {
+                    start: leg.directFallback.from,
+                    end: leg.directFallback.to,
+                    tiles,
+                    barriers,
+                    maxSpanM: 30_000,
+                    gradeRef,
+                    safetyFirst: avoidBlocked
+                  }
+                }
+              ]
+            : [];
+        });
+        if (!fallbacks.length) {
+          setResult({ requests, paths, fallbackLegs: new Map() });
+          return;
+        }
+        runWorker(
+          fallbacks.map((item) => item.search),
+          (fallbackPaths) => {
+            const fallbackLegs = new Map<number, FootPath | null>();
+            fallbacks.forEach((item, idx) => fallbackLegs.set(item.legIndex, fallbackPaths[idx]));
+            setResult({ requests, paths, fallbackLegs });
+          }
+        );
+      }
+    );
+    return () => {
+      cancelled = true;
+      worker?.terminate();
+    };
+  }, [requests, plan, terrainAnalysis, barriers, gradeRef, avoidBlocked]);
+
+  return useMemo(() => {
+    if (!open || !plan || plan.kind !== 'ready') {
+      return {
+        route: null,
+        terrainStatus: 'idle' as TerrainApproachStatus,
+        alternatives: [],
+        advised: true,
+        terrainCoveredStops: EMPTY_SET
       };
-      worker.onerror = fail;
-      worker.postMessage(requests.map(item=>item.search));
-    } catch { fail(); }
-    return ()=>worker?.terminate();
-  },[requests]);
-  return useMemo(()=>{
-    if (!route || !requests.length) return route;
-    const approaches = requests.map(({side},i)=>({side,path:result?.requests===requests?result.paths[i]:undefined}));
-    const points = [...route.points];
-    let lengthKm = route.lengthKm;
-    for (const {side,path} of approaches) {
-      if (!path) continue;
-      if (side==='start') points.unshift(...path.points.slice(0,-1));
-      else points.push(...path.points.slice(1));
-      lengthKm += path.lengthM/1000;
     }
-    return {...route,points,lengthKm,approaches};
-  },[route,requests,result]);
+    const terrainCoveredStops = new Set<number>(plan.terrainCoveredStops);
+
+    // Pure intact road route (no terrain gaps needed): reuse road journey's route/alternatives directly.
+    if (!hasPlannedTerrain) {
+      if (selections.length === 2 && journey.route) {
+        return {
+          route: journey.route,
+          terrainStatus: 'idle' as TerrainApproachStatus,
+          alternatives: journey.alternatives,
+          advised: journey.advised,
+          terrainCoveredStops: EMPTY_SET
+        };
+      }
+      const stitched = stitchHybridRoute(plan.legs, new Map(), new Map(), mode, avoidBlocked);
+      return {
+        route: stitched,
+        terrainStatus: 'idle' as TerrainApproachStatus,
+        alternatives: plan.alternatives,
+        advised: true,
+        terrainCoveredStops: EMPTY_SET
+      };
+    }
+
+    if (!requests.length) {
+      return {
+        route: null,
+        terrainStatus: 'unavailable' as TerrainApproachStatus,
+        alternatives: [],
+        advised: true,
+        terrainCoveredStops
+      };
+    }
+    if (result?.requests !== requests) {
+      return {
+        route: null,
+        terrainStatus: 'computing' as TerrainApproachStatus,
+        alternatives: [],
+        advised: true,
+        terrainCoveredStops
+      };
+    }
+
+    const solvedByPiece = new Map<string, FootPath | null>();
+    requests.forEach((req, idx) => solvedByPiece.set(`${req.legIndex}:${req.pieceIndex}`, result.paths[idx]));
+    // Check every leg is solvable (either all its terrain pieces succeeded, or its direct fallback succeeded).
+    for (const leg of plan.legs) {
+      const pieceFailed = leg.pieces.some(
+        (piece, pieceIdx) => piece.kind === 'terrain' && !solvedByPiece.get(`${leg.legIndex}:${pieceIdx}`)
+      );
+      if (pieceFailed && !result.fallbackLegs.get(leg.legIndex)) {
+        return {
+          route: null,
+          terrainStatus: 'unavailable' as TerrainApproachStatus,
+          alternatives: [],
+          advised: true,
+          terrainCoveredStops
+        };
+      }
+      if (pieceFailed && result.fallbackLegs.get(leg.legIndex)) {
+        terrainCoveredStops.add(leg.legIndex);
+        terrainCoveredStops.add(leg.legIndex + 1);
+      }
+    }
+
+    const stitched = stitchHybridRoute(plan.legs, solvedByPiece, result.fallbackLegs, mode, avoidBlocked);
+    return {
+      route: stitched,
+      terrainStatus: stitched ? ('ready' as TerrainApproachStatus) : ('unavailable' as TerrainApproachStatus),
+      alternatives: [],
+      advised: true,
+      terrainCoveredStops
+    };
+  }, [
+    open,
+    plan,
+    hasPlannedTerrain,
+    selections.length,
+    journey.route,
+    journey.alternatives,
+    journey.advised,
+    requests,
+    result,
+    mode,
+    avoidBlocked
+  ]);
+}
+
+function stitchHybridRoute(
+  legs: ReturnType<typeof planHybridJourney>['legs'],
+  solvedByPiece: Map<string, FootPath | null>,
+  fallbackLegs: Map<number, FootPath | null>,
+  mode: string,
+  avoidBlocked: boolean
+): ScenarioRoute | null {
+  const segs: RoadSegment[] = [];
+  const points: Array<{ x: number; y: number }> = [];
+  const approaches: NonNullable<ScenarioRoute['approaches']> = [];
+  const usedIds = new Set<string>();
+  let uniqueCounter = 2000;
+
+  const appendPoints = (nextPoints: ReadonlyArray<{ x: number; y: number }>) => {
+    for (const p of nextPoints) {
+      const prev = points.at(-1);
+      if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) < 1e-6) continue;
+      points.push(p);
+    }
+  };
+
+  for (const leg of legs) {
+    const pieceFailed = leg.pieces.some(
+      (piece, pieceIdx) => piece.kind === 'terrain' && !solvedByPiece.get(`${leg.legIndex}:${pieceIdx}`)
+    );
+    if (pieceFailed) {
+      const fallback = fallbackLegs.get(leg.legIndex);
+      if (!fallback) return null;
+      approaches.push({ side: 'terrain', path: fallback });
+      appendPoints(fallback.points);
+      continue;
+    }
+    for (let pieceIdx = 0; pieceIdx < leg.pieces.length; pieceIdx++) {
+      const piece = leg.pieces[pieceIdx];
+      if (piece.kind === 'road') {
+        for (const seg of piece.route.segs) {
+          const sourceRoadId = seg.sourceRoadId ?? (isCutSection(seg.id) ? uncutRoadId(seg.id) : seg.id);
+          let id = seg.id;
+          if (usedIds.has(id)) {
+            do {
+              id = cutSectionId(sourceRoadId, uniqueCounter++);
+            } while (usedIds.has(id));
+          }
+          usedIds.add(id);
+          segs.push({ ...seg, id, sourceRoadId });
+        }
+        appendPoints(piece.route.points);
+      } else {
+        const path = solvedByPiece.get(`${leg.legIndex}:${pieceIdx}`);
+        if (!path) return null;
+        approaches.push({ side: gapSide(piece.gap.kind), path });
+        appendPoints(path.points);
+      }
+    }
+  }
+
+  if (points.length < 2) return null;
+  const start = points[0],
+    end = points.at(-1)!;
+  const hasRoad = segs.length > 0;
+  const hasTerrain = approaches.length > 0;
+  const name: [string, string] =
+    hasRoad && hasTerrain
+      ? ['Tuyến đường & địa hình', 'Road & terrain route']
+      : hasTerrain
+        ? ['Tuyến men theo địa hình', 'Terrain path']
+        : ['Tuyến đã chọn', 'Selected route'];
+  return {
+    id: `hybrid:${mode}:${avoidBlocked}:${start.x.toFixed(1)},${start.y.toFixed(1)}:${end.x.toFixed(1)},${end.y.toFixed(1)}:${points.length}:${segs.length}`,
+    communityId: '',
+    type: 'candidate',
+    name,
+    points,
+    segs,
+    status: hasRoad ? routeStatus({ status: 'open', segs }) : 'open',
+    lengthKm: projectedPathLength(points) / 1000,
+    ...(approaches.length ? { approaches } : {})
+  };
 }

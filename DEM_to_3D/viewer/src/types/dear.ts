@@ -1,13 +1,7 @@
 export type Locale = 'vi' | 'en';
 export type FontChoice = 'modern' | 'plex' | 'classic' | 'source';
 
-export type IncidentTimelineItem = [
-  time: string,
-  viTitle: string,
-  enTitle: string,
-  viDesc: string,
-  enDesc: string
-];
+export type IncidentTimelineItem = [time: string, viTitle: string, enTitle: string, viDesc: string, enDesc: string];
 
 export type IncidentSource = {
   id: string;
@@ -66,8 +60,11 @@ export type RoadSegment = {
   cls: 'primary' | 'secondary' | 'track';
   len: number;
   status: RoadStatus;
+  /** Single hazard ID of early packets. Read links with `roadHazardIds`. */
   hz?: string;
   hazardIds?: string[];
+  /** Derived from mapped landslide extents: the section is closed by one, or one may reach it. */
+  landslide?: 'closure' | 'risk';
   /** Linked mapped extent; independent from incident observation IDs. */
   landslideAreaId?: string;
   /** Several mapped extents may affect the same continuous road section. */
@@ -125,9 +122,21 @@ export type AnalysisArea = {
 
 export type RoutingAssumptions = Record<RoadSegment['cls'], [minKmh: number, maxKmh: number]>;
 
+export type FootPath = {
+  points: Array<{ x: number; y: number }>;
+  lengthM: number;
+  maxGrade: number;
+  ascentM: number;
+  descentM: number;
+  /** Peak 2D DEM terrain slope angle (degrees) encountered along the path. */
+  maxSlopeDeg?: number;
+  /** Distance (m) crossing DEM high landslide-risk slopes (> safe slope threshold). */
+  hazardLengthM?: number;
+};
+
 export type ScenarioRoute = {
   /** Display-only extensions. Road segments and dispatch remain on the mapped network. */
-  approaches?: Array<{side:'start'|'end'; path?:import('../terrain/householdPath').FootPath | null}>;
+  approaches?: Array<{ side: 'start' | 'end' | 'bridge' | 'terrain'; path?: FootPath | null }>;
   id: string;
   type: 'candidate' | 'direct';
   communityId: string;
@@ -151,7 +160,8 @@ export type ImpactTab = 'roads' | 'hazards';
 export type CommunityFilter = 'all' | 'priority' | 'monitor';
 
 export type ActiveDialog =
-  | 'help' | 'fieldReports'
+  | 'help'
+  | 'fieldReports'
   | null
   | 'timeline'
   | 'data'

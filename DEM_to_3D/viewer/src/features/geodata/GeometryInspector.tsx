@@ -1,28 +1,20 @@
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { GeometryNameEditor } from './GeometryNameEditor';
 import { LandslideAreaEditor, type PickedRoadInterval } from '../landslides/LandslideAreaEditor';
-import { landslideAreaOf, newLandslideArea, type LandslideArea } from '../landslides/landslideAreas';
+import { landslideAreaOf, newLandslideArea, type LandslideArea } from '../../domain/landslides/landslideAreas';
 import type { RoadSegment } from '../../types/dear';
 import { PointCoordinatesDialog } from './PointCoordinatesDialog';
 import { ObservationEditor } from '../observations/ObservationEditor';
 import { observationOf } from '../observations/model';
 import { useState } from 'react';
 import area from '@turf/area';
-import {
-  geometryPositions,
-  isPolygon,
-  type GeometryRecord,
-  type GeometryRole
-} from '../../geo/vector/types';
+import { geometryPositions, isPolygon, type GeometryRecord, type GeometryRole } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { DisclosureTrigger } from '../../shared/ui/DisclosureTrigger';
 import { roleLabel, formatArea } from './geometryPresentation';
 import { exportGeometryWkt } from './geometryExports';
-import {
-  kmlAltitudeMode,
-  kmlAltitudeLabel,
-  kmlAltitudeModeKey
-} from './kmlMetadata';
+import { kmlAltitudeMode, kmlAltitudeLabel, kmlAltitudeModeKey } from './kmlMetadata';
 
 import { FieldAreas } from '../observations/FieldAreaList';
 import { fieldAreaOf } from '../observations/fieldAreas';
@@ -32,10 +24,7 @@ type Props = {
   selectedId: string | null;
   locale: Locale;
   disabled: boolean;
-  onUpdate: (
-    id: string,
-    patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>
-  ) => boolean;
+  onUpdate: (id: string, patch: Partial<Pick<GeometryRecord, 'name' | 'visible' | 'role'>>) => boolean;
   onCoordinates?: (id: string, coordinates: number[]) => boolean;
   onPickCoordinates?: (id: string) => void;
   onNotice: (message: [string, string]) => void;
@@ -68,9 +57,14 @@ export function GeometryInspector({
   onResponse,
   onDrawArea,
   onEditArea,
-  roads = [], onSaveLandslideArea, onOpenRoad, networkVersion, pickedRoadInterval, onPickRoadInterval
+  roads = [],
+  onSaveLandslideArea,
+  onOpenRoad,
+  networkVersion,
+  pickedRoadInterval,
+  onPickRoadInterval
 }: Props): JSX.Element | null {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const selected = records.find((record) => record.id === selectedId);
   const [editingPoint, setEditingPoint] = useState(false);
   const [metadata, setMetadata] = useState(false),
@@ -79,9 +73,7 @@ export function GeometryInspector({
   const copy = async () => {
     if (!selected) return;
     try {
-      await navigator.clipboard.writeText(
-        exportGeometryWkt(selected.feature.geometry)
-      );
+      await navigator.clipboard.writeText(exportGeometryWkt(selected.feature.geometry));
       setCopied(selected.id);
       setCopyError(false);
     } catch {
@@ -113,9 +105,16 @@ export function GeometryInspector({
           </button>
         </span>
       </h2>
-      <GeometryNameEditor key={selected.id} name={selected.name} label={t('Tên', 'Name')}
-        inputLabel={t('Tên đối tượng', 'Feature name')} locale={locale} disabled={disabled}
-        onSave={name => onUpdate(selected.id, { name })} onNotice={onNotice} />
+      <GeometryNameEditor
+        key={selected.id}
+        name={selected.name}
+        label={t('Tên', 'Name')}
+        inputLabel={t('Tên đối tượng', 'Feature name')}
+        locale={locale}
+        disabled={disabled}
+        onSave={(name) => onUpdate(selected.id, { name })}
+        onNotice={onNotice}
+      />
       {isPolygon(selected.feature.geometry) && !fieldAreaOf(selected) && !landslideAreaOf(selected) && (
         <label className="geodata-field">
           {t('Sử dụng làm', 'Use as')}
@@ -140,71 +139,111 @@ export function GeometryInspector({
       <dl className="geodata-properties">
         <div>
           <dt>{t('Hình học', 'Geometry')}</dt>
-          <dd>{({ Point: t('Điểm', 'Point'), LineString: t('Đường', 'Line'), MultiLineString: t('Nhiều đường', 'Multiline'), Polygon: t('Vùng', 'Polygon'), MultiPolygon: t('Nhiều vùng', 'Multipolygon') })[selected.feature.geometry.type]}</dd>
+          <dd>
+            {
+              {
+                Point: t('Điểm', 'Point'),
+                LineString: t('Đường', 'Line'),
+                MultiLineString: t('Nhiều đường', 'Multiline'),
+                Polygon: t('Vùng', 'Polygon'),
+                MultiPolygon: t('Nhiều vùng', 'Multipolygon')
+              }[selected.feature.geometry.type]
+            }
+          </dd>
         </div>
         {isPolygon(selected.feature.geometry) && (
           <div>
             <dt>{t('Diện tích', 'Area')}</dt>
-            <dd>{t('khoảng ', 'about ')}{formatArea(area(selected.feature), locale)}</dd>
+            <dd>
+              {t('khoảng ', 'about ')}
+              {formatArea(area(selected.feature), locale)}
+            </dd>
           </div>
         )}
         {selected.feature.geometry.type === 'Point' && (
           <>
             <div>
               <dt>{t('Vĩ độ', 'Latitude')}</dt>
-              <dd className="geodata-coordinate">
-                {selected.feature.geometry.coordinates[1].toFixed(6)}°
-              </dd>
+              <dd className="geodata-coordinate">{selected.feature.geometry.coordinates[1].toFixed(6)}°</dd>
             </div>
             <div>
               <dt>{t('Kinh độ', 'Longitude')}</dt>
-              <dd className="geodata-coordinate">
-                {selected.feature.geometry.coordinates[0].toFixed(6)}°
-              </dd>
+              <dd className="geodata-coordinate">{selected.feature.geometry.coordinates[0].toFixed(6)}°</dd>
             </div>
           </>
         )}
       </dl>
-      {landslideAreaOf(selected) && onSaveLandslideArea && <LandslideAreaEditor key={selected.id + landslideAreaOf(selected)!.updatedAt}
-        record={selected} records={records} roads={roads} networkVersion={networkVersion} locale={locale} disabled={disabled} onSave={onSaveLandslideArea}
-        onEditGeometry={() => onEditArea?.(selected.id)} onRoad={onOpenRoad} pickedInterval={pickedRoadInterval} onPickRoadInterval={onPickRoadInterval}/>}
-      {isPolygon(selected.feature.geometry) && selected.role === 'reference' && !landslideAreaOf(selected) && onSaveLandslideArea && <details className="geodata-section"><summary>{t('Phân loại vùng sạt lở', 'Classify landslide area')}</summary><div className="geodata-actions">
-        <button className="button" disabled={disabled} onClick={() => onSaveLandslideArea(newLandslideArea('potential',networkVersion))}>{t('Vùng có nguy cơ', 'Potential area')}</button>
-        <button className="button" disabled={disabled} onClick={() => onSaveLandslideArea(newLandslideArea('occurred',networkVersion))}>{t('Vết đã sạt lở', 'Observed landslide')}</button>
-      </div></details>}
-      {landslideAreaOf(selected) && onResponse && <button className="button" onClick={() => onResponse(selected.id)}>{t('Xem trên bản đồ ứng phó', 'Show on response map')}</button>}
-      <div className="geodata-feature-actions">
-      {selected.feature.geometry.type === 'Point' && onCoordinates && (
-        <>
-          <button
-            className="button soft geodata-point-edit"
-            disabled={disabled}
-            aria-haspopup="dialog"
-            onClick={() => setEditingPoint(true)}
-          >
-            <UiIcon name="edit" size={16} />
-            {t('Sửa tọa độ', 'Edit coordinates')}
-          </button>
-          {editingPoint && (
-            <PointCoordinatesDialog
-              key={selected.id}
-              record={selected}
-              locale={locale}
-              onClose={() => setEditingPoint(false)}
-              onSave={(coordinates) => onCoordinates(selected.id, coordinates)}
-              onPick={onPickCoordinates ? () => onPickCoordinates(selected.id) : undefined}
-            />
-          )}
-        </>
+      {landslideAreaOf(selected) && onSaveLandslideArea && (
+        <LandslideAreaEditor
+          key={selected.id + landslideAreaOf(selected)!.updatedAt}
+          record={selected}
+          records={records}
+          roads={roads}
+          networkVersion={networkVersion}
+          locale={locale}
+          disabled={disabled}
+          onSave={onSaveLandslideArea}
+          onEditGeometry={() => onEditArea?.(selected.id)}
+          onRoad={onOpenRoad}
+          pickedInterval={pickedRoadInterval}
+          onPickRoadInterval={onPickRoadInterval}
+        />
       )}
-      {selected.feature.geometry.type === 'Point' &&
-        !observationOf(selected) &&
-        onResponse && (
-          <button
-            className="button geodata-point-edit"
-            disabled={disabled}
-            onClick={() => onResponse(selected.id)}
-          >
+      {isPolygon(selected.feature.geometry) &&
+        selected.role === 'reference' &&
+        !landslideAreaOf(selected) &&
+        onSaveLandslideArea && (
+          <details className="geodata-section">
+            <summary>{t('Phân loại vùng sạt lở', 'Classify landslide area')}</summary>
+            <div className="geodata-actions">
+              <button
+                className="button"
+                disabled={disabled}
+                onClick={() => onSaveLandslideArea(newLandslideArea('potential', networkVersion))}
+              >
+                {t('Vùng có nguy cơ', 'Potential area')}
+              </button>
+              <button
+                className="button"
+                disabled={disabled}
+                onClick={() => onSaveLandslideArea(newLandslideArea('occurred', networkVersion))}
+              >
+                {t('Vết đã sạt lở', 'Observed landslide')}
+              </button>
+            </div>
+          </details>
+        )}
+      {landslideAreaOf(selected) && onResponse && (
+        <button className="button" onClick={() => onResponse(selected.id)}>
+          {t('Xem trên bản đồ ứng phó', 'Show on response map')}
+        </button>
+      )}
+      <div className="geodata-feature-actions">
+        {selected.feature.geometry.type === 'Point' && onCoordinates && (
+          <>
+            <button
+              className="button soft geodata-point-edit"
+              disabled={disabled}
+              aria-haspopup="dialog"
+              onClick={() => setEditingPoint(true)}
+            >
+              <UiIcon name="edit" size={16} />
+              {t('Sửa tọa độ', 'Edit coordinates')}
+            </button>
+            {editingPoint && (
+              <PointCoordinatesDialog
+                key={selected.id}
+                record={selected}
+                locale={locale}
+                onClose={() => setEditingPoint(false)}
+                onSave={(coordinates) => onCoordinates(selected.id, coordinates)}
+                onPick={onPickCoordinates ? () => onPickCoordinates(selected.id) : undefined}
+              />
+            )}
+          </>
+        )}
+        {selected.feature.geometry.type === 'Point' && !observationOf(selected) && onResponse && (
+          <button className="button geodata-point-edit" disabled={disabled} onClick={() => onResponse(selected.id)}>
             <UiIcon name="location" size={16} />
             {t('Về bản đồ ứng phó', 'Show on response map')}
           </button>
@@ -278,17 +317,10 @@ export function GeometryInspector({
               <dd>WGS84 (OGC:CRS84)</dd>
             </div>
             {(kmlAltitudeMode(selected.feature.properties) ||
-              geometryPositions(selected.feature.geometry).some(
-                (point) => point.length === 3
-              )) && (
+              geometryPositions(selected.feature.geometry).some((point) => point.length === 3)) && (
               <div>
                 <dt>{t('Tham chiếu Z', 'Z reference')}</dt>
-                <dd>
-                  {kmlAltitudeLabel(
-                    kmlAltitudeMode(selected.feature.properties),
-                    locale
-                  )}
-                </dd>
+                <dd>{kmlAltitudeLabel(kmlAltitudeMode(selected.feature.properties), locale)}</dd>
               </div>
             )}
             <div>
@@ -297,11 +329,7 @@ export function GeometryInspector({
             </div>
             <div>
               <dt>{t('Thời điểm nhập', 'Imported')}</dt>
-              <dd>
-                {new Date(selected.source.importedAt).toLocaleString(
-                  locale === 'vi' ? 'vi-VN' : 'en-GB'
-                )}
-              </dd>
+              <dd>{new Date(selected.source.importedAt).toLocaleString(localeTag(locale))}</dd>
             </div>
           </dl>
           <details className="geodata-coordinate-details">
@@ -330,11 +358,7 @@ export function GeometryInspector({
             .map(([key, value]) => (
               <div className="geodata-input-property" key={key}>
                 <strong>{key}</strong>
-                <span>
-                  {typeof value === 'object'
-                    ? JSON.stringify(value)
-                    : String(value)}
-                </span>
+                <span>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</span>
               </div>
             ))}
         </div>

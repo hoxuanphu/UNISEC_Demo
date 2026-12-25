@@ -1,3 +1,4 @@
+import { storageKeys } from '../../shared/storage/storageKeys';
 import { useState } from 'react';
 export type DemoRole = 'resident' | 'manager';
 export type DemoIdentity = {
@@ -6,7 +7,7 @@ export type DemoIdentity = {
   name: string;
   communityId: string | null;
 };
-export const demoSessionKey = 'dear.demo-session.v1';
+export const demoSessionKey = storageKeys.demoSession;
 export function validIdentity(raw: unknown): raw is DemoIdentity {
   const x = raw as DemoIdentity;
   return (

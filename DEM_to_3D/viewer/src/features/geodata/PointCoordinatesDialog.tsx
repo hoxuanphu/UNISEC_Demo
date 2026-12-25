@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -18,22 +19,16 @@ export function PointCoordinatesDialog({
   onPick?: () => void;
   onClose: () => void;
 }): JSX.Element | null {
-  const point =
-    record.feature.geometry.type === 'Point'
-      ? record.feature.geometry.coordinates
-      : null;
-  const initialLon=point?.[0]?.toFixed(6) ?? '',initialLat=point?.[1]?.toFixed(6) ?? '';
+  const point = record.feature.geometry.type === 'Point' ? record.feature.geometry.coordinates : null;
+  const initialLon = point?.[0]?.toFixed(6) ?? '',
+    initialLat = point?.[1]?.toFixed(6) ?? '';
   const [longitude, setLongitude] = useState(initialLon);
   const [latitude, setLatitude] = useState(initialLat);
   const [error, setError] = useState('');
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   if (!point) return null;
   return (
-    <GeometryInputDialog
-      title={t('Sửa tọa độ', 'Edit coordinates')}
-      locale={locale}
-      onClose={onClose}
-    >
+    <GeometryInputDialog title={t('Sửa tọa độ', 'Edit coordinates')} locale={locale} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -48,7 +43,12 @@ export function PointCoordinatesDialog({
             });
             if (geometry.type !== 'Point') return;
             if (!onSave(geometry.coordinates)) {
-              setError(t('Chưa lưu được tọa độ. Dữ liệu trên bản đồ chưa thay đổi.', 'Coordinates could not be saved. The map data has not changed.'));
+              setError(
+                t(
+                  'Chưa lưu được tọa độ. Dữ liệu trên bản đồ chưa thay đổi.',
+                  'Coordinates could not be saved. The map data has not changed.'
+                )
+              );
               return;
             }
             onClose();
@@ -63,9 +63,29 @@ export function PointCoordinatesDialog({
         }}
       >
         <p className="geometry-input-feature">{record.name}</p>
-        <p className="geodata-hint">{t('Lưu tọa độ sẽ cập nhật vị trí điểm trên bản đồ GIS và bản đồ ứng phó.', 'Saving updates this point on the GIS and response maps.')}</p>
-        <CoordinateFields latitude={latitude} longitude={longitude} onChange={(nextLat, nextLon) => { setLatitude(nextLat); setLongitude(nextLon); }}
-          locale={locale} onPick={onPick ? () => { onClose(); onPick(); } : undefined} />
+        <p className="geodata-hint">
+          {t(
+            'Lưu vào bản nháp GIS. Áp dụng thay đổi để cập nhật bản đồ điều phối.',
+            'Save to the GIS draft. Apply changes to update the response map.'
+          )}
+        </p>
+        <CoordinateFields
+          latitude={latitude}
+          longitude={longitude}
+          onChange={(nextLat, nextLon) => {
+            setLatitude(nextLat);
+            setLongitude(nextLon);
+          }}
+          locale={locale}
+          onPick={
+            onPick
+              ? () => {
+                  onClose();
+                  onPick();
+                }
+              : undefined
+          }
+        />
         {error && (
           <p role="alert" className="field-error">
             {error}

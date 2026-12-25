@@ -1,5 +1,6 @@
 """Browser checks for contours, SAR import and local tile models (no network data)."""
 from browser_preferences import use_vietnamese
+from gis_browser_actions import layer_section
 import argparse
 import base64
 import json
@@ -102,6 +103,7 @@ def run(url, chrome):
         checkpoint('change contour interval')
         layers.get_by_label('Khoảng cao độ',exact=True).select_option('200')
         expect(page.locator('.terrain-contour-label').first).to_be_attached(timeout=30000)
+        layer_section(page,'analysis')
         layers.locator('.terrain-sar-controls > summary').click()
         checkpoint('import SAR raster')
         layers.get_by_label('Nhập GeoTIFF',exact=True).set_input_files(str(root/'sar.tif'))
@@ -205,12 +207,14 @@ def run(url, chrome):
         checkpoint('capture local imagery reference')
         tile_image=page.screenshot(clip=clip)
         checkpoint('hide local imagery')
+        layer_section(page,'basemap')
         layers.get_by_role('radio',name='Địa hình',exact=True).check()
         assert page.screenshot(clip=clip)!=tile_image, 'Turning imagery off did not hide local tiles'
         checkpoint('restore local imagery')
         layers.get_by_role('radio',name='Ảnh nền',exact=True).check()
         page.wait_for_timeout(300)
         assert page.screenshot(clip=clip)==tile_image, 'Turning imagery on did not restore local tiles'
+        layer_section(page,'analysis')
         layers.locator('.terrain-sar-controls > summary').click()
         checkpoint('import SAR raster')
         layers.get_by_label('Nhập GeoTIFF',exact=True).set_input_files(str(root/'sar.tif'))

@@ -1,26 +1,20 @@
 import { hazardLayerVisible } from '../features/map/visibleMapRecords';
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
-import {surfaceLineGeometry,stabiliseSurfaceLine} from './surfaceLine';
+import { surfaceLineGeometry, stabiliseSurfaceLine } from './surfaceLine';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import type {
-  Community,
-  AnalysisArea,
-  Hazard,
-  RoadSegment,
-  ScenarioRoute
-} from '../types/dear';
+import type { Community, AnalysisArea, Hazard, RoadSegment, ScenarioRoute } from '../types/dear';
 import type { TerrainMetadata } from '../types/terrain';
 import { projectedToScene } from './coordinate';
 import { guidedRouteStyle, roadColors, roadStroke, roadSurfaceOffsetM } from './roadStyle';
 import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
 import { routeRoadDisplay } from './routeRoadDisplay';
+import { duplicateRoadIds } from '../features/map/duplicateRoads';
 import { setDrawingLayer, mapLayerOrder } from '../features/map/mapLayerOrder';
 import { defaultLayerAppearance, showRoad, type LayerAppearance } from '../features/map/layerAppearance';
 
-import type { OverlayHit } from '../features/map/mapContracts';
 import { contextRoadStyle } from '../features/map/contextRoadStyle';
-import { roadCondition } from '../features/routes/roadConditions';
+import { roadCondition } from '../domain/roads/roadConditions';
 
 type ScenarioOverlayOptions = {
   surfaceFrames?: TerrainMetadata[];
@@ -64,50 +58,70 @@ function interpolateSegmentPoints(
 }
 
 export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Group {
-  const {
-    metadata,
-    grid,
-    communities,
-    hazards,
-    roads,
-    selectedRoute,
-    selectedCommunityId,
-    selectedObjectId,
-    layers
-  } = options;
+  const { metadata, grid, communities, hazards, roads, selectedRoute, selectedCommunityId, selectedObjectId, layers } =
+    options;
   const getSurfaceElevation = (_grid: Float32Array, _metadata: TerrainMetadata, x: number, y: number) =>
     options.elevationAt ? options.elevationAt(x, y) : surfaceElevation(grid, metadata, x, y);
 
   const rootGroup = new THREE.Group();
   rootGroup.name = 'dear-scenario-overlays';
-  const interval = Math.max(5, Math.min(40, Math.hypot(metadata.grid_transform.a, metadata.grid_transform.d) / 2, Math.hypot(metadata.grid_transform.b, metadata.grid_transform.e) / 2));
-  const drapedRuns = (points: Array<{x: number; y: number}>, offset: number): number[][] => {
-    const runs: number[][] = []; let positions: number[] = [];
-    const flush = () => { if (positions.length >= 6) runs.push(positions); positions = []; };
+  const interval = Math.max(
+    5,
+    Math.min(
+      40,
+      Math.hypot(metadata.grid_transform.a, metadata.grid_transform.d) / 2,
+      Math.hypot(metadata.grid_transform.b, metadata.grid_transform.e) / 2
+    )
+  );
+  const drapedRuns = (points: Array<{ x: number; y: number }>, offset: number): number[][] => {
+    const runs: number[][] = [];
+    let positions: number[] = [];
+    const flush = () => {
+      if (positions.length >= 6) runs.push(positions);
+      positions = [];
+    };
     for (const point of points) {
       const elevation = getSurfaceElevation(grid, metadata, point.x, point.y);
-      if (elevation === undefined) { flush(); continue; }
+      if (elevation === undefined) {
+        flush();
+        continue;
+      }
       const scene = projectedToScene(metadata, point, elevation + offset);
       positions.push(scene.x, scene.y, scene.z);
     }
-    flush(); return runs;
+    flush();
+    return runs;
   };
 
   if (options.aoi && layers.aoi) {
-    const points: Array<{x: number; y: number}> = [];
+    const points: Array<{ x: number; y: number }> = [];
     for (let i = 1; i < options.aoi.points.length; i++) {
       const dense = interpolateSegmentPoints(options.aoi.points[i - 1], options.aoi.points[i], interval);
-      if (i > 1) dense.shift(); points.push(...dense);
+      if (i > 1) dense.shift();
+      points.push(...dense);
     }
     const runs = drapedRuns(points, 5);
     const selected = selectedObjectId === `aoi:${options.aoi.id}`;
     for (const positions of runs) {
       const geometry = surfaceLineGeometry(positions);
-      const material = stabiliseSurfaceLine(new LineMaterial({ color: selected ? 0x167b66 : 0x85aa9d, linewidth: selected ? 2 : 1.5,
-        dashed: true, dashSize: 120, gapSize: 100, depthTest: true, transparent: true, opacity: selected ? 0.9 : 0.6 }));
+      const material = stabiliseSurfaceLine(
+        new LineMaterial({
+          color: selected ? 0x167b66 : 0x85aa9d,
+          linewidth: selected ? 2 : 1.5,
+          dashed: true,
+          dashSize: 120,
+          gapSize: 100,
+          depthTest: true,
+          transparent: true,
+          opacity: selected ? 0.9 : 0.6
+        })
+      );
       material.resolution.set(options.resolution?.width ?? 1440, options.resolution?.height ?? 900);
-      const outline = new Line2(geometry, material); outline.computeLineDistances();
-      setDrawingLayer(outline, 'boundary'); outline.userData = { ...outline.userData, type: 'aoi', id: options.aoi.id }; rootGroup.add(outline);
+      const outline = new Line2(geometry, material);
+      outline.computeLineDistances();
+      setDrawingLayer(outline, 'boundary');
+      outline.userData = { ...outline.userData, type: 'aoi', id: options.aoi.id };
+      rootGroup.add(outline);
     }
   }
 
@@ -116,74 +130,143 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
     const roadGroup = new THREE.Group();
     roadGroup.name = 'scenario-roads';
 
-    const contextIds = new Set(options.contextRoads?.map(road=>road.id));
-    routeRoadDisplay([...roads,...(options.contextRoads??[])], selectedRoute, Boolean(layers.route)).forEach(({road, sourceId, routeSelected}) => {
-      if (contextIds.has(sourceId) && layers.localRoads===false && !routeSelected) return;
-      if (road.points.length < 2) return;
+    const contextIds = new Set(options.contextRoads?.map((road) => road.id));
+    const duplicates = duplicateRoadIds(
+      roads.filter(
+        (road) =>
+          layers.roads && showRoad(roadCondition(road), false, (options.appearance ?? defaultLayerAppearance).roads)
+      ),
+      options.contextRoads ?? []
+    );
+    routeRoadDisplay([...roads, ...(options.contextRoads ?? [])], selectedRoute, Boolean(layers.route)).forEach(
+      ({ road, sourceId, routeSelected }) => {
+        if (contextIds.has(sourceId) && layers.localRoads === false && !routeSelected) return;
+        if (road.points.length < 2) return;
 
-      const densePoints = terrainDrapePoints(road.points, options.surfaceFrames ?? [metadata]);
+        const densePoints = terrainDrapePoints(road.points, options.surfaceFrames ?? [metadata]);
 
-      const isRoadSelected = selectedObjectId === `road:${sourceId}`;
-      const isPartOfSelectedRoute = routeSelected;
-      const routeVisible = Boolean(isPartOfSelectedRoute && layers.route);
-      if (!layers.roads && !routeVisible) return;
-      const appearance = options.appearance ?? defaultLayerAppearance;
-      const condition = roadCondition(road);
-      const hasWarning = !!layers.status && condition !== 'open';
-      if (!showRoad(condition, Boolean(routeVisible || isRoadSelected), appearance.roads)) return;
+        const isRoadSelected = selectedObjectId === `road:${sourceId}`;
+        const isPartOfSelectedRoute = routeSelected;
+        const routeVisible = Boolean(isPartOfSelectedRoute && layers.route);
+        if (!layers.roads && !routeVisible) return;
+        if (duplicates.has(road.id) && !routeVisible && !isRoadSelected) return;
+        const appearance = options.appearance ?? defaultLayerAppearance;
+        const condition = roadCondition(road);
+        const hasWarning = !!layers.status && condition !== 'open';
+        if (!showRoad(condition, Boolean(routeVisible || isRoadSelected), appearance.roads)) return;
 
-      const runs = drapedRuns(densePoints, roadSurfaceOffsetM);
-      const isBackgroundContext = contextIds.has(sourceId) && !routeVisible && !hasWarning;
-      const geometries = runs.map(positions => surfaceLineGeometry(positions, isBackgroundContext ? 0.6 : 0.4));
+        const runs = drapedRuns(densePoints, roadSurfaceOffsetM);
+        const isBackgroundContext = contextIds.has(sourceId) && !routeVisible && !hasWarning;
+        const geometries = runs.map((positions) => surfaceLineGeometry(positions, isBackgroundContext ? 0.6 : 0.4));
 
-      let lineColor: THREE.ColorRepresentation = routeVisible ? roadColors.selected : (options.appearance?.roadPalette === 'schematic' ? '#58c477' : layers.imagery ? roadColors.networkImagery : roadColors.networkTerrain);
-      // Route selection must preserve the warning on blocked or uncertain segments.
-      if (hasWarning) lineColor = condition === 'blocked' ? roadColors.blocked : roadColors.uncertain;
-      const guided = routeVisible && road.status!=='blocked';
-      if (guided) lineColor=guidedRouteStyle(hasWarning).line;
-      const lineWidth = guided ? 5 : hasWarning ? condition==='blocked'?roadStroke.blocked:roadStroke.caution : routeVisible || isRoadSelected ? roadStroke.emphasis : roadStroke.normal;
-      const context = contextIds.has(sourceId) && !routeVisible ? contextRoadStyle(road,14,!!layers.imagery,!!layers.status,isRoadSelected,appearance.networkOpacity) : null;
-      const addLine = (color: THREE.ColorRepresentation, width: number, casing: boolean): void => {
-        for (const geometry of geometries) {
-          const opacity = routeVisible || isRoadSelected || hasWarning ? 1 : appearance.networkOpacity;
-          const material = stabiliseSurfaceLine(new LineMaterial({ color:context ? casing ? context.casing : context.color : color,
-            linewidth:context ? casing ? context.casingWidth : context.weight : width, depthTest: true, depthWrite: false, transparent: true, opacity:context ? context.opacity * (casing ? .7 : 1) : opacity,
-            dashed: !casing && !guided && (context ? context.dashed : hasWarning && condition !== 'blocked'), dashSize: 100, gapSize: 70 }));
-          material.resolution.set(options.resolution?.width ?? 1440, options.resolution?.height ?? 900);
-          if(hasWarning&&!casing){
-            const materials:LineMaterial[]=rootGroup.userData.warningMaterials??=[];
-            materials.push(material);
+        let lineColor: THREE.ColorRepresentation = routeVisible
+          ? roadColors.selected
+          : options.appearance?.roadPalette === 'schematic'
+            ? '#58c477'
+            : layers.imagery
+              ? roadColors.networkImagery
+              : roadColors.networkTerrain;
+        // Route selection must preserve the warning on blocked or uncertain segments.
+        if (hasWarning) lineColor = condition === 'blocked' ? roadColors.blocked : roadColors.uncertain;
+        const guided = routeVisible && road.status !== 'blocked';
+        if (guided) lineColor = guidedRouteStyle(hasWarning).line;
+        const lineWidth = guided
+          ? 5
+          : hasWarning
+            ? condition === 'blocked'
+              ? roadStroke.blocked
+              : roadStroke.caution
+            : routeVisible || isRoadSelected
+              ? roadStroke.emphasis
+              : roadStroke.normal;
+        const context =
+          contextIds.has(sourceId) && !routeVisible
+            ? contextRoadStyle(road, 14, !!layers.imagery, !!layers.status, isRoadSelected, appearance.networkOpacity)
+            : null;
+        const addLine = (color: THREE.ColorRepresentation, width: number, casing: boolean): void => {
+          for (const geometry of geometries) {
+            const opacity = routeVisible || isRoadSelected || hasWarning ? 1 : appearance.networkOpacity;
+            const material = stabiliseSurfaceLine(
+              new LineMaterial({
+                color: context ? (casing ? context.casing : context.color) : color,
+                linewidth: context ? (casing ? context.casingWidth : context.weight) : width,
+                depthTest: true,
+                depthWrite: false,
+                transparent: true,
+                opacity: context ? context.opacity * (casing ? 0.7 : 1) : opacity,
+                dashed: !casing && !guided && (context ? context.dashed : hasWarning && condition !== 'blocked'),
+                dashSize: 100,
+                gapSize: 70
+              })
+            );
+            material.resolution.set(options.resolution?.width ?? 1440, options.resolution?.height ?? 900);
+            if (hasWarning && !casing) {
+              const materials: LineMaterial[] = (rootGroup.userData.warningMaterials ??= []);
+              materials.push(material);
+            }
+            const line = new Line2(geometry, material);
+            if (material.dashed) line.computeLineDistances();
+            const order = hasWarning
+              ? mapLayerOrder.roadStatus
+              : routeVisible || isRoadSelected
+                ? mapLayerOrder.route
+                : mapLayerOrder.roads;
+            line.renderOrder = order * 2 + (casing ? 0 : 0.2);
+            if (!hasWarning && !routeVisible && !isRoadSelected) setDrawingLayer(line, 'roads', casing ? 0 : 0.2);
+            line.userData = {
+              ...line.userData,
+              type: 'road',
+              id: sourceId,
+              segmentId: road.id,
+              casing,
+              context: contextIds.has(sourceId)
+            };
+            roadGroup.add(line);
           }
-          const line = new Line2(geometry, material);
-          if (material.dashed) line.computeLineDistances();
-          const order = hasWarning ? mapLayerOrder.roadStatus : routeVisible || isRoadSelected ? mapLayerOrder.route : mapLayerOrder.roads;
-          line.renderOrder = order * 2 + (casing ? 0 : .2);
-          if (!hasWarning && !routeVisible && !isRoadSelected) setDrawingLayer(line, 'roads', casing ? 0 : .2);
-          line.userData = { ...line.userData, type: 'road', id: sourceId, segmentId: road.id, casing, context:contextIds.has(sourceId) };
-          roadGroup.add(line);
-        }
-      };
-      // A route-colored casing under warning dashes looks like two overlapping routes.
-      addLine(guided ? guidedRouteStyle(hasWarning).rim : hasWarning && condition === 'blocked' ? roadColors.neutralCasing : isRoadSelected ? roadColors.inspectedCasing : routeVisible && !hasWarning ? roadColors.selectedCasing : roadColors.neutralCasing,
-        guided ? guidedRouteStyle(hasWarning).rimWidth : lineWidth + (isRoadSelected ? roadStroke.inspectedCasing : roadStroke.casing), true);
-      addLine(lineColor, lineWidth, false);
-    });
+        };
+        // A route-colored casing under warning dashes looks like two overlapping routes.
+        addLine(
+          guided
+            ? guidedRouteStyle(hasWarning).rim
+            : hasWarning && condition === 'blocked'
+              ? roadColors.neutralCasing
+              : isRoadSelected
+                ? roadColors.inspectedCasing
+                : routeVisible && !hasWarning
+                  ? roadColors.selectedCasing
+                  : roadColors.neutralCasing,
+          guided
+            ? guidedRouteStyle(hasWarning).rimWidth
+            : lineWidth + (isRoadSelected ? roadStroke.inspectedCasing : roadStroke.casing),
+          true
+        );
+        addLine(lineColor, lineWidth, false);
+      }
+    );
 
     if (layers.route && selectedRoute?.status !== 'blocked') {
-      for (const {path} of selectedRoute?.approaches ?? []) {
+      for (const { path } of selectedRoute?.approaches ?? []) {
         if (!path) continue;
-        const runs = drapedRuns(terrainDrapePoints(path.points,options.surfaceFrames ?? [metadata]),roadSurfaceOffsetM);
+        const runs = drapedRuns(
+          terrainDrapePoints(path.points, options.surfaceFrames ?? [metadata]),
+          roadSurfaceOffsetM
+        );
         for (const positions of runs) {
           const geometry = surfaceLineGeometry(positions);
-          for (const rim of [true,false]) {
-            const material = stabiliseSurfaceLine(new LineMaterial({
-              color:rim ? roadColors.footRim : roadColors.foot, linewidth:rim ? 8 : 5,
-              depthTest:true,depthWrite:false,transparent:true
-            }));
-            material.resolution.set(options.resolution?.width ?? 1440,options.resolution?.height ?? 900);
-            const line = new Line2(geometry,material);
+          for (const rim of [true, false]) {
+            const material = stabiliseSurfaceLine(
+              new LineMaterial({
+                color: rim ? roadColors.footRim : roadColors.foot,
+                linewidth: rim ? 8 : 5,
+                depthTest: true,
+                depthWrite: false,
+                transparent: true
+              })
+            );
+            material.resolution.set(options.resolution?.width ?? 1440, options.resolution?.height ?? 900);
+            const line = new Line2(geometry, material);
             line.name = rim ? 'household-foot-rim' : 'household-foot-path';
-            line.renderOrder = mapLayerOrder.route*2+(rim ? .3 : .4);
+            line.renderOrder = mapLayerOrder.route * 2 + (rim ? 0.3 : 0.4);
             line.raycast = () => {};
             if (!rim) (rootGroup.userData.approachMaterials ??= []).push(material);
             roadGroup.add(line);

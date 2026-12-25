@@ -1,8 +1,8 @@
-import {roadsForHazard} from './roadHazards';
+import { roadsForHazard } from '../../domain/roads/roadHazards';
 import type { IncidentPacket } from '../../data/incidentPacket';
 import { localClock } from './sourceTime';
-import { workStatusText, type WorkEntry } from './responseWork';
-import type { ScenarioEdit } from '../access/scenarioEdits';
+import { workStatusText, type WorkEntry } from '../../domain/response/responseWork';
+import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import { roadStatusShortLabels } from '../routes/roadStatus';
 type Record = {
   id: string;
@@ -23,15 +23,13 @@ export function journalRecords(
 ): Record[] {
   const { incident } = packet;
   const offset = incident.triggeredAt.match(/(Z|[+-]\d{2}:\d{2})$/)?.[0] ?? 'Z';
-  const analysis: Record[] = incident.timeline.map(
-    ([time, vi, en, description, english], index) => ({
-      id: `analysis:${index}`,
-      at: `${incident.triggeredAt.slice(0, 10)}T${time}:00${offset}`,
-      kind: 'analysis',
-      title: [vi, en],
-      description: [description, english]
-    })
-  );
+  const analysis: Record[] = incident.timeline.map(([time, vi, en, description, english], index) => ({
+    id: `analysis:${index}`,
+    at: `${incident.triggeredAt.slice(0, 10)}T${time}:00${offset}`,
+    kind: 'analysis',
+    title: [vi, en],
+    description: [description, english]
+  }));
   const reports: Record[] = [...packet.evidence, packet.report.evidence].map((record) => ({
     id: record.id,
     at: record.receivedAt,
@@ -40,9 +38,10 @@ export function journalRecords(
     description: record.finding,
     record,
     pending: record.id === packet.report.evidence.id,
-    objectId: roadsForHazard(packet.roads,record.hazardId).length === 1
-      ? `road:${roadsForHazard(packet.roads,record.hazardId)[0].id}`
-      : `hazard:${record.hazardId}`
+    objectId:
+      roadsForHazard(packet.roads, record.hazardId).length === 1
+        ? `road:${roadsForHazard(packet.roads, record.hazardId)[0].id}`
+        : `hazard:${record.hazardId}`
   }));
   const work: Record[] = entries.map((entry) => ({
     id: entry.id,
@@ -75,15 +74,23 @@ export function journalRecords(
       id: `edit:${edit.id}`,
       at: edit.at,
       kind: 'revision',
-      title: c.kind === 'status'
-        ? [`${edit.target.name}: từ ${roadStatusShortLabels[c.from][0].toLocaleLowerCase('vi-VN')} sang ${roadStatusShortLabels[c.to][0].toLocaleLowerCase('vi-VN')}`,
-          `${edit.target.name}: ${roadStatusShortLabels[c.from][1].toLocaleLowerCase('en-GB')} to ${roadStatusShortLabels[c.to][1].toLocaleLowerCase('en-GB')}`]
-        : c.kind === 'properties' && c.to.observation === 'reported' && c.from.observation !== 'reported'
-          ? [`${edit.target.name}: xác nhận tại hiện trường`, `${edit.target.name}: confirmed on site`]
-          : [`Sửa dữ liệu: ${edit.target.name}`, `Data edit: ${edit.target.name}`],
-      description: [`${edit.author.name}${undo[0]}${edit.note ? `. ${edit.note}` : ''}`,
-        `${edit.author.name}${undo[1]}${edit.note ? `. ${edit.note}` : ''}`],
-      objectId: edit.target.type === 'community' ? undefined : `${edit.target.type === 'site' ? 'poi' : edit.target.type}:${edit.target.id}`
+      title:
+        c.kind === 'status'
+          ? [
+              `${edit.target.name}: từ ${roadStatusShortLabels[c.from][0].toLocaleLowerCase('vi-VN')} sang ${roadStatusShortLabels[c.to][0].toLocaleLowerCase('vi-VN')}`,
+              `${edit.target.name}: ${roadStatusShortLabels[c.from][1].toLocaleLowerCase('en-GB')} to ${roadStatusShortLabels[c.to][1].toLocaleLowerCase('en-GB')}`
+            ]
+          : c.kind === 'properties' && c.to.observation === 'reported' && c.from.observation !== 'reported'
+            ? [`${edit.target.name}: xác nhận tại hiện trường`, `${edit.target.name}: confirmed on site`]
+            : [`Sửa dữ liệu: ${edit.target.name}`, `Data edit: ${edit.target.name}`],
+      description: [
+        `${edit.author.name}${undo[0]}${edit.note ? `. ${edit.note}` : ''}`,
+        `${edit.author.name}${undo[1]}${edit.note ? `. ${edit.note}` : ''}`
+      ],
+      objectId:
+        edit.target.type === 'community'
+          ? undefined
+          : `${edit.target.type === 'site' ? 'poi' : edit.target.type}:${edit.target.id}`
     };
   });
   return [...analysis, ...reports, ...work, ...revision, ...changes].sort(

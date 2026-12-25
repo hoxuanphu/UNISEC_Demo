@@ -1,10 +1,18 @@
 import type { MapContextGeometry } from './contextGeometry';
 import type { ImageryRaster } from '../imagery/analysisImagery';
 import type { MutableRefObject } from 'react';
-import type { AnalysisArea, Community, Hazard, Locale, ResponseSite, RoadSegment, ScenarioRoute } from '../../types/dear';
+import type {
+  AnalysisArea,
+  Community,
+  Hazard,
+  Locale,
+  ResponseSite,
+  RoadSegment,
+  ScenarioRoute
+} from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import type { LayerAppearance } from './layerAppearance';
-import type { LocalRoadAreaLink } from '../route-film/localNetwork';
+import type { LocalRoadAreaLink } from '../../data/localNetwork';
 
 /** Shared display contract. It contains no Leaflet or Three.js objects. */
 export type MapScene = {
@@ -55,16 +63,18 @@ export type BasemapState = {
 
 export type ViewControls = {
   /** Projected footprint at the camera target's elevation, updated only as the view changes. */
-  getVisibleArea?: () => ReadonlyArray<{x:number;y:number}>;
+  getVisibleArea?: () => ReadonlyArray<{ x: number; y: number }>;
   subscribeView?: (listener: () => void) => () => void;
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
-  frameProjected?: (points: Array<{x:number;y:number}>, inset?: {right?:number;bottom?:number}) => void;
+  frameProjected?: (points: Array<{ x: number; y: number }>, inset?: { right?: number; bottom?: number }) => void;
   retryBasemap: () => void;
   setOrbit?: (enabled: boolean) => void;
   /** Centre a point in the part of the map not covered by floating panels (`inset` in px). */
   focusProjected: (point: { x: number; y: number }, inset?: { right?: number }) => void;
+  /** Pan without changing zoom or terrain viewing angle. Used by the overview map. */
+  panProjected?: (point: { x: number; y: number }, inset?: { right?: number }) => void;
   /** Route flyover playback and video export (3D only). */
   flyover?: import('../../terrain/flyover/flyoverController').FlyoverControls;
 };
@@ -73,22 +83,22 @@ export type ViewControls = {
 export type RescueCoverage = {
   layers?: import('../presence/rescueCoverage').CoverageLayers;
   onOpenLayers?: () => void;
-  selected?: () => { point: {x:number;y:number}; label: string } | null;
+  selected?: () => { point: { x: number; y: number }; label: string } | null;
   spots: () => readonly import('../presence/rescueCoverage').CoverageSpot[];
-  rescued: () => ReadonlyArray<{x:number;y:number}>;
+  rescued: () => ReadonlyArray<{ x: number; y: number }>;
   subscribe: (listener: () => void) => () => void;
   /** Projected points the coverage view frames: the commune. */
-  focus: ReadonlyArray<{x:number;y:number}>;
+  focus: ReadonlyArray<{ x: number; y: number }>;
 };
 
 export type MapDisplayProps = {
   locale?: Locale;
   /** Location rendering is read-only; scenario signals never change GPS evidence or road assessments. */
-  selectedDeviceId?: string|null;
+  selectedDeviceId?: string | null;
   /** The phone's own device in the feed, drawn as "You"; and the way the phone faces, in degrees from north. */
-  selfDeviceId?: string|null;
-  selfHeading?: number|null;
-  onSelectDevice?: (id:string)=>void;
+  selfDeviceId?: string | null;
+  selfHeading?: number | null;
+  onSelectDevice?: (id: string) => void;
   deviceFeed?: import('../tracking/deviceFeed').LocationFeed | null;
   routeSimulation?: import('../routes/routeSimulation').RouteSimulation | null;
   /** Choosing route endpoints takes priority over feature inspection. */
@@ -99,7 +109,7 @@ export type MapDisplayProps = {
   roadAreaLinks?: LocalRoadAreaLink[];
   showRoadAreaLinks?: boolean;
   selectedContextAreaId?: string | null;
-  onSelectContextArea?: (id:string)=>void;
+  onSelectContextArea?: (id: string) => void;
   /** Resident map: other unblocked routes, tappable to choose, and closure signs on blocked roads. */
   alternativeRoutes?: import('../../types/dear').ScenarioRoute[];
   onChooseRoute?: (id: string) => void;

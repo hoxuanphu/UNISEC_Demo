@@ -20,14 +20,14 @@ def run(url, chrome, captures):
         page.on('pageerror',lambda error:errors.append(str(error)))
         page.goto(url+'/?map=2d&workspace=geodata&offline=1')
         gis_task(page)
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
-        page.get_by_role('button',name='Tìm ảnh',exact=True).click()
-        expect(page.get_by_role('alert')).to_contain_text('AOI')
+        gis_task(page, 'imagery')
+        expect(page.get_by_role('button',name='Tìm ảnh',exact=True)).to_be_disabled()
+        expect(page.get_by_role('button',name='Vẽ vùng tìm ảnh',exact=True)).to_be_visible()
         paste(page,AOI,'aoi')
         before=json.loads(reviewed_records_json(page))
         surface=page.locator('.geodata-map-surface')
         initial=surface.bounding_box()
-        gis_task(page, 'aoi')
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Vẽ hình chữ nhật',exact=True).click()
         assert surface.bounding_box() == initial, 'Starting a drawing moved the map'
         surface.click(position={'x':180,'y':140})
@@ -41,7 +41,7 @@ def run(url, chrome, captures):
         page.get_by_role('button',name='Làm lại GIS',exact=True).click()
         page.get_by_role('button',name='Hoàn tác GIS',exact=True).click(); reviewed_records(page)
         # Edit through precise coordinates. Invalid geometry never overwrites the saved AOI.
-        page.get_by_role('tab',name='Vùng quan tâm',exact=True).click()
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Sửa ranh giới',exact=True).first.click()
         expect(page.locator('.geodata-vertex')).to_have_count(4)
         page.get_by_role('spinbutton',name='Kinh độ',exact=True).fill('103.95')
@@ -80,7 +80,7 @@ def run(url, chrome, captures):
         page.get_by_role('button',name='Hoàn tác GIS',exact=True).click(); reviewed_records(page)
         page.keyboard.press('Escape')
         # Selected scenes remain selected when visibility, filters and panel widths change.
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Tìm ảnh',exact=True).click()
         expect(page.locator('.catalog-results li').first).to_be_visible()
         rows=page.locator('.catalog-results li')
@@ -98,9 +98,10 @@ def run(url, chrome, captures):
         selection=json.loads(Path(output.value.path()).read_text(encoding='utf-8'))
         assert len(selection['scenes'])==2 and selection['rasterLoaded'] is False
         assert selection['catalogSource']['provider']=='Copernicus Data Space Ecosystem'
-        page.get_by_role('tab',name='Lớp',exact=True).click()
+        gis_task(page, 'data')
+        gis_task(page, 'imagery')
         page.get_by_role('checkbox',name='Phạm vi ảnh tìm được',exact=True).uncheck()
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         expect(page.locator('.catalog-selection h2')).to_contain_text('2')
         page.get_by_role('button',name='Lưu phạm vi vào lớp',exact=True).click()
         expect(page.locator('.geodata-layers li')).to_have_count(3)
@@ -108,10 +109,10 @@ def run(url, chrome, captures):
         page.locator('.geodata-layers li').nth(2).locator('.geodata-feature').click()
         expect(page.locator('.geodata-layers li').nth(2)).to_have_class('is-selected')
         expect(page.locator('.geodata-scene-detail')).to_have_count(0)
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Lưu phạm vi vào lớp',exact=True).click()
         expect(page.locator('.geodata-layers li')).to_have_count(3)
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         page.get_by_role('combobox',name='Bộ sản phẩm',exact=True).select_option('optical')
         page.get_by_role('button',name='Tìm ảnh',exact=True).click()
         page.locator('.catalog-results button').first.click()
@@ -123,14 +124,14 @@ def run(url, chrome, captures):
             for theme in ['light','dark']:
                 page.evaluate('(theme)=>document.documentElement.dataset.theme=theme',theme)
                 page.wait_for_timeout(200)
-                assert page.locator('#geo-panel-scenes input[type=date]').first.evaluate('node=>getComputedStyle(node).colorScheme') == theme
+                assert page.locator('#geo-panel-imagery input[type=date]').first.evaluate('node=>getComputedStyle(node).colorScheme') == theme
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,theme)
                 # Theme colours transition; wait until the control settles on the surface paint
                 # instead of sampling a mid-transition frame.
                 page.wait_for_function('''()=>{
-                  const node=document.querySelector('.geodata-snap input');
+                  const node=document.querySelector('#geo-panel-imagery input[type=date]');
                   const paint=document.createElement('span');
-                  paint.style.backgroundColor='var(--ws-surface)';node.parentElement.append(paint);
+                  paint.style.backgroundColor='var(--ws-raised)';node.parentElement.append(paint);
                   const matches=getComputedStyle(node).backgroundColor===getComputedStyle(paint).backgroundColor;
                   paint.remove();return matches;
                 }''',timeout=3000)
@@ -142,7 +143,7 @@ def run(url, chrome, captures):
         expect(page.locator('.geodata-scene-detail')).to_have_count(0)
         expect(surface).to_be_visible()
         page.set_viewport_size({'width':1440,'height':900})
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         page.locator('.catalog-results button').first.click()
         page.get_by_role('button',name='Đóng thông tin ảnh',exact=True).click()
         separator=page.get_by_role('separator')
@@ -154,14 +155,14 @@ def run(url, chrome, captures):
         publish_draft(page)
         page.reload()
         gis_task(page)
-        page.get_by_role('tab',name='Ảnh vệ tinh',exact=True).click()
+        gis_task(page, 'imagery')
         expect(page.get_by_role('alert')).to_contain_text('Không tải được danh mục ảnh')
         context.unroute('**/catalog/che-tao.json')
         page.get_by_role('button',name='Thử lại',exact=True).click()
         expect(page.get_by_role('button',name='Tìm ảnh',exact=True)).to_be_visible()
         expect(page.locator('.catalog-selection h2')).to_contain_text('2')
         # KML annotations and empty altitude fields must not invalidate an otherwise valid import.
-        page.get_by_role('tab',name='Lớp',exact=True).click()
+        gis_task(page, 'data')
         page.get_by_role('button',name='Nhập dữ liệu',exact=True).click()
         page.locator('#geodata-import-fields select').select_option('auto')
         count=page.locator('.geodata-layers li').count()
@@ -191,10 +192,10 @@ def run(url, chrome, captures):
         page.locator(f'[data-geodata-id="{aoi_id}"] .geodata-feature').click()
         page.get_by_role('button',name='Xem trên bản đồ',exact=True).click()
         page.wait_for_function("!document.querySelector('.leaflet-zoom-anim')")
-        gis_task(page, 'aoi')
-        page.get_by_role('checkbox',name='Hút vào điểm gần',exact=True).check()
-        page.get_by_role('tab',name='Vùng quan tâm',exact=True).click()
+        gis_task(page, 'imagery')
+        gis_task(page, 'imagery')
         page.get_by_role('button',name='Sửa ranh giới',exact=True).first.click()
+        page.get_by_role('checkbox',name='Hút vào điểm gần',exact=True).check()
         box=settled_box(page,'.geodata-vertex')
         target=settled_box(page,'.leaflet-points-pane path')
         page.mouse.move(box['x']+6,box['y']+6);page.mouse.down()

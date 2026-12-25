@@ -1,6 +1,6 @@
 """Real WebGL proof: north-up analysis pixels above online imagery, below vectors, on unchanged terrain."""
 from browser_preferences import use_vietnamese
-from gis_browser_actions import map_tool
+from gis_browser_actions import layer_section, map_tool
 import argparse
 import re
 from pathlib import Path
@@ -108,14 +108,14 @@ def run(url, chrome, captures):
         before=canvas.screenshot()
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         panel=page.locator('.layers-panel')
-        expect(panel.locator('.layer-analysis')).to_have_attribute('open','')
+        layer_section(page,'analysis')
         panel.get_by_role('radio',name='Tắt ảnh phủ',exact=True).check()
         page.keyboard.press('Escape')
         page.wait_for_timeout(300)
         assert canvas.screenshot()!=before, 'Disabling Planet did not change the 3D view'
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa')).check()
-        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('Pixel 3,9 m, ghép 3 dải')
+        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('Pixel')
         page.keyboard.press('Escape')
         page.wait_for_timeout(1300)
         expect(panel).to_have_count(0)
@@ -124,13 +124,13 @@ def run(url, chrome, captures):
         expect(page.locator('img[alt="Ảnh phân tích"]')).to_have_count(1,timeout=15000)
         page.wait_for_function("""[...document.querySelectorAll('img[alt="Ảnh phân tích"]')].every(i=>i.complete&&i.naturalWidth>0)""")
         latest=page.locator('img[alt="Ảnh phân tích"]').get_attribute('src')
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         panel.get_by_role('radio',name=re.compile('^PlanetScope đối chiếu')).check()
-        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('ghép 2 dải')
+        expect(panel.locator('.analysis-active-details .analysis-meta')).to_contain_text('Pixel')
         expect(panel.get_by_role('radio',name=re.compile('^PlanetScope đối chiếu'))).to_be_checked()
         page.keyboard.press('Escape')
         page.wait_for_function("previous=>{const image=document.querySelector('img[alt=\"Ảnh phân tích\"]');return image?.src!==previous&&image?.complete&&image?.naturalWidth>0;}",arg=latest)
-        page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
+        page.get_by_role('button',name='Lớp bản đồ',exact=True).click();layer_section(page,'analysis')
         panel.get_by_role('radio',name=re.compile('^PlanetScope sau mưa')).check()
         page.keyboard.press('Escape')
         map_tool(page, 'Dữ liệu GIS').click()

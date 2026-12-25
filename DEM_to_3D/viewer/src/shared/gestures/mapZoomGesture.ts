@@ -11,12 +11,15 @@ const inside = (element: Element, x: number, y: number) => {
  */
 export function keepZoomOnMap(root: Document = document): () => void {
   const onWheel = (event: WheelEvent) => {
-    if (!event.ctrlKey && !event.metaKey) return;
     if (event.defaultPrevented) return; // The map itself has taken it.
     const target = event.target instanceof Element ? event.target : null;
+    // Symbols have nothing to scroll: a plain wheel over one zooms too. Cards keep their own scroll.
+    if (!event.ctrlKey && !event.metaKey && !target?.closest('.map-pin, .tracked-device')) return;
     const area = target?.closest('.map-area, .route-film-map');
     if (!area) return;
-    const surface = [...area.querySelectorAll('.leaflet-container, canvas')].find(element => inside(element, event.clientX, event.clientY));
+    const surface = [...area.querySelectorAll('.leaflet-container, canvas')].find((element) =>
+      inside(element, event.clientX, event.clientY)
+    );
     if (!surface) return;
     event.preventDefault();
     if (surface.contains(target)) return;
@@ -24,8 +27,8 @@ export function keepZoomOnMap(root: Document = document): () => void {
   };
   // Safari reports trackpad pinch as gesture events.
   const onGesture = (event: Event) => {
-    const target=event.target instanceof Element?event.target:null;
-    if(target?.closest('.map-area,.route-film-map'))event.preventDefault();
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('.map-area,.route-film-map')) event.preventDefault();
   };
   root.addEventListener('wheel', onWheel, { passive: false });
   root.addEventListener('gesturestart', onGesture);

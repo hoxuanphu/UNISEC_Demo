@@ -69,7 +69,7 @@ def run(url, chrome, duration, output, interval=30, heap_snapshot=None):
                 page.get_by_role('button', name='Thu nhỏ', exact=True).click()
                 page.get_by_role('button', name='Chuyển sang 2D', exact=True).click()
                 page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-                page.get_by_role('button', name='Xem chi tiết', exact=True).click()
+                page.locator('.notification-popover .notification-rescue-row').filter(has_text='Báo cáo').click()
                 page.get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
                 page.locator('.decision-tabs button').first.click()
                 expect(page.locator('.route-action')).to_contain_text('Không sử dụng tuyến này')

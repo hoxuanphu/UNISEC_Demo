@@ -21,6 +21,7 @@ def run(url, chrome=None):
     manifest.pop('terrainContext', None)
     manifest.pop('analysisImagery', None)
     manifest.pop('fieldPhotos', None)
+    manifest.pop('roadNetwork', None)
     packet['incident']['id'] = 'INC-ALTERNATE'
     packet['incident']['title'] = ['Sự kiện kiểm thử', 'Test incident']
     packet['datasetVersion'] = 'alternate-v1'
@@ -102,7 +103,7 @@ def run(url, chrome=None):
         page.goto(url+'/?map=2d&offline=1')
         page.get_by_role('button',name='Vào ứng dụng',exact=True).click()
         expect(page.locator('.citizen-header')).to_contain_text('Xã kiểm thử')
-        page.locator('.citizen-mobile-switch').get_by_role('button',name='Thông tin đường',exact=True).click()
+        page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click()
         expect(page.locator('.citizen-village')).to_be_visible()
         expect(page.get_by_role('button',name='Trong xã',exact=True)).to_have_count(0)
         assert not local_requests,local_requests
@@ -118,8 +119,8 @@ def run(url, chrome=None):
         expect(page.locator('.incident-context-revision time')).to_have_count(0)
         expect(page.locator('.map-pin')).to_have_count(0)
         context.close()
-        # A corporate download filter must identify the blocked file; Retry recovers
-        # the same dataset after access is restored, rather than substituting data.
+        # A corporate download filter must identify the blocked file while the map
+        # stays usable; Retry fetches the elevations once access is restored.
         context=browser.new_context()
         blocked=[True]
         def filter_grid(route):
@@ -128,12 +129,15 @@ def run(url, chrome=None):
         context.route('**/terrain/*.grid.bin',filter_grid)
         page=context.new_page();page.goto(url+'/?map=2d&demoRole=manager&lang=en')
         alert=page.get_by_role('alert')
-        expect(alert).to_contain_text('HTTP 403',timeout=25000)
+        expect(alert).to_contain_text('(403)',timeout=25000)
         expect(alert).to_contain_text('.grid.bin')
-        expect(page.locator('.map-pin')).to_have_count(0)
+        expect(page.locator('.map-pin').first).to_be_attached(timeout=30000)
         blocked[0]=False
-        alert.get_by_role('button',name='Retry',exact=True).click()
-        expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
+        with page.expect_response(lambda response:response.url.endswith('.grid.bin') and response.ok):
+            alert.get_by_role('button',name='Retry',exact=True).click()
+        expect(alert).to_have_count(0)
+        page.get_by_role('button',name='Switch to 3D',exact=True).click()
+        expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=60000)
         context.close(); browser.close()
     print('Dataset selection passed: configured manifest, distinct AOI/road state, matching JSON export, no default fallback and contextual navigation.')
 

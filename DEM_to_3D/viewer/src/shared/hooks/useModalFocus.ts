@@ -1,19 +1,13 @@
 import { isSelectPickerEvent } from '../ui/selectKeyboard';
 import { useEffect, useRef, type RefObject } from 'react';
 
-export function useModalFocus(
-  root: RefObject<HTMLElement>,
-  modalKey: string | null,
-  onClose: () => void
-): void {
+export function useModalFocus(root: RefObject<HTMLElement>, modalKey: string | null, onClose: () => void): void {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
   useEffect(() => {
     if (!modalKey) return;
-    const dialog = root.current?.querySelector<HTMLElement>(
-      '[aria-modal="true"]'
-    );
+    const dialog = root.current?.querySelector<HTMLElement>('[aria-modal="true"]');
     if (!dialog) return;
     const previous = document.activeElement as HTMLElement | null;
     const focusable = () =>
@@ -27,11 +21,7 @@ export function useModalFocus(
     const onKeyDown = (event: KeyboardEvent) => {
       // Let a nested native photo dialog own Escape and its focus cycle.
       if ((event.target as HTMLElement)?.closest('dialog[open]')) return;
-      if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        !isSelectPickerEvent(event)
-      ) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !isSelectPickerEvent(event)) {
         event.preventDefault();
         closeRef.current();
       } else if (event.key === 'Tab') {
@@ -40,9 +30,7 @@ export function useModalFocus(
         const last = items[items.length - 1] ?? dialog;
         if (
           !dialog.contains(document.activeElement) ||
-          (event.shiftKey
-            ? document.activeElement === first
-            : document.activeElement === last)
+          (event.shiftKey ? document.activeElement === first : document.activeElement === last)
         ) {
           event.preventDefault();
           (event.shiftKey ? last : first).focus();

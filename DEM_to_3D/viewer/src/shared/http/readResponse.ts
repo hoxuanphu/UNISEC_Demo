@@ -1,7 +1,16 @@
 /** Preserve the resource and HTTP status for actionable startup diagnostics. */
 export class DataRequestError extends Error {
-  constructor(public readonly url: string, public readonly status?: number, cause?: unknown) {
-    super(status ? `Data request failed (${status}): ${url}` : `Data request failed: ${url}${cause instanceof Error ? ` (${cause.message})` : ''}`, {cause});
+  constructor(
+    public readonly url: string,
+    public readonly status?: number,
+    cause?: unknown
+  ) {
+    super(
+      status
+        ? `Data request failed (${status}): ${url}`
+        : `Data request failed: ${url}${cause instanceof Error ? ` (${cause.message})` : ''}`,
+      { cause }
+    );
     this.name = 'DataRequestError';
   }
 }
@@ -30,19 +39,13 @@ export async function readResponse(url: string, signal?: AbortSignal, timeoutMs 
 }
 
 /**
- * Download a large binary (terrain meshes) with byte progress. Slow links may take longer than
- * any fixed budget, so the request is cancelled only when the transfer stalls.
+ * Download a large binary (elevation grids). Slow links may take longer than any fixed budget,
+ * so the request is cancelled only when the transfer stalls.
  */
 export async function readBinary(
   url: string,
-  options: {
-    signal?: AbortSignal;
-    expectedBytes?: number;
-    idleMs?: number;
-    onProgress?: (fraction: number) => void;
-  } = {}
+  { signal, idleMs = 20000 }: { signal?: AbortSignal; idleMs?: number } = {}
 ): Promise<ArrayBuffer> {
-  const { signal, expectedBytes = 0, idleMs = 20000, onProgress } = options;
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   signal?.addEventListener('abort', abort, { once: true });
@@ -55,15 +58,10 @@ export async function readBinary(
   try {
     controller.signal.throwIfAborted();
     arm();
-    const response = await fetch(url, { signal: controller.signal });
+    // Map symbols, roads and imagery go first on a shared connection.
+    const response = await fetch(url, { signal: controller.signal, priority: 'low' });
     if (!response.ok) throw new DataRequestError(url, response.status);
-    // The manifest size is the decoded size; Content-Length may describe a compressed body.
-    const total = expectedBytes || Number(response.headers.get('Content-Length')) || 0;
-    if (!response.body) {
-      const bytes = await response.arrayBuffer();
-      onProgress?.(1);
-      return bytes;
-    }
+    if (!response.body) return await response.arrayBuffer();
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let loaded = 0;
@@ -73,7 +71,6 @@ export async function readBinary(
       chunks.push(value);
       loaded += value.byteLength;
       arm();
-      if (total) onProgress?.(Math.min(1, loaded / total));
     }
     controller.signal.throwIfAborted();
     const bytes = new Uint8Array(loaded);
@@ -82,7 +79,6 @@ export async function readBinary(
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    onProgress?.(1);
     return bytes.buffer;
   } finally {
     clearTimeout(timer);

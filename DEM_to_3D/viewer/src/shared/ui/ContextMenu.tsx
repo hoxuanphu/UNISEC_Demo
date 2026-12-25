@@ -49,7 +49,8 @@ export function ContextMenu({
   }, [request]);
   const close = useCallback(() => {
     onClose();
-    if (restore.current instanceof HTMLElement && restore.current.isConnected) restore.current.focus({ preventScroll: true });
+    if (restore.current instanceof HTMLElement && restore.current.isConnected)
+      restore.current.focus({ preventScroll: true });
   }, [onClose]);
   useEffect(() => {
     const outside = (event: Event) => {
@@ -80,7 +81,8 @@ export function ContextMenu({
     const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
     if (!buttons.length) return;
     const index = buttons.indexOf(from as HTMLButtonElement);
-    const next = step === 'first' ? 0 : step === 'last' ? buttons.length - 1 : (index + step + buttons.length) % buttons.length;
+    const next =
+      step === 'first' ? 0 : step === 'last' ? buttons.length - 1 : (index + step + buttons.length) % buttons.length;
     buttons[next].focus();
   };
   if (!request.items.some((item) => item !== 'separator')) return null;

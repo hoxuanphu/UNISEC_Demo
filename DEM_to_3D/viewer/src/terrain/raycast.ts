@@ -5,7 +5,10 @@ let patched = false;
 
 export function enableBvh(): void {
   if (patched) return;
-  const geometryPrototype = THREE.BufferGeometry.prototype as THREE.BufferGeometry & { computeBoundsTree?: typeof computeBoundsTree; disposeBoundsTree?: typeof disposeBoundsTree };
+  const geometryPrototype = THREE.BufferGeometry.prototype as THREE.BufferGeometry & {
+    computeBoundsTree?: typeof computeBoundsTree;
+    disposeBoundsTree?: typeof disposeBoundsTree;
+  };
   geometryPrototype.computeBoundsTree = computeBoundsTree;
   geometryPrototype.disposeBoundsTree = disposeBoundsTree;
   (THREE.Mesh.prototype as THREE.Mesh & { raycast: typeof acceleratedRaycast }).raycast = acceleratedRaycast;

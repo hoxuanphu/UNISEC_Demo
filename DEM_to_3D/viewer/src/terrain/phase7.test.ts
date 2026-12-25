@@ -5,20 +5,46 @@ import { pixelToProjected, projectedToPixel } from './coordinate';
 import { createSurfaceProfile } from './profile';
 import { calculateSegmentSlopes } from './slope';
 import { validateGridBuffer, validateMetadata } from './validation';
-import { assetUrlMatchesFilename, loadTerrain, validateGltfMeshCounts } from './loadTerrain';
+import { assetUrlMatchesFilename, loadTerrainMetadata, validateGltfMeshCounts } from './loadTerrain';
 import { disposeObjectResources } from './raycast';
 import type { TerrainMetadata } from '../types/terrain';
 
 const metadata: TerrainMetadata = {
   schema_version: 1,
   asset_id: 'phase7-plane',
-  crs: { authority: 'EPSG', code: 32648, proj4: '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs', linear_unit: 'metre' },
+  crs: {
+    authority: 'EPSG',
+    code: 32648,
+    proj4: '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs',
+    linear_unit: 'metre'
+  },
   scene_axes: { x: 'east', y: 'up', z: 'negative_north' },
   world_origin: { x: 100, y: 200 },
-  grid: { file: 'phase7.grid.bin', shape: [20, 20], shape_order: 'rows_cols', dtype: 'float32', byte_order: 'little_endian', layout: 'row_major', nodata_encoding: 'nan', elevation_unit: 'metre', sampling_method: 'nearest_subsample', source_step: 1, byte_length: 1600 },
-  grid_transform: { a: 10, b: 1, c: 100, d: 0.5, e: -10, f: 200, convention: 'rasterio_affine', pixel_reference: 'center' },
+  grid: {
+    file: 'phase7.grid.bin',
+    shape: [20, 20],
+    shape_order: 'rows_cols',
+    dtype: 'float32',
+    byte_order: 'little_endian',
+    layout: 'row_major',
+    nodata_encoding: 'nan',
+    elevation_unit: 'metre',
+    sampling_method: 'nearest_subsample',
+    source_step: 1,
+    byte_length: 1600
+  },
+  grid_transform: {
+    a: 10,
+    b: 1,
+    c: 100,
+    d: 0.5,
+    e: -10,
+    f: 200,
+    convention: 'rasterio_affine',
+    pixel_reference: 'center'
+  },
   elevation: { base_elevation: 0, exaggeration: 1, normalize_base: false, min: 0, max: 300 },
-  analysis_supported: true,
+  analysis_supported: true
 };
 
 function planeElevation(x: number, y: number): number {
@@ -39,7 +65,12 @@ function makePlaneGrid(): Float32Array {
 
 describe('Phase 7 affine/profile correctness', () => {
   it('round-trips projected and raster coordinates below a quarter pixel', () => {
-    for (const [column, row] of [[0.2, 0.3], [4.25, 7.75], [15.5, 12.125], [-0.2, 4.4]]) {
+    for (const [column, row] of [
+      [0.2, 0.3],
+      [4.25, 7.75],
+      [15.5, 12.125],
+      [-0.2, 4.4]
+    ]) {
       const projected = pixelToProjected(metadata, column, row);
       const recovered = projectedToPixel(metadata, projected.x, projected.y);
       expect(Math.hypot(recovered.column - column, recovered.row - row)).toBeLessThan(0.25);
@@ -63,8 +94,8 @@ describe('Phase 7 affine/profile correctness', () => {
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const length = Math.hypot(dx, dy);
-    const expectedPercent = (0.2 * dx - 0.35 * dy) / length * 100;
-    const expectedAngle = Math.atan((0.2 * dx - 0.35 * dy) / length) * 180 / Math.PI;
+    const expectedPercent = ((0.2 * dx - 0.35 * dy) / length) * 100;
+    const expectedAngle = (Math.atan((0.2 * dx - 0.35 * dy) / length) * 180) / Math.PI;
     expect(slopes.length).toBeGreaterThan(2);
     slopes.forEach((slope) => {
       expect(Math.abs(slope.percent - expectedPercent)).toBeLessThan(0.1);
@@ -78,21 +109,36 @@ describe('Phase 7 affine/profile correctness', () => {
     const horizontalStart = { x: horizontalCenter.x - 20, y: horizontalCenter.y };
     const horizontalEnd = { x: horizontalCenter.x + 20, y: horizontalCenter.y };
     const horizontal = createSurfaceProfile(grid, metadata, horizontalStart, horizontalEnd, 5);
-    expect(horizontal.length).toBeCloseTo(Math.hypot(horizontalEnd.x - horizontalStart.x, horizontalEnd.y - horizontalStart.y), 10);
+    expect(horizontal.length).toBeCloseTo(
+      Math.hypot(horizontalEnd.x - horizontalStart.x, horizontalEnd.y - horizontalStart.y),
+      10
+    );
     expect(horizontal.azimuth).toBeCloseTo(90, 10);
 
     const verticalStart = { x: horizontalCenter.x, y: horizontalCenter.y - 20 };
     const verticalEnd = { x: horizontalCenter.x, y: horizontalCenter.y + 20 };
     const vertical = createSurfaceProfile(grid, metadata, verticalStart, verticalEnd, 5);
-    expect(vertical.length).toBeCloseTo(Math.hypot(verticalEnd.x - verticalStart.x, verticalEnd.y - verticalStart.y), 10);
+    expect(vertical.length).toBeCloseTo(
+      Math.hypot(verticalEnd.x - verticalStart.x, verticalEnd.y - verticalStart.y),
+      10
+    );
     expect(vertical.azimuth).toBeCloseTo(0, 10);
 
     const diagonalStart = pixelToProjected(metadata, 3, 3);
     const diagonalEnd = pixelToProjected(metadata, 8, 8);
     const diagonal = createSurfaceProfile(grid, metadata, diagonalStart, diagonalEnd, 5);
-    expect(diagonal.length).toBeCloseTo(Math.hypot(diagonalEnd.x - diagonalStart.x, diagonalEnd.y - diagonalStart.y), 10);
+    expect(diagonal.length).toBeCloseTo(
+      Math.hypot(diagonalEnd.x - diagonalStart.x, diagonalEnd.y - diagonalStart.y),
+      10
+    );
 
-    const short = createSurfaceProfile(grid, metadata, horizontalStart, { x: horizontalStart.x + 0.2, y: horizontalStart.y + 0.1 }, 5);
+    const short = createSurfaceProfile(
+      grid,
+      metadata,
+      horizontalStart,
+      { x: horizontalStart.x + 0.2, y: horizontalStart.y + 0.1 },
+      5
+    );
     expect(short.length).toBeCloseTo(Math.hypot(0.2, 0.1), 10);
     expect(short.samples).toHaveLength(2);
   });
@@ -105,8 +151,8 @@ describe('Phase 7 affine/profile correctness', () => {
     const start = pixelToProjected(metadata, 6, 8);
     const end = pixelToProjected(metadata, 10, 8);
     const profile = createSurfaceProfile(grid, metadata, start, end, 5);
-    expect(profile.samples.some(sample => sample.elevation === undefined)).toBe(true);
-    expect(profile.samples.some(sample => Boolean(sample.gapFilled))).toBe(false);
+    expect(profile.samples.some((sample) => sample.elevation === undefined)).toBe(true);
+    expect(profile.samples.some((sample) => Boolean(sample.gapFilled))).toBe(false);
     expect(profile.segments.length).toBeGreaterThan(1);
   });
 });
@@ -116,7 +162,9 @@ describe('Phase 7 asset and lifecycle hardening', () => {
     expect(() => validateMetadata({ ...metadata, world_origin: { x: 1, y: 2, z: 3 } })).toThrow(/world_origin/);
     expect(() => validateGridBuffer(metadata, new ArrayBuffer(4))).toThrow(/byte length/);
     expect(() => validateMetadata({ ...metadata, grid: { ...metadata.grid, file: '../outside.bin' } })).toThrow(/file/);
-    expect(() => validateMetadata({ ...metadata, mesh: { file: '../outside.glb', vertex_count: 1, triangle_count: 1 } })).toThrow(/mesh/);
+    expect(() =>
+      validateMetadata({ ...metadata, mesh: { file: '../outside.glb', vertex_count: 1, triangle_count: 1 } })
+    ).toThrow(/mesh/);
     expect(() => validateMetadata({ ...metadata, mesh: null })).toThrow(/mesh/);
   });
 
@@ -135,7 +183,9 @@ describe('Phase 7 asset and lifecycle hardening', () => {
       throw new Error(`unexpected sidecar fetch: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
-    await expect(loadTerrain({ glb: '/phase7.glb', metadata: '/phase7.terrain.json', grid: '/wrong.grid.bin' })).rejects.toThrow(/grid.file/);
+    await expect(loadTerrainMetadata({ metadata: '/phase7.terrain.json', grid: '/wrong.grid.bin' })).rejects.toThrow(
+      /grid.file/
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
@@ -143,16 +193,18 @@ describe('Phase 7 asset and lifecycle hardening', () => {
   it('rejects a GLB whose geometry counts do not match metadata', () => {
     const root = new THREE.Group();
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-      0, 0, 0,
-      1, 0, 0,
-      0, 1, 0,
-    ], 3));
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
     geometry.setIndex([0, 1, 2]);
     root.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
-    expect(() => validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 4, triangle_count: 1 })).toThrow(/vertex_count/);
-    expect(() => validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 3, triangle_count: 2 })).toThrow(/triangle_count/);
-    expect(() => validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 3, triangle_count: 1 })).not.toThrow();
+    expect(() => validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 4, triangle_count: 1 })).toThrow(
+      /vertex_count/
+    );
+    expect(() => validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 3, triangle_count: 2 })).toThrow(
+      /triangle_count/
+    );
+    expect(() =>
+      validateGltfMeshCounts(root, { file: 'phase7.glb', vertex_count: 3, triangle_count: 1 })
+    ).not.toThrow();
   });
 
   it('disposes geometry, materials, textures, and BVH exactly once across repeated asset unloads', () => {

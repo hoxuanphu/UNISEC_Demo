@@ -8,10 +8,7 @@ const labels: Record<ObservationKind, [string, string]> = {
   help: ['Cần cứu hộ', 'Needs rescue'],
   other: ['Ghi nhận khác', 'Other observation']
 };
-export function observationLabel(
-  kind: ObservationKind,
-  locale: Locale
-): string {
+export function observationLabel(kind: ObservationKind, locale: Locale): string {
   return labels[kind][locale === 'vi' ? 0 : 1];
 }
 export function observationColor(kind: ObservationKind): string {

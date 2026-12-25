@@ -1,3 +1,4 @@
+import { translator } from '../i18n/translate';
 import { useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from './UiIcon';
@@ -25,12 +26,10 @@ export function EditableTitle({
   const renameButton = useRef<HTMLButtonElement>(null);
   const finish = () => {
     setEditing(false);
-    requestAnimationFrame(() =>
-      renameButton.current?.focus({ preventScroll: true })
-    );
+    requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
   };
   const Heading = headingLevel === 2 ? 'h2' : 'h1';
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [editing, setEditing] = useState(false),
     [vi, setVi] = useState(names[0]),
     [en, setEn] = useState(names[1]),
@@ -63,10 +62,7 @@ export function EditableTitle({
       aria-labelledby={id}
       onSubmit={(event) => {
         event.preventDefault();
-        const next: [string, string] = [
-          vi.trim(),
-          (bilingual ? en : vi).trim() || vi.trim()
-        ];
+        const next: [string, string] = [vi.trim(), (bilingual ? en : vi).trim() || vi.trim()];
         if (!next[0]) return;
         if (onRename?.(next)) finish();
         else setFailed(true);
@@ -84,29 +80,15 @@ export function EditableTitle({
       </Heading>
       <label>
         {bilingual ? t('Tên tiếng Việt', 'Vietnamese name') : t('Tên', 'Name')}
-        <input
-          autoFocus
-          required
-          maxLength={160}
-          value={vi}
-          onChange={(event) => setVi(event.target.value)}
-        />
+        <input autoFocus required maxLength={160} value={vi} onChange={(event) => setVi(event.target.value)} />
       </label>
       {bilingual && (
         <label>
           {t('Tên tiếng Anh', 'English name')}
-          <input
-            maxLength={160}
-            value={en}
-            onChange={(event) => setEn(event.target.value)}
-          />
+          <input maxLength={160} value={en} onChange={(event) => setEn(event.target.value)} />
         </label>
       )}
-      {failed && (
-        <p role="alert">
-          {t('Không lưu được tên.', 'Could not save the name.')}
-        </p>
-      )}
+      {failed && <p role="alert">{t('Không lưu được tên.', 'Could not save the name.')}</p>}
       <div className="editable-title-actions">
         <button type="submit" className="button primary">
           {t('Lưu', 'Save')}

@@ -1,16 +1,10 @@
 import type { Dispatch } from 'react';
-import type { ScenarioEdit } from '../features/access/scenarioEdits';
+import type { ScenarioEdit } from '../domain/response/scenarioEdits';
 import type { IncidentPacket } from '../data/incidentPacket';
-import type { IncidentWorkspaceSnapshot } from '../features/incident/deriveIncidentWorkspace';
+import type { IncidentWorkspaceSnapshot } from '../domain/response/deriveIncidentWorkspace';
 import type { Community, Locale, ScenarioRoutePair } from '../types/dear';
-import type {
-  ResponseWork,
-  WorkEntry
-} from '../features/incident/responseWork';
-import type {
-  NavigationAction,
-  WorkspaceNavigation
-} from './workspaceNavigation';
+import type { ResponseWork, WorkEntry } from '../domain/response/responseWork';
+import type { NavigationAction, WorkspaceNavigation } from './workspaceNavigation';
 
 export type ResponsePanelProps = {
   locale: Locale;
@@ -39,11 +33,7 @@ export type ResponsePanelProps = {
   onToggleProfile: () => void;
   onChangeRoute: (type: 'candidate' | 'direct') => void;
   onSelectRouteSection: (id: string | null) => void;
-  onSelectCommunity: (
-    id: string,
-    routeType?: 'candidate' | 'direct',
-    sectionId?: string
-  ) => void;
+  onSelectCommunity: (id: string, routeType?: 'candidate' | 'direct', sectionId?: string) => void;
   onInspectObject: (id: string) => void;
   onRevealPanel: () => void;
   onResetTools: () => void;

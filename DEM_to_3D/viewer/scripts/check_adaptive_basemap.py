@@ -28,7 +28,7 @@ def run(base, chrome):
             # The initial overview also uses the web source, without a zoom gesture.
             page.wait_for_function("""()=>performance.getEntriesByType('resource').some(e=>e.name.includes('/World_Imagery/'))""",timeout=30000)
             assert remote,'No automatic Internet imagery at overview'
-            page.locator('.incident-landslide-row').first.click()
+            page.locator('.incident-landslide-row[data-map-preview^="hazard:"]').first.click()
             detail=page.locator('#response-details')
             expect(detail.locator('.field-photo-strip-grid img')).to_have_count(4,timeout=30000)
             heading=detail.locator('h1,h2').first.inner_text()

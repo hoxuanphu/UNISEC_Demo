@@ -1,4 +1,4 @@
-"""Verify role changes use the full desktop viewport and a working mobile resident view."""
+"""Verify role changes use desktop coordination and a working mobile resident view."""
 import argparse,json
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
@@ -17,14 +17,13 @@ def run(base,chrome=None,captures=None):
         page.get_by_role('radio',name='Response coordinator',exact=False).check()
         page.get_by_role('button',name='Enter app',exact=True).click()
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
-        assert page.evaluate('document.fullscreenElement === null')
+        assert page.evaluate('document.fullscreenElement===null'),'Signing in must not take over the screen'
         switch=page.locator('.app-header').get_by_role('button',name='Switch role',exact=True)
         expect(switch).to_have_count(0)
         page.get_by_role('button',name='Account',exact=True).click()
         expect(switch).to_be_visible()
         assert page.locator('.workspace').bounding_box()['width']==page.viewport_size['width']
         switch.click()
-        page.wait_for_function('!document.fullscreenElement')
         name=page.get_by_label('Your name',exact=True)
         expect(name).to_have_value('A Phủ')
         name.fill('A Phủ demo')
@@ -69,7 +68,7 @@ def run(base,chrome=None,captures=None):
         assert page.locator('.workspace').bounding_box()['width']==page.viewport_size['width']
         assert not errors,errors
         browser.close()
-    print('Role presentation passed: editable resident default, visible role switch, full-width coordination, mobile layout/map/form at 320–1440px, persistence and return to coordination.')
+    print('Role presentation passed: editable resident default, visible role switch, no forced fullscreen, mobile layout/map/form at 320–1440px, persistence and return to coordination.')
 
 
 if __name__=='__main__':

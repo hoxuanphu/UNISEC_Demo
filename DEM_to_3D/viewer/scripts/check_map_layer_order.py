@@ -19,8 +19,7 @@ def run(url, chrome=None, captures=None):
             return panel
         panel=layers()
         def order(): return panel.locator('[data-layer-stack]').evaluate_all('nodes=>nodes.map(n=>n.dataset.layerStack)')
-        expected=['rescue','points','lines','areas','reference','raster','basemap']
-        expect(panel.locator('.layer-rescue')).to_be_visible()
+        expected=['rescue','raster','points','lines','areas','reference','basemap']
         assert order()==expected,order()
         def ranks():
             return page.evaluate("""()=>Object.fromEntries(['reference','landslides','roads','boundary','route','roadStatus','analysis','imagery'].map(id=>[id,Number(getComputedStyle(document.querySelector('.leaflet-dear-'+id+'-pane')).zIndex)]))""")
@@ -28,9 +27,7 @@ def run(url, chrome=None, captures=None):
         assert rank['roadStatus']>rank['route']>rank['roads']
         page.reload(wait_until='domcontentloaded')
         expect(page.locator('.map-road-target').first).to_be_attached(timeout=30000)
-        panel=layers()
-        expect(panel.locator('.layer-rescue')).to_be_visible()
-        assert order()==expected
+        panel=layers();assert order()==expected
         if captures:
             captures.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(captures/'drawing-order.png'))
         panel.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()
@@ -40,8 +37,8 @@ def run(url, chrome=None, captures=None):
         end=directions.get_by_label('Điểm đến',exact=True)
         start.select_option('local:place-22');end.select_option('local:place-23')
         expect(directions.locator('.journey-result')).to_contain_text('864 m')
-        directions.get_by_label('Cách đi',exact=True).select_option('distance')
-        expect(directions.locator('.journey-result-heading')).to_contain_text('Đường ngắn nhất')
+        directions.get_by_label('Cách đi',exact=True).select_option('foot')
+        expect(directions.locator('.journey-result-heading')).to_contain_text('Phương án đi bộ')
         expect(directions.locator('.journey-access')).to_contain_text('chưa xác nhận')
         # Deliberate road hits retain the clicked identity instead of moving to a neighbour.
         directions.locator('.journey-pick').first.click()

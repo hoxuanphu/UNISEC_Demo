@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import area from '@turf/area';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -23,13 +24,10 @@ export function FieldAreas({
   onFit: (id: string) => void;
   onRemove: (id: string) => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const regions = linkedFieldAreas(records, point.id);
   return (
-    <section
-      className="field-areas"
-      aria-label={t('Vùng nghi ảnh hưởng', 'Suspected affected areas')}
-    >
+    <section className="field-areas" aria-label={t('Vùng nghi ảnh hưởng', 'Suspected affected areas')}>
       <h3>{t('Vùng nghi ảnh hưởng', 'Suspected affected areas')}</h3>
       <ul>
         {regions.map((record) => (
@@ -39,11 +37,7 @@ export function FieldAreas({
               <span>{formatArea(area(record.feature), locale)}</span>
             </div>
             <div className="geodata-actions">
-              <button
-                className="button"
-                disabled={disabled}
-                onClick={() => onFit(record.id)}
-              >
+              <button className="button" disabled={disabled} onClick={() => onFit(record.id)}>
                 {t('Xem vùng', 'Show area')}
               </button>
               {onEdit && (

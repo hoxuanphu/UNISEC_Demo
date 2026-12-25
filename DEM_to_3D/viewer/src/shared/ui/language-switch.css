@@ -1,2 +1,11 @@
-.language-switch { min-width:40px; min-height:36px; white-space:nowrap; }
-.demo-entry-brand { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.language-switch {
+  min-width: 40px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+.demo-entry-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

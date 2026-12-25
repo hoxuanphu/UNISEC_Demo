@@ -55,6 +55,11 @@
         "byteLength": 1331180,
         "sha256": "4e951bbd2c1e11689f8c567f34a7c990818716f19189fb05759e155cb1a8d1e1"
       },
+      "image": {
+        "url": "/terrain/lao_chai_v2_tex.image.png",
+        "byteLength": 501868,
+        "sha256": "0d24dc75c5de5e4fd26210d8ec221284497c047e81392fa0479da74dc9a2d1a6"
+      },
       "metadata": {
         "url": "/terrain/lao_chai_v2_tex.terrain.json",
         "byteLength": 2282,
@@ -64,13 +69,18 @@
   ],
   "analysisImagery": {
     "url": "/scenarios/che-tao/imagery/imagery.json",
-    "byteLength": 18776,
-    "sha256": "eb35c78cb961afeefdbc1eb0e79d1d8268394fd4c24ed792bfb773403547297c"
+    "byteLength": 22879,
+    "sha256": "55414395ea939b3461f86c97c8e9e28e80971edd9afb3494f93d00b08d098d86"
   },
   "fieldPhotos": {
     "url": "/scenarios/che-tao/field-photos/photos.json",
     "byteLength": 14228,
     "sha256": "a4605f02899a59c1c2149a0a48047ac081f8484c616c32ad2eb697df3575ccd8"
+  },
+  "roadNetwork": {
+    "url": "/scenarios/che-tao/local-network.json",
+    "byteLength": 806926,
+    "sha256": "3090dfac193111fe1449464d03cde3958835eaf0c443de20429ec105218d7414"
   },
   "residentPresence": {
     "url": "/scenarios/che-tao/resident-presence.json",

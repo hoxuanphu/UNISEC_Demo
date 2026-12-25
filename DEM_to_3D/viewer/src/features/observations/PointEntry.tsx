@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { GeometryInputDialog } from '../geodata/GeometryInputDialog';
 import { CoordinateFields } from '../geodata/CoordinateFields';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -25,13 +26,16 @@ export function PointEntry({
   pickedPoint?: { latitude: number; longitude: number } | null;
   onPick?: () => void;
 }): JSX.Element {
-  const t = (vi: string, en: string) => (locale === 'vi' ? vi : en);
+  const t = translator(locale);
   const [name, setName] = useState(''),
     [lat, setLat] = useState(''),
     [lon, setLon] = useState(''),
     [error, setError] = useState('');
   useEffect(() => {
-    if (pickedPoint) { setLat(pickedPoint.latitude.toFixed(6)); setLon(pickedPoint.longitude.toFixed(6)); }
+    if (pickedPoint) {
+      setLat(pickedPoint.latitude.toFixed(6));
+      setLon(pickedPoint.longitude.toFixed(6));
+    }
   }, [pickedPoint]);
   return (
     <section className="field-point-entry">
@@ -81,14 +85,13 @@ export function PointEntry({
                 session.add(additions);
                 if (additions[0]) onAdded?.(additions[0].id);
                 setOpen(false);
-                setName(''); setLat(''); setLon('');
+                setName('');
+                setLat('');
+                setLon('');
                 setError('');
               } catch {
                 setError(
-                  t(
-                    'Kiểm tra kinh độ, vĩ độ và giới hạn số điểm.',
-                    'Check longitude, latitude and the point limit.'
-                  )
+                  t('Kiểm tra kinh độ, vĩ độ và giới hạn số điểm.', 'Check longitude, latitude and the point limit.')
                 );
               }
             }}
@@ -96,14 +99,25 @@ export function PointEntry({
             <fieldset disabled={disabled}>
               <label className="geodata-field">
                 {t('Tên điểm', 'Point name')}
-                <input
-                  value={name}
-                  maxLength={160}
-                  onChange={(e) => setName(e.target.value)}
-                />
+                <input value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
               </label>
-              <CoordinateFields latitude={lat} longitude={lon} onChange={(latitude, longitude) => { setLat(latitude); setLon(longitude); }} locale={locale}
-                onPick={onPick ? () => { setOpen(false); onPick(); } : undefined} />
+              <CoordinateFields
+                latitude={lat}
+                longitude={lon}
+                onChange={(latitude, longitude) => {
+                  setLat(latitude);
+                  setLon(longitude);
+                }}
+                locale={locale}
+                onPick={
+                  onPick
+                    ? () => {
+                        setOpen(false);
+                        onPick();
+                      }
+                    : undefined
+                }
+              />
               {error && (
                 <p role="alert" className="field-error">
                   {error}

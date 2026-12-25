@@ -16,7 +16,12 @@ export type GeometryRecord = {
 };
 
 export class GeometryError extends Error {
-  constructor(public readonly code: string, public readonly detail = '') { super(code); }
+  constructor(
+    public readonly code: string,
+    public readonly detail = ''
+  ) {
+    super(code);
+  }
 }
 
 export function isPolygon(geometry: VectorGeometry): geometry is PolygonGeometry {
@@ -25,9 +30,13 @@ export function isPolygon(geometry: VectorGeometry): geometry is PolygonGeometry
 
 export function geometryPositions(geometry: VectorGeometry): number[][] {
   switch (geometry.type) {
-    case 'Point': return [geometry.coordinates];
-    case 'LineString': return geometry.coordinates;
-    case 'Polygon': return geometry.coordinates.flat();
-    case 'MultiPolygon': return geometry.coordinates.flat(2);
+    case 'Point':
+      return [geometry.coordinates];
+    case 'LineString':
+      return geometry.coordinates;
+    case 'Polygon':
+      return geometry.coordinates.flat();
+    case 'MultiPolygon':
+      return geometry.coordinates.flat(2);
   }
 }

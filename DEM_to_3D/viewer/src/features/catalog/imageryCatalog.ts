@@ -34,16 +34,14 @@ export type ImageryCatalog = {
   };
 };
 const object = (value: unknown): Record<string, unknown> => {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Invalid catalog object');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid catalog object');
   return value as Record<string, unknown>;
 };
 const text = (value: unknown) => {
   if (typeof value !== 'string' || !value) throw new Error('Missing catalog metadata');
   return value;
 };
-const number = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
 const url = (value: unknown) => {
   const href = text(value);
   if (new URL(href).protocol !== 'https:') throw new Error('Invalid catalog URL');
@@ -67,11 +65,7 @@ export function parseImageryCatalog(raw: unknown): ImageryCatalog {
     ids.add(id);
     const geometry = validateGeometry(feature.geometry),
       acquiredAt = text(p.datetime);
-    if (
-      !isPolygon(geometry) ||
-      !Number.isFinite(Date.parse(acquiredAt)) ||
-      !acquiredAt.endsWith('Z')
-    )
+    if (!isPolygon(geometry) || !Number.isFinite(Date.parse(acquiredAt)) || !acquiredAt.endsWith('Z'))
       throw new Error('Invalid scene extent/date');
     const links = Array.isArray(feature.links) ? feature.links.map(object) : [];
     const thumbnailAsset =
@@ -81,9 +75,7 @@ export function parseImageryCatalog(raw: unknown): ImageryCatalog {
             .find((asset) => Array.isArray(asset.roles) && asset.roles.includes('thumbnail'))
         : undefined;
     const thumbnail =
-      typeof thumbnailAsset?.href === 'string' && /^https:\/\//.test(thumbnailAsset.href)
-        ? thumbnailAsset.href
-        : null;
+      typeof thumbnailAsset?.href === 'string' && /^https:\/\//.test(thumbnailAsset.href) ? thumbnailAsset.href : null;
     const cloud = number(p['eo:cloud_cover']);
     if (cloud !== null && cloud > 100) throw new Error('Invalid cloud cover');
     return {
@@ -100,8 +92,7 @@ export function parseImageryCatalog(raw: unknown): ImageryCatalog {
       pixelSpacing: number(p['sar:pixel_spacing_range']),
       orbit: number(p['sat:relative_orbit']),
       pass: typeof p['sat:orbit_state'] === 'string' ? p['sat:orbit_state'] : null,
-      instrumentMode:
-        typeof p['sar:instrument_mode'] === 'string' ? p['sar:instrument_mode'] : null,
+      instrumentMode: typeof p['sar:instrument_mode'] === 'string' ? p['sar:instrument_mode'] : null,
       thumbnail,
       polarizations: Array.isArray(p['sar:polarizations'])
         ? p['sar:polarizations'].filter((value): value is string => typeof value === 'string')
@@ -152,9 +143,7 @@ export function searchImagery(
   const validDay = (value: string) => {
     const date = new Date(value + 'T00:00:00Z');
     return (
-      /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-      Number.isFinite(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
+      /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
     );
   };
   if (
@@ -162,8 +151,7 @@ export function searchImagery(
     !validDay(filters.to) ||
     filters.from > filters.to ||
     !['sar', 'optical', 'all'].includes(filters.sensor) ||
-    (filters.cloud !== null &&
-      (!Number.isFinite(filters.cloud) || filters.cloud < 0 || filters.cloud > 100))
+    (filters.cloud !== null && (!Number.isFinite(filters.cloud) || filters.cloud < 0 || filters.cloud > 100))
   )
     throw new Error('Invalid date range');
   return catalog.scenes

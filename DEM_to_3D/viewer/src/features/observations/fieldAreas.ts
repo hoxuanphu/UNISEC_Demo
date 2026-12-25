@@ -11,8 +11,7 @@ export type FieldArea = {
   createdAt: string;
 };
 export function fieldAreaOf(record: GeometryRecord): FieldArea | null {
-  if (!isPolygon(record.feature.geometry) || record.role !== 'reference')
-    return null;
+  if (!isPolygon(record.feature.geometry) || record.role !== 'reference') return null;
   try {
     const raw = record.feature.properties[fieldAreaKey];
     const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -31,29 +30,14 @@ export function fieldAreaOf(record: GeometryRecord): FieldArea | null {
     return null;
   }
 }
-export function fieldAreaOwner(
-  record: GeometryRecord,
-  records: GeometryRecord[]
-): GeometryRecord | undefined {
+export function fieldAreaOwner(record: GeometryRecord, records: GeometryRecord[]): GeometryRecord | undefined {
   const value = fieldAreaOf(record);
-  return value
-    ? records.find(
-        (r) =>
-          r.id === value.observationId && r.feature.geometry.type === 'Point'
-      )
-    : undefined;
+  return value ? records.find((r) => r.id === value.observationId && r.feature.geometry.type === 'Point') : undefined;
 }
-export function linkedFieldAreas(
-  records: GeometryRecord[],
-  pointId: string
-): GeometryRecord[] {
+export function linkedFieldAreas(records: GeometryRecord[], pointId: string): GeometryRecord[] {
   return records.filter((r) => fieldAreaOwner(r, records)?.id === pointId);
 }
-export function createFieldArea(
-  point: GeometryRecord,
-  raw: VectorGeometry,
-  name: string
-): GeometryRecord {
+export function createFieldArea(point: GeometryRecord, raw: VectorGeometry, name: string): GeometryRecord {
   const geometry = validateGeometry(raw);
   if (point.feature.geometry.type !== 'Point' || !isPolygon(geometry))
     throw new Error('Field area requires a point and polygon');
@@ -79,10 +63,7 @@ export function createFieldArea(
     }
   };
 }
-export function removeWithFieldAreas(
-  records: GeometryRecord[],
-  id: string
-): GeometryRecord[] {
+export function removeWithFieldAreas(records: GeometryRecord[], id: string): GeometryRecord[] {
   const ids = new Set([id, ...linkedFieldAreas(records, id).map((r) => r.id)]);
   return records.filter((r) => !ids.has(r.id));
 }

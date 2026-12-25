@@ -1,16 +1,10 @@
-import {poiGeometry} from './poiGeometry';
+import { translator } from '../../shared/i18n/translate';
+import { poiGeometry } from './poiGeometry';
 import * as L from 'leaflet';
-import { selectedPinSvg,poiMetrics,markerSize } from '../../terrain/poiFrame';
+import { selectedPinSvg, poiMetrics, markerSize } from '../../terrain/poiFrame';
 import type { Locale } from '../../types/dear';
 import type { PointRenderingMode } from './pointRendering';
-import {
-  SAME_SITE_METERS,
-  centroid,
-  pointScreenGroups,
-  colorShares,
-  convexHull,
-  groundSpread
-} from './pointClusters';
+import { SAME_SITE_METERS, centroid, pointScreenGroups, colorShares, convexHull, groundSpread } from './pointClusters';
 import './point-clusters.css';
 
 export type ClusterablePoint = {
@@ -46,7 +40,7 @@ export function attachPointClusters(
   points: ClusterablePoint[],
   options: Options
 ): () => void {
-  const t = (vi: string, en: string) => (options.locale === 'vi' ? vi : en);
+  const t = translator(options.locale);
   const layer = L.layerGroup().addTo(parent);
   let hull: L.Layer | null = null;
   const clearHull = () => {
@@ -64,8 +58,7 @@ export function attachPointClusters(
     const size = 28;
     const shares = colorShares(members.map((member) => member.color));
     // A mixed group is not a new hazard class, and its size is not a risk score.
-    const color =
-      selected?.color ?? (shares.length === 1 ? shares[0].color : '#667b78');
+    const color = selected?.color ?? (shares.length === 1 ? shares[0].color : '#667b78');
     const badge = document.createElement('span');
     badge.className = 'map-point-cluster-badge';
     badge.style.setProperty('--cluster-core', color);
@@ -74,21 +67,20 @@ export function attachPointClusters(
     if (selected) {
       badge.innerHTML = selectedPinSvg();
       const count = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      count.setAttribute('x',String(poiMetrics(markerSize(false,true),true).half)); count.setAttribute('y','21'); count.setAttribute('text-anchor','middle');
-      count.setAttribute('fill','currentColor'); count.setAttribute('stroke','none'); count.setAttribute('font-size','10');
-      count.textContent = String(members.length); badge.querySelector('svg')!.append(count);
+      count.setAttribute('x', String(poiMetrics(markerSize(false, true), true).half));
+      count.setAttribute('y', '21');
+      count.setAttribute('text-anchor', 'middle');
+      count.setAttribute('fill', 'currentColor');
+      count.setAttribute('stroke', 'none');
+      count.setAttribute('font-size', '10');
+      count.textContent = String(members.length);
+      badge.querySelector('svg')!.append(count);
       badge.style.color = color;
     }
     const label = selected
-      ? t(
-          `${selected.name} (+${members.length - 1} điểm)`,
-          `${selected.name} (+${members.length - 1})`
-        )
+      ? t(`${selected.name} (+${members.length - 1} điểm)`, `${selected.name} (+${members.length - 1})`)
       : site
-        ? t(
-            `${members.length} điểm gần cùng vị trí`,
-            `${members.length} nearby records`
-          )
+        ? t(`${members.length} điểm gần cùng vị trí`, `${members.length} nearby records`)
         : t(`${members.length} điểm`, `${members.length} points`);
     const marker = L.marker(centre, {
       pane: options.pane,
@@ -103,7 +95,7 @@ export function attachPointClusters(
           (site ? ' is-site' : '') +
           (active ? ' is-selected map-selected-reference' : '') +
           (selected ? ' has-selected-pin' : ''),
-        ...poiGeometry(!!selected,size)
+        ...poiGeometry(!!selected, size)
       })
     });
     const tip = document.createElement('span');
@@ -118,10 +110,7 @@ export function attachPointClusters(
     }
     if (members.length > 4) {
       const more = document.createElement('span');
-      more.textContent = t(
-        `Và ${members.length - 4} điểm khác`,
-        `And ${members.length - 4} more`
-      );
+      more.textContent = t(`Và ${members.length - 4} điểm khác`, `And ${members.length - 4} more`);
       tip.append(more);
     }
     marker.bindTooltip(selected ? tipTitle : tip, {
@@ -130,9 +119,7 @@ export function attachPointClusters(
       permanent: !!selected,
       className: options.tooltipClass
     });
-    marker.on('add', () =>
-      marker.getElement()?.setAttribute('aria-label', label)
-    );
+    marker.on('add', () => marker.getElement()?.setAttribute('aria-label', label));
     if (!options.interactive) return marker;
     marker.on('keydown', (event: L.LeafletKeyboardEvent) => {
       if (!['Enter', ' '].includes(event.originalEvent.key)) return;
@@ -151,11 +138,7 @@ export function attachPointClusters(
         dashArray: '4 4',
         fillOpacity: 0.08
       };
-      hull = (
-        outline.length > 2
-          ? L.polygon(outline, style)
-          : L.polyline(outline, style)
-      ).addTo(map);
+      hull = (outline.length > 2 ? L.polygon(outline, style) : L.polyline(outline, style)).addTo(map);
     });
     marker.on('mouseout', clearHull);
     marker.on('click', (event: L.LeafletMouseEvent) => {
@@ -174,14 +157,8 @@ export function attachPointClusters(
       const pixel = map.project(point.latlng, zoom);
       return { point, x: pixel.x, y: pixel.y };
     });
-    const groups = pointScreenGroups(
-      projected,
-      zoom,
-      options.mode ?? 'group'
-    );
-    const key = groups
-      .map((group) => group.map((entry) => entry.point.id).join(','))
-      .join('|');
+    const groups = pointScreenGroups(projected, zoom, options.mode ?? 'group');
+    const key = groups.map((group) => group.map((entry) => entry.point.id).join(',')).join('|');
     if (key === renderedKey) return;
     renderedKey = key;
     clearHull();

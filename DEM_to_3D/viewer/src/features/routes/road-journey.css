@@ -1,8 +1,34 @@
-.household-foot-path { animation: household-foot-pulse 2.4s ease-in-out infinite; }
-@keyframes household-foot-pulse { 0%,100% { stroke-opacity:.4; } 50% { stroke-opacity:1; } }
-@media (prefers-reduced-motion:reduce) { .household-foot-path { animation:none; } }
-.journey-foot-title { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-.journey-foot-title::before { content:""; width:22px; height:5px; background:#32f68b; border:2px solid #064b35; border-radius:6px; }
+.household-foot-path {
+  animation: household-foot-pulse 2.4s ease-in-out infinite;
+}
+@keyframes household-foot-pulse {
+  0%,
+  100% {
+    stroke-opacity: 0.4;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .household-foot-path {
+    animation: none;
+  }
+}
+.journey-foot-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.journey-foot-title::before {
+  content: '';
+  width: 22px;
+  height: 5px;
+  background: #32f68b;
+  border: 2px solid #064b35;
+  border-radius: 6px;
+}
 .road-journey-panel {
   --journey-a: #246b9a;
   --journey-b: #2b7354;
@@ -21,8 +47,25 @@
   background: var(--ws-surface);
   box-shadow: var(--shadow-float);
 }
-.journey-purpose { display:flex; align-items:center; gap:12px; margin-bottom:0; color:var(--ws-muted); font-size:13px; }
-.journey-purpose select { flex:1; min-width:0; min-height:40px; padding:6px 30px 6px 10px; color:var(--ws-text); background:var(--ws-card); border:1px solid var(--ws-line); border-radius:var(--radius-control); font:inherit; }
+.journey-purpose {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 0;
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+.journey-purpose select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 30px 6px 10px;
+  color: var(--ws-text);
+  background: var(--ws-card);
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
 .road-journey-panel > header {
   display: flex;
   align-items: center;
@@ -59,14 +102,91 @@
 }
 
 /* Named endpoints, with an origin dot and destination pin. */
-.journey-stops { display:grid; grid-template-columns:minmax(0,1fr) 30px; gap:6px; align-items:center; }
-.journey-stop { grid-column:1; position:relative; display:grid; grid-template-columns:22px minmax(0,1fr) 34px; align-items:start; gap:8px; padding:4px 0; }
-.journey-stop-symbol { display:grid; place-items:center; height:38px; margin-top:19px; color:var(--journey-a); }
-.journey-stop-symbol svg { width:22px; height:22px; }
-.journey-stop-symbol.is-end { color:var(--journey-b); }
-.journey-stop:first-child::after { content:""; position:absolute; left:10px; top:50px; height:calc(100% - 24px); border-left:1.5px dotted var(--ws-muted); opacity:.6; }
-.journey-stop-field > label { color:var(--ws-muted); font-size:12px; line-height:18px; margin-bottom:3px; }
-.journey-stop .journey-pick { margin-top:21px; }
+.journey-stops {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  gap: 6px;
+  align-items: center;
+}
+.journey-stop {
+  grid-column: 1;
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.journey-stop-symbol {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  margin-top: 22px;
+  color: var(--journey-a);
+}
+.journey-stop-symbol svg {
+  width: 22px;
+  height: 22px;
+}
+.journey-stop-symbol.is-end {
+  color: var(--journey-b);
+}
+.journey-stop-symbol.is-via {
+  color: #0f766e;
+}
+.journey-via-badge {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #0f766e;
+  color: #fff;
+  font: 700 11px/1 var(--font-sans);
+}
+.journey-stop:not(:last-of-type)::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 50px;
+  height: calc(100% - 24px);
+  border-left: 1.5px dotted var(--ws-muted);
+  opacity: 0.6;
+}
+/* Label 18 + gap 4: the marker and the pick button start on the select's own line. */
+.journey-stop-field > label {
+  color: var(--ws-muted);
+  font-size: 12px;
+  line-height: 18px;
+  margin: 0;
+}
+.journey-stop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 22px;
+}
+.journey-remove-stop {
+  width: 28px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--ws-muted);
+}
+.journey-remove-stop:hover {
+  color: var(--critical-ink);
+}
+.journey-add-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  padding-left: 30px;
+  font-size: 13px;
+}
+.journey-add-stop:disabled {
+  opacity: 0.45;
+}
 .journey-swap {
   grid-column: 2;
   grid-row: 1 / span 2;
@@ -108,9 +228,33 @@
 .journey-map-pin.is-b {
   color: var(--journey-b, #2b7354);
 }
-.workspace .resident-route-pins .resident-route-endpoint { display:grid; place-items:center; width:28px; height:28px; padding:0; border:2px solid white; border-radius:50%; background:#246b9a; color:white; font:600 13px/24px var(--font-map); pointer-events:auto; }
-.workspace .resident-route-pins .resident-route-endpoint.is-b { background:#2b7354; }
-.workspace .resident-route-pins .resident-route-endpoint b { position:static; color:inherit; font:inherit; }
+.journey-map-pin.is-via {
+  color: #0f766e;
+}
+.workspace .resident-route-pins .resident-route-endpoint {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #246b9a;
+  color: white;
+  font: 600 13px/24px var(--font-map);
+  pointer-events: auto;
+}
+.workspace .resident-route-pins .resident-route-endpoint.is-b {
+  background: #2b7354;
+}
+.workspace .resident-route-pins .resident-route-endpoint.is-via {
+  background: #0f766e;
+}
+.workspace .resident-route-pins .resident-route-endpoint b {
+  position: static;
+  color: inherit;
+  font: inherit;
+}
 .journey-map-pin > span {
   position: relative;
   display: block;
@@ -177,7 +321,7 @@
   min-height: 34px;
   padding: 0;
 }
-.journey-pick[aria-pressed="true"] {
+.journey-pick[aria-pressed='true'] {
   color: var(--select-ink);
   background: var(--ws-tint);
   border-color: var(--select);
@@ -244,7 +388,7 @@
   font-weight: 500;
 }
 .journey-status::before {
-  content: "";
+  content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -331,45 +475,377 @@
 .road-journey-panel[data-collapsed] > header {
   border-bottom: 0;
 }
-.journey-result-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
-.journey-result-heading > strong:first-child { font-size:14px; font-weight:600; }
-.journey-route-distance { flex:none; font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
-.journey-condition { margin:0; font-size:13px; line-height:1.5; color:var(--ws-muted); }
-.journey-condition.is-uncertain { color:var(--warning-ink); }
-.journey-condition.is-blocked { color:var(--critical-ink); }
-:is(.journey-access,.journey-alternatives) { border-top:1px solid var(--ws-line); padding-top:8px; font-size:13px; }
-:is(.journey-access,.journey-alternatives) > summary { min-height:32px; cursor:pointer; color:var(--ws-muted); }
-.journey-access p { margin:0 0 12px; color:var(--ws-muted); line-height:1.5; }
-.journey-alternative { display:flex; justify-content:space-between; align-items:center; width:100%; gap:12px; padding:10px 0; border:0; border-top:1px solid var(--ws-line); background:transparent; color:var(--ws-text); font:inherit; text-align:left; }
-.journey-alternative:hover { color:var(--select-ink); }
-@media(max-width:760px) {
-  .road-journey-panel { top:auto; bottom:12px; max-height:55%; }
-  .workspace-shell .map-area .road-journey-panel > header .icon-button { width:40px; height:40px; min-height:40px; }
-  .journey-stop { grid-template-columns:24px minmax(0,1fr) 40px; }
-  .journey-stop-field select,.journey-pick { height:40px; min-height:40px; }
-  .journey-pick { width:40px; }
-  .workspace-shell .map-area:has(:is(.road-journey-panel,.local-road-card)) :is(.map-attribution,.map-overview,.map-bottom-bar) { visibility:hidden; }
+.journey-result-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.journey-result-heading > strong:first-child {
+  font-size: 14px;
+  font-weight: 600;
+}
+.journey-route-distance {
+  flex: none;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.journey-condition {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ws-muted);
+}
+.journey-condition.is-uncertain {
+  color: var(--warning-ink);
+}
+.journey-condition.is-blocked {
+  color: var(--critical-ink);
+}
+:is(.journey-access, .journey-alternatives) {
+  border-top: 1px solid var(--ws-line);
+  padding-top: 8px;
+  font-size: 13px;
+}
+:is(.journey-access, .journey-alternatives) > summary {
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--ws-muted);
+}
+.journey-access p {
+  margin: 0 0 12px;
+  color: var(--ws-muted);
+  line-height: 1.5;
+}
+.journey-alternative {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--ws-line);
+  background: transparent;
+  color: var(--ws-text);
+  font: inherit;
+  text-align: left;
+}
+.journey-alternative:hover {
+  color: var(--select-ink);
+}
+@media (max-width: 760px) {
+  .road-journey-panel {
+    top: auto;
+    bottom: 12px;
+    max-height: 55%;
+  }
+  .workspace-shell .map-area .road-journey-panel > header .icon-button {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
+  .journey-stop {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+  .journey-stop-field select,
+  .journey-pick,
+  .journey-remove-stop {
+    height: 40px;
+    min-height: 40px;
+  }
+  .journey-pick {
+    width: 40px;
+  }
+  .journey-save-form {
+    grid-template-columns: 1fr;
+  }
+  .workspace-shell
+    .map-area:has(:is(.road-journey-panel, .local-road-card))
+    :is(.map-attribution, .map-overview, .map-bottom-bar) {
+    visibility: hidden;
+  }
 }
 
-.journey-access .journey-figures { margin:0; }
-.journey-access p { margin-bottom:6px; }
-
-.journey-map-pin b > svg { display:block; margin:auto; }
-.workspace .resident-route-pins .resident-route-endpoint b { display:grid; place-items:center; }
-
-.map-area[data-profile="true"] .road-journey-panel {
-  bottom:calc(var(--map-profile-height,320px) + 12px);
-  max-height:calc(100% - var(--map-profile-height,320px) - var(--map-toolbar-height,48px) - 24px);
+.journey-access .journey-figures {
+  margin: 0;
+}
+.journey-access p {
+  margin-bottom: 6px;
 }
 
-@media(min-width:761px) { .map-area[data-profile="true"] .road-journey-panel { bottom:auto; } }
+.journey-map-pin b > svg {
+  display: block;
+  margin: auto;
+}
+.workspace .resident-route-pins .resident-route-endpoint b {
+  display: grid;
+  place-items: center;
+}
+
+.map-area[data-profile='true'] .road-journey-panel {
+  bottom: calc(var(--map-profile-height, 320px) + 12px);
+  max-height: calc(100% - var(--map-profile-height, 320px) - var(--map-toolbar-height, 48px) - 24px);
+}
+
+@media (min-width: 761px) {
+  .map-area[data-profile='true'] .road-journey-panel {
+    bottom: auto;
+  }
+}
 
 /* Roads to verify or blocked breathe so they read at a glance; geometry never moves. The 3D map
    uses the same range and period (TerrainViewer). */
-.road-warning-breathe { animation:road-warning-breathe 2.4s ease-in-out infinite; }
-@keyframes road-warning-breathe { 0%,100% { stroke-opacity:.82; } 50% { stroke-opacity:1; } }
-@media(prefers-reduced-motion:reduce) { .road-warning-breathe { animation:none; } }
+.road-warning-breathe {
+  animation: road-warning-breathe 2.4s ease-in-out infinite;
+}
+@keyframes road-warning-breathe {
+  0%,
+  100% {
+    stroke-opacity: 0.82;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .road-warning-breathe {
+    animation: none;
+  }
+}
 
-.road-warning-breathe[data-road-condition="blocked"] { animation:blocked-road-breathe 2.4s ease-in-out infinite; }
-@keyframes blocked-road-breathe { 0%,100% { stroke-opacity:.82; stroke-width:4.6px; } 50% { stroke-opacity:1; stroke-width:5.7px; } }
-@media(prefers-reduced-motion:reduce) { .road-warning-breathe[data-road-condition="blocked"] { animation:none; } }
+.road-warning-breathe[data-road-condition='blocked'] {
+  animation: blocked-road-breathe 2.4s ease-in-out infinite;
+}
+@keyframes blocked-road-breathe {
+  0%,
+  100% {
+    stroke-opacity: 0.82;
+    stroke-width: 4.6px;
+  }
+  50% {
+    stroke-opacity: 1;
+    stroke-width: 5.7px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .road-warning-breathe[data-road-condition='blocked'] {
+    animation: none;
+  }
+}
+
+.journey-save-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ws-line);
+}
+.journey-save-form input {
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border, var(--ws-line));
+  border-radius: var(--radius-control);
+  background: var(--ws-raised);
+  color: var(--ws-text);
+  font: inherit;
+  font-size: 13px;
+}
+.journey-save-form .button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+.journey-saved-routes {
+  border-top: 1px solid var(--ws-line);
+  padding-top: 8px;
+  font-size: 13px;
+}
+.journey-saved-routes > summary {
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--ws-muted);
+  font-weight: 500;
+}
+.journey-saved-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.journey-saved-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  background: var(--ws-raised);
+}
+.journey-saved-load {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ws-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.journey-saved-load strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.journey-saved-load small {
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.journey-saved-load:hover strong {
+  color: var(--select-ink);
+}
+.journey-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.journey-saved-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+.journey-saved-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+.journey-saved-actions .icon-button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ws-muted);
+}
+.journey-saved-actions .icon-button:hover {
+  color: var(--ws-text);
+  background: var(--hover);
+}
+
+.journey-rescue-plan {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--select);
+  border-radius: var(--radius-control);
+  background: var(--ws-tint);
+}
+.journey-rescue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.journey-rescue-head strong {
+  font-size: 13px;
+  color: var(--ws-text);
+}
+.journey-rescue-head .icon-button {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ws-muted);
+}
+.journey-rescue-options {
+  display: grid;
+  gap: 6px;
+}
+.journey-rescue-option {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.journey-rescue-option.is-selected {
+  border-color: var(--select);
+  box-shadow: 0 0 0 1px var(--select);
+}
+.journey-rescue-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.journey-rescue-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.journey-rescue-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ws-raised);
+  color: var(--select-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.journey-rescue-safety {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.journey-rescue-safety.is-safe {
+  color: var(--journey-ok);
+  background: color-mix(in srgb, var(--journey-ok) 14%, transparent);
+}
+.journey-rescue-safety.is-hazard {
+  color: var(--warning-ink);
+  background: var(--warning-soft);
+}
+.journey-condition.is-safe {
+  color: var(--journey-ok);
+}
+.journey-rescue-option-title {
+  font-size: 12px;
+  font-weight: 500;
+}
+.journey-rescue-option small {
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.journey-rescue-dispatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}

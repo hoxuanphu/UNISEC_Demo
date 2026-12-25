@@ -1,5 +1,5 @@
-import pointOnFeature from "@turf/point-on-feature";
-import type { GeometryRecord } from "../../geo/vector/types";
+import pointOnFeature from '@turf/point-on-feature';
+import type { GeometryRecord } from '../../geo/vector/types';
 
 export type JourneyPlace = {
   key: string;
@@ -20,23 +20,18 @@ export function gisJourneyPlaces(records: GeometryRecord[]): JourneyPlace[] {
     .filter((record) => record.visible)
     .flatMap((record) => {
       const geometry = record.feature.geometry;
-      const [longitude, latitude] = pointOnFeature(record.feature).geometry
-        .coordinates;
+      const [longitude, latitude] = pointOnFeature(record.feature).geometry.coordinates;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
       return [
         {
-          key: "gis:" + record.id,
+          key: 'gis:' + record.id,
           label: record.name || record.id,
           group: record.source.name,
           latitude,
           longitude,
-          representative: geometry.type !== "Point",
-        },
+          representative: geometry.type !== 'Point'
+        }
       ];
     })
-    .sort(
-      (a, b) =>
-        a.group.localeCompare(b.group) ||
-        a.label.localeCompare(b.label, undefined, { numeric: true }),
-    );
+    .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label, undefined, { numeric: true }));
 }

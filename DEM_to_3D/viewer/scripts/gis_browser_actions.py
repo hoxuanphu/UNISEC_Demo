@@ -1,5 +1,13 @@
 """Shared GIS steps for browser checks."""
+import re
 from playwright.sync_api import expect
+
+
+def gis_display(page):
+    """Open secondary map display controls without changing the active feature."""
+    trigger = page.locator('.geodata-display > button')
+    if trigger.get_attribute('aria-expanded') != 'true': trigger.click()
+    expect(page.locator('.geodata-display-popover')).to_be_visible()
 
 
 def gis_task(page, task='data'):
@@ -8,11 +16,18 @@ def gis_task(page, task='data'):
     if mobile.is_visible(): mobile.get_by_role('button', name='Dữ liệu', exact=True).click()
     names = {'data': 'Dữ liệu', 'areas': 'Vùng sạt lở', 'roads': 'Đường'}
     primary = page.locator('.geodata-task-nav').get_by_role('button', name=names.get(task, 'Dữ liệu'), exact=True)
-    if primary.get_attribute('aria-pressed') != 'true': primary.click()
-    tools=page.locator('.geodata-data-tools')
-    if task in ('data','aoi') and tools.is_visible() and tools.get_attribute('open') is None:
-        tools.locator('summary').click()
-    if task == 'aoi': page.get_by_role('tab', name='Vùng quan tâm', exact=True).click()
+    if task == 'imagery':
+        if not page.locator('#geo-panel-imagery').is_visible():
+            primary.click()
+            page.get_by_role('button', name='Tìm ảnh vệ tinh', exact=True).click()
+    elif primary.get_attribute('aria-pressed') != 'true' or (task == 'data' and page.locator('#geo-panel-imagery').is_visible()):
+        primary.click()
+
+
+def gis_coverage(page):
+    gis_task(page, 'imagery')
+    disclosure = page.locator('.geodata-imagery-coverage')
+    if disclosure.get_attribute('open') is None: disclosure.locator('summary').click()
 
 
 def apply_boundary(page):
@@ -26,8 +41,6 @@ def apply_boundary(page):
 def select_scenario_community(page, name):
     """Use the community list even when a map symbol is outside the viewport."""
     gis_task(page)
-    layers=page.get_by_role('tab',name='Lớp',exact=True)
-    if layers.get_attribute('aria-selected') != 'true':layers.click()
     collection=page.locator('.geodata-scenario-data')
     if collection.get_attribute('open') is None:
         collection.locator(':scope > summary').click()
@@ -52,10 +65,10 @@ def publish_draft(page):
     bar = page.locator('.geodata-workspace .gis-draft-bar')
     if not bar.is_visible():
         return
-    bar.get_by_role('button', name='Áp dụng thay đổi', exact=True).click()
-    dialog = page.get_by_role('dialog', name='Áp dụng thay đổi GIS?', exact=True)
+    bar.get_by_role('button', name=re.compile(r'^(Áp dụng thay đổi|Apply changes)$')).click()
+    dialog = page.get_by_role('dialog', name=re.compile(r'^(Áp dụng thay đổi GIS\?|Apply GIS changes\?)$'))
     expect(dialog).to_be_visible()
-    dialog.get_by_role('button', name='Áp dụng', exact=True).click()
+    dialog.get_by_role('button', name=re.compile(r'^(Áp dụng|Apply)$')).click()
     if dialog.get_by_role('alert').count():
         raise AssertionError(dialog.get_by_role('alert').inner_text())
     expect(dialog).to_have_count(0)
@@ -115,6 +128,23 @@ def map_tool(page, name):
     page.locator('.map-tool-toggle').click()
     expect(button).to_be_visible()
     return button
+
+
+def layer_section(page, name):
+    """Open a collapsed section of the layers panel ('analysis', 'basemap', 'appearance')."""
+    section=page.locator(f'.layers-panel .layer-{name}')
+    if section.get_attribute('open') is None: section.locator(':scope > summary').click()
+    return section
+
+
+def settle_symbols(page):
+    """Wait until the camera has stopped and no map symbol has moved for half a second."""
+    page.wait_for_timeout(150)
+    page.wait_for_function("""() => {
+      const now = [...document.querySelectorAll('.map-pin')].map(el => el.hidden + el.style.transform).join();
+      if (window.symbolLayout?.now !== now) window.symbolLayout = {now, since: performance.now()};
+      return performance.now() - window.symbolLayout.since > 500 && !document.querySelector('.leaflet-pan-anim,.leaflet-zoom-anim');
+    }""")
 
 
 def open_header_help(page):

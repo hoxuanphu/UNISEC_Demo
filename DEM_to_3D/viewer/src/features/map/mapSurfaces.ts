@@ -7,13 +7,17 @@ import { useEffect, useRef } from 'react';
 export type MapSurface = 'legend' | 'overview' | 'detail';
 const EVENT = 'dear:map-surface';
 
-export const openMapSurface = (surface: MapSurface) => window.dispatchEvent(new CustomEvent<MapSurface>(EVENT, { detail: surface }));
+export const openMapSurface = (surface: MapSurface) =>
+  window.dispatchEvent(new CustomEvent<MapSurface>(EVENT, { detail: surface }));
 
 /** Call `fold` whenever another surface opens. */
 export function useMapSurface(surface: MapSurface, fold: () => void) {
-  const latest = useRef(fold); latest.current = fold;
+  const latest = useRef(fold);
+  latest.current = fold;
   useEffect(() => {
-    const listener = (event: Event) => { if ((event as CustomEvent<MapSurface>).detail !== surface) latest.current(); };
+    const listener = (event: Event) => {
+      if ((event as CustomEvent<MapSurface>).detail !== surface) latest.current();
+    };
     window.addEventListener(EVENT, listener);
     return () => window.removeEventListener(EVENT, listener);
   }, [surface]);

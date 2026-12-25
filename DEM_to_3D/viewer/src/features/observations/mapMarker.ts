@@ -1,15 +1,15 @@
-import {poiGeometry} from '../map/poiGeometry';
-import * as L from "leaflet";
-import type { GeometryRecord } from "../../geo/vector/types";
+import { poiGeometry } from '../map/poiGeometry';
+import * as L from 'leaflet';
+import type { GeometryRecord } from '../../geo/vector/types';
 import { observationSymbol } from './observationSymbol';
-import type { FieldObservation } from "./model";
-import "./observations.css";
+import type { FieldObservation } from './model';
+import './observations.css';
 /** Evidence remains a source point, never an automatically confirmed incident. */
 export function observationMarker(
   position: L.LatLng,
   record: GeometryRecord,
   observation: FieldObservation,
-  options: { pane: string; selected: boolean; interactive: boolean },
+  options: { pane: string; selected: boolean; interactive: boolean }
 ): L.Marker {
   const icon = observationSymbol(record.id, observation, options.selected);
   return L.marker(position, {
@@ -20,11 +20,11 @@ export function observationMarker(
     icon: L.divIcon({
       html: icon,
       className:
-        "field-map-marker" +
-        (observation.kind === "survey" ? " is-survey" : observation.kind === "help" ? " is-help" : "") +
-        (options.selected ? " is-selected map-selected-reference" : ""),
+        'field-map-marker' +
+        (observation.kind === 'survey' ? ' is-survey' : observation.kind === 'help' ? ' is-help' : '') +
+        (options.selected ? ' is-selected map-selected-reference' : ''),
       ...poiGeometry(options.selected),
-      tooltipAnchor: [0, -30],
-    }),
+      tooltipAnchor: [0, -30]
+    })
   });
 }

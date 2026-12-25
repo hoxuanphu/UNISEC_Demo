@@ -148,6 +148,22 @@ def prepare(source, tolerance=15):
             'roads': roads, 'places': places, 'areas': areas}
 
 
+def split_source(data):
+    """The app's network, and the original source lines that only checks and reviews read."""
+    closures = []
+    for line in data['sourceRoads']:
+        if line['color'] == 'ff0000ff':
+            longitude, latitude = line['coordinates'][len(line['coordinates'])//2]
+            closures.append({'id': f'closure-{line["placemarkIndex"]}', 'longitude': longitude, 'latitude': latitude})
+    network = {}
+    for key, value in data.items():
+        if key == 'sourceRoads':
+            network['closures'] = closures
+        else:
+            network[key] = value
+    return network, {key: data[key] for key in ('schemaVersion', 'source', 'sourceRoads')}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
@@ -155,5 +171,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     data = prepare(args.source)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':'))+'\n', encoding='utf-8')
+    for path, value in zip((args.output, args.output.with_suffix('.source.json')), split_source(data)):
+        text = json.dumps(value, ensure_ascii=False, separators=(',', ':'))+'\n'
+        path.write_text(text, encoding='utf-8', newline='\n')
+        print(f'{path.name}: byteLength {len(text.encode())}, sha256 {hashlib.sha256(text.encode()).hexdigest()}')
     print(f'{len(data["sourceRoads"])} source roads -> {len(data["roads"])} edges; {len(data["topology"]["snaps"])} endpoint attachments')

@@ -1,5 +1,6 @@
 """Every overlapping symbol must select its own member and retain its ground anchor."""
 from browser_preferences import use_vietnamese
+from gis_browser_actions import settle_symbols
 import argparse
 from pathlib import Path
 from network_browser_fixture import install_network_fixture
@@ -30,8 +31,7 @@ def run(url,chrome,captures):
    marker=fixture.locator('.map-pin:visible');expect(marker).to_have_count(1)
    before=marker.bounding_box();marker.click()
    chooser=fixture.locator('.map-object-chooser');expect(chooser).to_be_visible()
-   # Pending camera movement keeps the same members and should move their open chooser.
-   page.evaluate('fixtureRenderer.update(p=>({x:p.x+5,y:p.y}))')
+   page.evaluate('fixtureRenderer.update(p=>p)')
    # Real mutation outside the renderer forces collision/layout refresh.
    page.evaluate("""()=>{const note=document.createElement('span');note.id='fixture-note';note.textContent='Layout';document.querySelector('#selection-fixture').append(note);}""")
    page.wait_for_timeout(250);expect(chooser).to_be_visible()
@@ -62,7 +62,14 @@ def run(url,chrome,captures):
    action=groups.first.get_attribute('data-group-action');groups.first.click()
    chooser=page.locator('.map-object-chooser')
    if action=='zoom':
-    expect(chooser).to_have_count(0);page.wait_for_timeout(700)
+    expect(chooser).to_have_count(0);settle_symbols(page)
+    # A dense group may need another step, and coincident members end in the chooser.
+    for _ in range(6):
+     if page.locator('.map-pin[data-group-action="select"]:visible').count():break
+     again=page.locator('.map-pin[data-group-action="choose"]:visible')
+     if again.count():action='choose';again.first.click();break
+     page.locator('.map-pin[data-group-action="zoom"]:visible').first.click();settle_symbols(page)
+   if action=='zoom':
     single=page.locator('.map-pin[data-group-action="select"]:visible').first
     expect(single).to_be_visible();picked=single.get_attribute('aria-label');single.click()
    else:

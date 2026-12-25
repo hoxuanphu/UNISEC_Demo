@@ -76,7 +76,9 @@ function textureMatchesModel(file: File, modelKey: string): boolean {
 function findUniqueTexture(files: File[], modelKey: string): File | undefined {
   const matches = files.filter((file) => textureMatchesModel(file, modelKey));
   if (matches.length > 1) {
-    throw new TerrainAssetError(`Multiple texture files match model ${modelKey}: ${matches.map((file) => file.name).join(', ')}`);
+    throw new TerrainAssetError(
+      `Multiple texture files match model ${modelKey}: ${matches.map((file) => file.name).join(', ')}`
+    );
   }
   return matches[0];
 }
@@ -87,7 +89,7 @@ export function pairUploadedFiles(files: readonly File[]): UploadedFilePair[] {
 
   const metadataFiles = files.filter((file) => extension(file.name) === '.terrain.json');
   const gridFiles = files.filter((file) => extension(file.name) === '.grid.bin');
-  const textureFiles = files.filter(file => isTextureFile(file) && !isTileFile(file));
+  const textureFiles = files.filter((file) => isTextureFile(file) && !isTileFile(file));
   const tileMetadataFiles = files.filter(isTileMetadata);
   const pairs = models.map((model) => {
     const key = basename(model);
@@ -97,14 +99,35 @@ export function pairUploadedFiles(files: readonly File[]): UploadedFilePair[] {
     const tileMetadata = findUniqueByName(tileMetadataFiles, `${key}.tiles.json`);
     const owned = collectTileFiles(files, model.name);
     if (owned.size && !tileMetadata) throw new TerrainAssetError(`Missing ${key}.tiles.json`);
-    return { model, metadata, grid, texture, tiles: tileMetadata ? { metadata: tileMetadata, files: owned } : undefined,
-      resources: files.filter(file => !isModel(file) && !isSidecar(file) && !isTextureFile(file) && !isTileMetadata(file) && !isTileFile(file)) };
+    return {
+      model,
+      metadata,
+      grid,
+      texture,
+      tiles: tileMetadata ? { metadata: tileMetadata, files: owned } : undefined,
+      resources: files.filter(
+        (file) =>
+          !isModel(file) && !isSidecar(file) && !isTextureFile(file) && !isTileMetadata(file) && !isTileFile(file)
+      )
+    };
   });
 
-  const pairedNames = new Set(pairs.flatMap((pair) => [pair.metadata?.name.toLowerCase(), pair.grid?.name.toLowerCase(), pair.tiles?.metadata.name.toLowerCase()].filter((name): name is string => Boolean(name))));
-  const orphanSidecar = [...metadataFiles, ...gridFiles, ...tileMetadataFiles].find((file) => !pairedNames.has(lowerName(file)));
+  const pairedNames = new Set(
+    pairs.flatMap((pair) =>
+      [
+        pair.metadata?.name.toLowerCase(),
+        pair.grid?.name.toLowerCase(),
+        pair.tiles?.metadata.name.toLowerCase()
+      ].filter((name): name is string => Boolean(name))
+    )
+  );
+  const orphanSidecar = [...metadataFiles, ...gridFiles, ...tileMetadataFiles].find(
+    (file) => !pairedNames.has(lowerName(file))
+  );
   if (orphanSidecar) {
-    throw new TerrainAssetError(`Sidecar ${orphanSidecar.name} does not match uploaded model(s): ${models.map((model) => model.name).join(', ')}`);
+    throw new TerrainAssetError(
+      `Sidecar ${orphanSidecar.name} does not match uploaded model(s): ${models.map((model) => model.name).join(', ')}`
+    );
   }
   return pairs;
 }
@@ -169,16 +192,22 @@ export async function loadUploadedModels(files: readonly File[]): Promise<Loaded
           metadata = validateMetadata(JSON.parse(await pair.metadata.text()) as unknown);
           if (pair.grid) {
             if (!assetUrlMatchesFilename(pair.grid.name, metadata.grid.file)) {
-              throw new TerrainAssetError(`Grid file ${pair.grid.name} does not match metadata grid.file (${metadata.grid.file})`);
+              throw new TerrainAssetError(
+                `Grid file ${pair.grid.name} does not match metadata grid.file (${metadata.grid.file})`
+              );
             }
             gridBuffer = await pair.grid.arrayBuffer();
             grid = decodeGrid(gridBuffer, metadata);
           }
           if (metadata.mesh && !assetUrlMatchesFilename(pair.model.name, metadata.mesh.file)) {
-            throw new TerrainAssetError(`Model file ${pair.model.name} does not match metadata mesh.file (${metadata.mesh.file})`);
+            throw new TerrainAssetError(
+              `Model file ${pair.model.name} does not match metadata mesh.file (${metadata.mesh.file})`
+            );
           }
         }
-        const tilePyramid = pair.tiles ? await loadTilePackage(pair.tiles.metadata, pair.tiles.files, pair.model.name, metadata) : undefined;
+        const tilePyramid = pair.tiles
+          ? await loadTilePackage(pair.tiles.metadata, pair.tiles.files, pair.model.name, metadata)
+          : undefined;
         const manager = new LoadingManager();
         manager.setURLModifier((url) => resolveResourceUrl(url, resources));
         const gltf = await parseGltf(new GLTFLoader(manager), await pair.model.arrayBuffer());
@@ -191,11 +220,28 @@ export async function loadUploadedModels(files: readonly File[]): Promise<Loaded
         try {
           if (pair.texture) {
             const decoded = await decodeTextureFile(pair.texture);
-            try { applyTextureToModel(gltf.scene, pair.model.name, decoded); }
-            catch (reason) { decoded.texture.dispose(); throw reason; }
+            try {
+              applyTextureToModel(gltf.scene, pair.model.name, decoded);
+            } catch (reason) {
+              decoded.texture.dispose();
+              throw reason;
+            }
           }
-          loaded.push({ id: `${pair.model.name}-${loaded.length}`, name: pair.model.name, metadata, grid, gridBuffer, gltf, objectUrls, tilePyramid, tileFiles: pair.tiles?.files });
-        } catch (reason) { disposeObjectResources(gltf.scene); throw reason; }
+          loaded.push({
+            id: `${pair.model.name}-${loaded.length}`,
+            name: pair.model.name,
+            metadata,
+            grid,
+            gridBuffer,
+            gltf,
+            objectUrls,
+            tilePyramid,
+            tileFiles: pair.tiles?.files
+          });
+        } catch (reason) {
+          disposeObjectResources(gltf.scene);
+          throw reason;
+        }
       } catch (error) {
         objectUrls.forEach((url) => URL.revokeObjectURL(url));
         throw error;

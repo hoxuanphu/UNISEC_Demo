@@ -1,6 +1,7 @@
 @import './fonts.css';
 
-:root, [data-theme="dark"] {
+:root,
+[data-theme='dark'] {
   color-scheme: dark;
   /* Clear Field surfaces; forest-green actions and cartographic colours remain independent. */
   /* Neutral slate: the panels must not share a hue with forest/terrain imagery. */
@@ -44,11 +45,11 @@
   --map-water: #23506a;
   --map-road: #9aa3ad;
   --map-road-casing: #0b1214;
-  --map-contour: rgba(210, 225, 220, 0.10);
+  --map-contour: rgba(210, 225, 220, 0.1);
   --map-halo: #0b1214;
   --map-building: #dfe3ea;
-  --shadow-panel: 0 2px 6px rgba(0,0,0,0.20), 0 12px 28px rgba(0,0,0,0.28);
-  --shadow-pop: 0 2px 8px rgba(0,0,0,0.28);
+  --shadow-panel: 0 2px 6px rgba(0, 0, 0, 0.2), 0 12px 28px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.28);
 
   --ws-bg: var(--canvas);
   --ws-surface: var(--glass-solid);
@@ -59,7 +60,7 @@
   --ws-brand: #b4d5bc;
   --ws-tint: #2f3a36;
   --ws-map: #191c24;
-  --shadow-map-control: 0 2px 8px rgba(0,0,0,0.24);
+  --shadow-map-control: 0 2px 8px rgba(0, 0, 0, 0.24);
 
   --header-bg: var(--ws-surface);
   --header-line: var(--ws-line);
@@ -75,14 +76,15 @@
   --tool-measure-ink: #d2b783;
   --tool-location-ink: #adbec4;
   --live: #4edea3;
-  --map-control-line: rgba(255, 255, 255, 0.10);
-  --shadow-float: 0 1px 3px rgba(0,0,0,0.24), 0 4px 12px rgba(0,0,0,0.20);
-  --modal-backdrop: rgba(8, 11, 16, 0.70);
-  --shadow-overlay: 0 2px 6px rgba(0,0,0,0.24), 0 12px 32px rgba(0,0,0,0.32);
-  --pin-label-halo: 0 0 1px #0b1a1d, 0 0 1px #0b1a1d, 0 0 2px #0b1a1d, 0 0 3px rgba(11, 26, 29, 0.9), 0 1px 5px rgba(11, 26, 29, 0.6);
+  --map-control-line: rgba(255, 255, 255, 0.1);
+  --shadow-float: 0 1px 3px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.2);
+  --modal-backdrop: rgba(8, 11, 16, 0.7);
+  --shadow-overlay: 0 2px 6px rgba(0, 0, 0, 0.24), 0 12px 32px rgba(0, 0, 0, 0.32);
+  --pin-label-halo:
+    0 0 1px #0b1a1d, 0 0 1px #0b1a1d, 0 0 2px #0b1a1d, 0 0 3px rgba(11, 26, 29, 0.9), 0 1px 5px rgba(11, 26, 29, 0.6);
 }
 
-[data-theme="light"] {
+[data-theme='light'] {
   color-scheme: light;
   --canvas: #f4f6f7;
   --glass: rgba(255, 255, 255, 0.98);
@@ -103,10 +105,10 @@
   --critical-soft: rgba(220, 38, 38, 0.09);
   --critical-ink: #b91c1c;
   --warning: #d97706;
-  --warning-soft: rgba(217, 119, 6, 0.10);
+  --warning-soft: rgba(217, 119, 6, 0.1);
   --warning-ink: #855a00;
   --open: #059669;
-  --open-soft: rgba(5, 150, 105, 0.10);
+  --open-soft: rgba(5, 150, 105, 0.1);
   --open-ink: #047857;
   --priority: #a6630b;
   --priority-ink: #9c4f12;
@@ -126,8 +128,8 @@
   --map-contour: rgba(60, 70, 60, 0.13);
   --map-halo: #ffffff;
   --map-building: #475569;
-  --shadow-panel: 0 2px 6px rgba(24,39,31,0.05), 0 12px 28px rgba(24,39,31,0.10);
-  --shadow-pop: 0 2px 8px rgba(24,39,31,0.10);
+  --shadow-panel: 0 2px 6px rgba(24, 39, 31, 0.05), 0 12px 28px rgba(24, 39, 31, 0.1);
+  --shadow-pop: 0 2px 8px rgba(24, 39, 31, 0.1);
 
   --ws-bg: var(--canvas);
   --ws-surface: var(--glass-solid);
@@ -138,7 +140,7 @@
   --ws-brand: #2f6049;
   --ws-tint: var(--select-soft);
   --ws-map: #dce5d7;
-  --shadow-map-control: 0 2px 8px rgba(15,23,42,0.10);
+  --shadow-map-control: 0 2px 8px rgba(15, 23, 42, 0.1);
 
   --header-bg: var(--ws-surface);
   --header-line: var(--ws-line);
@@ -155,10 +157,11 @@
   --tool-location-ink: #536f7a;
   --live: #4edea3;
   --map-control-line: rgba(20, 43, 49, 0.12);
-  --shadow-float: 0 1px 3px rgba(24,39,31,0.10), 0 4px 12px rgba(24,39,31,0.08);
+  --shadow-float: 0 1px 3px rgba(24, 39, 31, 0.1), 0 4px 12px rgba(24, 39, 31, 0.08);
   --modal-backdrop: rgba(23, 34, 27, 0.38);
-  --shadow-overlay: 0 2px 6px rgba(24,39,31,0.08), 0 12px 32px rgba(24,39,31,0.14);
-  --pin-label-halo: 0 0 1px #10292e, 0 0 1px #10292e, 0 0 2px #10292e, 0 0 3px rgba(16, 41, 46, 0.9), 0 1px 5px rgba(16, 41, 46, 0.6);
+  --shadow-overlay: 0 2px 6px rgba(24, 39, 31, 0.08), 0 12px 32px rgba(24, 39, 31, 0.14);
+  --pin-label-halo:
+    0 0 1px #10292e, 0 0 1px #10292e, 0 0 2px #10292e, 0 0 3px rgba(16, 41, 46, 0.9), 0 1px 5px rgba(16, 41, 46, 0.6);
 }
 
 :root {
@@ -185,28 +188,30 @@
   --size-row: 56px;
   --size-control: 36px;
   --font-map: Roboto, Arial, sans-serif;
-  --font-sans: 'Source Sans 3', 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: 'Source Sans 3', 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-sans:
+    'Source Sans 3', 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading:
+    'Source Sans 3', 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
   --font-display: var(--font-sans);
 }
 
-[data-font="classic"] {
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+[data-font='classic'] {
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-[data-font="modern"] {
-  --font-sans: 'Be Vietnam Pro', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+[data-font='modern'] {
+  --font-sans: 'Be Vietnam Pro', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-heading: 'Space Grotesk', 'Be Vietnam Pro', Inter, sans-serif;
 }
 
-[data-font="plex"] {
-  --font-sans: 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+[data-font='plex'] {
+  --font-sans: 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'IBM Plex Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-[data-font="source"] {
+[data-font='source'] {
   --font-sans: 'Source Sans 3', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-heading: 'Source Sans 3', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }

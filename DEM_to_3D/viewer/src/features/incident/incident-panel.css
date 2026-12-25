@@ -1,40 +1,201 @@
 /* Incident overview lists. Title block, readout and group labels follow styles/sheet.css. */
-.incident-overview-heading .detail-title h1 { margin: 0; }
-.incident-overview [data-tone='critical'] { color:var(--critical-ink); }
-.incident-overview [data-tone='warning'] { color:var(--warning-ink); }
-.incident-overview [data-tone='neutral'] { color:var(--ws-muted); }
-.incident-landslide-list { display:grid; gap:2px; margin-inline:-10px; }
-.incident-landslide-row { display:grid; grid-template-columns:48px minmax(0,1fr) auto; align-items:center; gap:14px; width:100%; margin:0; padding:8px 10px; border:0; border-radius:3px; background:none; color:var(--ws-text); text-align:left; transition:background 120ms ease; }
-.incident-landslide-row:hover { background:var(--hover); }
-.incident-landslide-row > .incident-landslide-copy { display:grid; gap:2px; min-width:0; }
-.incident-landslide-row strong { font-size:14px; font-weight:600; line-height:1.4; }
-.incident-landslide-copy > small { color:var(--ws-muted); font-size:13px; font-variant-numeric:tabular-nums; }
-.incident-landslide-row > .incident-status { padding:0; border:0; border-radius:0; background:none; color:var(--ws-text); font-size:12px; font-weight:500; line-height:1.4; white-space:nowrap; }
-.incident-landslide-row > .incident-status[data-tone='critical'] { color:var(--critical-ink); }
-.incident-landslide-row > .incident-status[data-tone='warning'] { color:var(--warning-ink); }
-.incident-landslide-row > .incident-status[data-tone='neutral'] { color:var(--ws-muted); }
+.incident-overview-heading .detail-title h1 {
+  margin: 0;
+}
+.incident-overview [data-tone='critical'] {
+  color: var(--critical-ink);
+}
+.incident-overview [data-tone='warning'] {
+  color: var(--warning-ink);
+}
+.incident-overview [data-tone='neutral'] {
+  color: var(--ws-muted);
+}
+.incident-landslide-list {
+  display: grid;
+  gap: 2px;
+  margin-inline: -10px;
+}
+.incident-landslide-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ws-text);
+  text-align: left;
+  transition: background 120ms ease;
+}
+.incident-landslide-row:hover {
+  background: var(--hover);
+}
+.incident-landslide-row > .incident-landslide-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.incident-landslide-row strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.incident-landslide-copy > small {
+  color: var(--ws-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.incident-landslide-row > .incident-status {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ws-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.incident-landslide-row > .incident-status[data-tone='critical'] {
+  color: var(--critical-ink);
+}
+.incident-landslide-row > .incident-status[data-tone='warning'] {
+  color: var(--warning-ink);
+}
+.incident-landslide-row > .incident-status[data-tone='neutral'] {
+  color: var(--ws-muted);
+}
 /* The row in the detail panel: a quiet fill, as on hover. */
-.incident-landslide-row[aria-current='true'] { background:var(--hover); }
-.photo-thumb { display:block; width:48px; height:48px; overflow:hidden; border-radius:2px; background:var(--ws-line); }
-.photo-thumb img { display:block; width:100%; height:100%; object-fit:cover; }
-.incident-overview .incident-work-row { display:grid; grid-template-columns:minmax(0,1fr) 16px; align-items:center; gap:12px; width:calc(100% + 20px); margin:0 -10px; padding:10px; border:0; border-radius:3px; background:none; }
-.incident-overview .incident-work-row:hover { background:var(--hover); }
-.incident-work-copy { grid-column:1; min-width:0; }
-.incident-overview .incident-work-copy > strong { display:block; font-size:14px; font-weight:600; line-height:1.5; }
-.incident-work-copy > small { display:block; margin-top:2px; color:var(--ws-muted); font-size:13px; }
-.incident-overview .incident-work-row > svg { grid-column:2; grid-row:1; color:var(--ws-muted); }
+.incident-landslide-row[aria-current='true'] {
+  background: var(--hover);
+}
+.photo-thumb {
+  display: block;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ws-line);
+}
+.photo-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.incident-overview .incident-work-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 10px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+}
+.incident-overview .incident-work-row:hover {
+  background: var(--hover);
+}
+.incident-work-copy {
+  grid-column: 1;
+  min-width: 0;
+}
+.incident-overview .incident-work-copy > strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.incident-work-copy > small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+.incident-overview .incident-work-row > svg {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--ws-muted);
+}
 /* A pending report is the one thing that interrupts the sheet: a left-ruled notice. */
-.incident-overview .incident-report-review { width:100%; margin:0 0 28px; padding:10px 12px; border:0; border-left:2px solid var(--warning); border-radius:0 3px 3px 0; background:var(--warning-soft); }
-.incident-overview .incident-report-review:hover { filter:brightness(.97); }
-.incident-overview .incident-report-review > svg:first-child { color:var(--warning-ink); }
-.incident-overview .incident-report-review strong { font-size:14px; font-weight:600; }
-@media(max-width:380px) { .incident-landslide-row { grid-template-columns:42px minmax(0,1fr) auto; gap:10px; } .incident-landslide-row .photo-thumb { width:42px; height:42px; } }
+.incident-overview .incident-report-review {
+  width: 100%;
+  margin: 0 0 28px;
+  padding: 10px 12px;
+  border: 0;
+  border-left: 2px solid var(--warning);
+  border-radius: 0 3px 3px 0;
+  background: var(--warning-soft);
+}
+.incident-overview .incident-report-review:hover {
+  filter: brightness(0.97);
+}
+.incident-overview .incident-report-review > svg:first-child {
+  color: var(--warning-ink);
+}
+.incident-overview .incident-report-review strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width: 380px) {
+  .incident-landslide-row {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .incident-landslide-row .photo-thumb {
+    width: 42px;
+    height: 42px;
+  }
+}
 /* Huts with people: a people disc in the photo column, coloured as on the map; only the cut-off ones pulse. */
-.incident-household-icon { display:grid; place-items:center; width:40px; height:40px; justify-self:center; border-radius:50%; background:#c62828; color:#fff; }
-.incident-household-icon[data-status='cut-off'] { animation:household-icon-pulse 2.4s ease-in-out infinite; }
-.incident-household-icon[data-status='unverified'] { background:#c77700; }
-.incident-household-icon[data-status='rescued'] { background:#6b7280; }
-@keyframes household-icon-pulse { 0%,100% { box-shadow:0 0 0 3px rgba(198,40,40,.18); } 50% { box-shadow:0 0 0 9px rgba(198,40,40,.40); } }
-@media (prefers-reduced-motion: reduce) { .incident-household-icon[data-status='cut-off'] { animation:none; } }
-.incident-households .incident-section-title { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-.incident-households .incident-section-title small { color:var(--ws-muted); font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.incident-household-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  justify-self: center;
+  border-radius: 50%;
+  background: #c62828;
+  color: #fff;
+}
+.incident-household-icon[data-status='cut-off'] {
+  animation: household-icon-pulse 2.4s ease-in-out infinite;
+}
+.incident-household-icon[data-status='unverified'] {
+  background: #c77700;
+}
+.incident-household-icon[data-status='rescued'] {
+  background: #6b7280;
+}
+@keyframes household-icon-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(198, 40, 40, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(198, 40, 40, 0.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .incident-household-icon[data-status='cut-off'] {
+    animation: none;
+  }
+}
+.incident-households .incident-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.incident-households .incident-section-title small {
+  color: var(--ws-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

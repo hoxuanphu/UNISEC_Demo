@@ -10,12 +10,17 @@ type SelectionScene = {
 /** Both renderers frame the same geometry when selecting or changing map mode. */
 export function mapSelectionFrame(scene: SelectionScene, selection: string, routePoints?: Point[]): Point[] {
   const [kind, id] = selection.split(':');
-  if (kind === 'road') return scene.roads.find(road => road.id === id)?.points ?? [];
+  if (kind === 'road') return scene.roads.find((road) => road.id === id)?.points ?? [];
   if (kind === 'aoi') return scene.aoi?.id === id ? scene.aoi.points : [];
   if (kind === 'community' && routePoints?.length) return routePoints;
-  const point = kind === 'hazard' ? scene.hazards.find(hazard => hazard.id === id)?.projected
-    : kind === 'community' ? scene.communities.find(community => community.id === id)?.projected
-    : kind === 'poi' ? scene.responseSites?.find(site => site.id === id)?.projected : undefined;
+  const point =
+    kind === 'hazard'
+      ? scene.hazards.find((hazard) => hazard.id === id)?.projected
+      : kind === 'community'
+        ? scene.communities.find((community) => community.id === id)?.projected
+        : kind === 'poi'
+          ? scene.responseSites?.find((site) => site.id === id)?.projected
+          : undefined;
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return [];
   const radius = kind === 'community' ? 450 : 250;
   return [

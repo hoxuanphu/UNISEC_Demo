@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../../public/catalog/che-tao.json';
-import {
-  parseImageryCatalog,
-  reviewScenePair,
-  sceneCoverage,
-  searchImagery
-} from './imageryCatalog';
+import { parseImageryCatalog, reviewScenePair, sceneCoverage, searchImagery } from './imageryCatalog';
 import { drawnPolygon } from '../geodata/geometryEditing';
 import { isPolygon } from '../../geo/vector/types';
 
@@ -76,12 +71,10 @@ describe('Prepared imagery catalog', () => {
       expect(() => searchImagery(catalog, aoi, filters)).toThrow();
   });
   it('does not approve a processing pair from scene selection alone', () => {
-    const first = catalog.scenes.find(
-      (scene) => scene.sensor === 'sar' && sceneCoverage(aoi, scene) > 0
-    )!;
-    expect(
-      reviewScenePair([first, { ...first, id: 'other', acquiredAt: '2026-09-01T11:00:00Z' }], aoi)
-    ).toBe('metadata-only');
+    const first = catalog.scenes.find((scene) => scene.sensor === 'sar' && sceneCoverage(aoi, scene) > 0)!;
+    expect(reviewScenePair([first, { ...first, id: 'other', acquiredAt: '2026-09-01T11:00:00Z' }], aoi)).toBe(
+      'metadata-only'
+    );
     expect(
       reviewScenePair(
         [
@@ -97,8 +90,6 @@ describe('Prepared imagery catalog', () => {
       )
     ).toBe('orbit');
     expect(reviewScenePair([first, { ...first, id: 'other' }], aoi)).toBe('time');
-    expect(
-      reviewScenePair([first, catalog.scenes.find((scene) => scene.sensor === 'optical')!], aoi)
-    ).toBe('sensor');
+    expect(reviewScenePair([first, catalog.scenes.find((scene) => scene.sensor === 'optical')!], aoi)).toBe('sensor');
   });
 });

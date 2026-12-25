@@ -2,10 +2,17 @@ import { carbonIcons } from '../../shared/ui/carbonIconData';
 
 const people = (() => {
   const icon = carbonIcons.people[16];
-  return `<svg width="14" height="14" viewBox="${icon.viewBox}" fill="currentColor" aria-hidden="true">${icon.content.map(node =>
-    `<${node.elem} ${Object.entries(node.attrs).map(([name, value]) => `${name}="${value}"`).join(' ')}/>`).join('')}</svg>`;
+  return `<svg width="14" height="14" viewBox="${icon.viewBox}" fill="currentColor" aria-hidden="true">${icon.content
+    .map(
+      (node) =>
+        `<${node.elem} ${Object.entries(node.attrs)
+          .map(([name, value]) => `${name}="${value}"`)
+          .join(' ')}/>`
+    )
+    .join('')}</svg>`;
 })();
-const escape = (value: string) => value.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
+const escape = (value: string) =>
+  value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
 /** Disc size in pixels; the count sits beside it. */
 export const HOUSEHOLD_SYMBOL_PX = 26;
 /**

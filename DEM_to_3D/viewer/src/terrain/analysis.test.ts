@@ -3,15 +3,28 @@ import { detectExtrema, smoothProfile } from './extrema';
 import { calculateSegmentSlopes, regressionSlopeAt } from './slope';
 import type { ProfileSample } from './profile';
 
-const samples = (values: Array<number | undefined>): ProfileSample[] => values.map((elevation, index) => ({ index, distance: index * 10, projected: { x: index * 10, y: 0 }, elevation }));
+const samples = (values: Array<number | undefined>): ProfileSample[] =>
+  values.map((elevation, index) => ({ index, distance: index * 10, projected: { x: index * 10, y: 0 }, elevation }));
 
 describe('profile analysis', () => {
   it('smooths only within valid segments and finds prominent extrema on raw coordinates', () => {
     const profile = samples([0, 10, 30, 10, 0, undefined, 5, 8, 5]);
     const smoothed = smoothProfile(profile, 20);
-    expect(smoothed.map((value) => value === undefined ? undefined : Number(value.toFixed(4)))).toEqual([5, 13.3333, 16.6667, 13.3333, 5, undefined, 6.5, 6, 6.5]);
+    expect(smoothed.map((value) => (value === undefined ? undefined : Number(value.toFixed(4))))).toEqual([
+      5,
+      13.3333,
+      16.6667,
+      13.3333,
+      5,
+      undefined,
+      6.5,
+      6,
+      6.5
+    ]);
     const extrema = detectExtrema(profile, { smoothingWindowM: 20, minProminenceM: 10, minDistanceM: 20 });
-    expect(extrema.map((item) => ({ kind: item.kind, distance: item.distance, elevation: item.elevation }))).toEqual([{ kind: 'peak', distance: 20, elevation: 30 }]);
+    expect(extrema.map((item) => ({ kind: item.kind, distance: item.distance, elevation: item.elevation }))).toEqual([
+      { kind: 'peak', distance: 20, elevation: 30 }
+    ]);
   });
 
   it('calculates segment slope and ignores duplicate or nodata distances', () => {
@@ -41,6 +54,8 @@ describe('profile analysis', () => {
   it('returns the raw maximum nearest to a smoothed peak', () => {
     const profile = samples([0, 20, 10, 10, 0]);
     const extrema = detectExtrema(profile, { smoothingWindowM: 20, minProminenceM: 1, minDistanceM: 1 });
-    expect(extrema.map((item) => ({ index: item.index, elevation: item.elevation }))).toEqual([{ index: 1, elevation: 20 }]);
+    expect(extrema.map((item) => ({ index: item.index, elevation: item.elevation }))).toEqual([
+      { index: 1, elevation: 20 }
+    ]);
   });
 });

@@ -55,9 +55,7 @@ describe('Geometry drafts', () => {
       ]
     });
     const moved = moveVertex(original, [0, 1, 0], [104.21, 21.21]);
-    expect(
-      vertexHandles(moved).find((handle) => handle.path.join() === '0,1,0')?.coordinate
-    ).toEqual([104.21, 21.21]);
+    expect(vertexHandles(moved).find((handle) => handle.path.join() === '0,1,0')?.coordinate).toEqual([104.21, 21.21]);
     expect(() => validateGeometry(moved)).not.toThrow();
   });
   it('accepts both rectangle corner orders and rejects degenerate or self-crossing drafts', () => {

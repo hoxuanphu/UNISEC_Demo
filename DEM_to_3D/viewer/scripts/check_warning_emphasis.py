@@ -29,11 +29,12 @@ def run(url,chrome=None,captures=None):
   try:
    for mode in ['2d','3d']:
     page.goto(url+'/?offline=1&demoRole=manager&lang=en&map='+mode)
+    if mode=='3d':expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=60000)
     icon=page.locator('.incident-household-icon[data-status="cut-off"]').first;expect(icon).to_be_visible(timeout=45000)
     expect(icon).to_have_css('animation-name','household-icon-pulse')
     row=page.locator('.incident-household-row').filter(has_text='Terrace huts east of Village B');row.click()
     expect(page.locator('.household-card')).to_be_visible()
-    ring=page.locator('.household-alert.is-cut-off .household-alert-ring').first;expect(ring).to_be_attached()
+    ring=page.locator('.household-alert.is-cut-off .household-alert-ring').first;expect(ring).to_be_attached(timeout=15000)
     expect(ring).to_have_css('animation-name','household-ring')
     if mode=='2d':
      blocked=page.locator('path[data-road-condition="blocked"]').first;expect(blocked).to_be_attached()
@@ -43,12 +44,24 @@ def run(url,chrome=None,captures=None):
     if label.count():expect(label).to_have_css('font-size','14px')
     expect(page.locator('.household-overlay .household-alert').first if mode=='3d' else page.locator('.household-alert').first).to_have_css('width','26px')
     sign=page.locator('.road-closure-sign:visible').first
-    expect(sign).to_be_visible()
+    expect(sign).to_be_visible(timeout=15000)
     assert sign.evaluate("n=>getComputedStyle(n,'::after').animationName")=='closure-sign-breathe'
     page.wait_for_timeout(600)
     if mode=='3d':
      page.evaluate('window.redRoadDraws=[]')
-     page.wait_for_timeout(2800)
+     # Software WebGL on shared CI runners can render ~1 fps; wait for enough
+     # frames to observe both sides of the 2.4 s breath cycle instead of assuming
+     # a fixed wall-clock window always spans peak and trough.
+     try:
+      page.wait_for_function('''()=>{
+       const v=window.redRoadDraws;
+       if(!v||v.length<2)return false;
+       let minW=Infinity,maxW=-Infinity,minO=Infinity,maxO=-Infinity;
+       for(const x of v){if(x.width<minW)minW=x.width;if(x.width>maxW)maxW=x.width;if(x.opacity<minO)minO=x.opacity;if(x.opacity>maxO)maxO=x.opacity;}
+       return (maxW-minW)>.65&&(maxO-minO)>.12;
+      }''',timeout=15000)
+     except Exception:
+      pass
      values=page.evaluate('window.redRoadDraws');assert values,('No blocked red road drawn on GPU',page.evaluate('window.roadUniformAudit.slice(-8)'))
      assert max(v['width'] for v in values)-min(v['width'] for v in values)>.65,values[-8:]
      assert max(v['opacity'] for v in values)-min(v['opacity'] for v in values)>.12,values[-8:]

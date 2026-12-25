@@ -15,8 +15,7 @@ export const en: Record<keyof typeof vi, string> = {
   dimensions: 'Image dimensions',
   fileSize: 'File size',
   noExif: 'No readable camera information in this photo.',
-  differentTime:
-    'Capture time differs from the report time, or its time zone is unknown.',
+  differentTime: 'Capture time differs from the report time, or its time zone is unknown.',
   differentCaptureLocation: 'Capture location differs from the reported location.',
   differentLocation: 'Photo GPS differs from the reported location.'
 };

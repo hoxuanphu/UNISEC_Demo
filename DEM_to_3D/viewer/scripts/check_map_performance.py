@@ -36,14 +36,16 @@ def run(url, chrome=None):
                 # Local imagery may still be uploading on slower machines. Wait
                 # for completed imagery and render quiet instead of a fixed delay.
                 try:
+                    # Close views replace the imagery overview with the original without a message.
+                    page.wait_for_load_state('networkidle',timeout=45000)
                     page.wait_for_function('''()=>{
                       const now=performance.now(),work=window.mapWork;
                       return now>4000 && now-work.lastDraw>1600 &&
-                        !document.querySelector('.terrain-loading,.analysis-load-status,.terrain-detail-status:not([hidden])');
+                        !document.querySelector('.map-load-state,.analysis-load-status,.terrain-detail-status:not([hidden])');
                     }''',timeout=45000)
                 except Exception:
                     print(mode + ' did not settle: ' + str(page.evaluate('''()=>({work:window.mapWork,now:performance.now(),
-                      status:[...document.querySelectorAll('.terrain-loading,.analysis-load-status,.terrain-detail-status')].map(n=>({text:n.textContent,hidden:n.hidden})),
+                      status:[...document.querySelectorAll('.map-load-state,.analysis-load-status,.terrain-detail-status')].map(n=>({text:n.textContent,hidden:n.hidden})),
                       errors:document.querySelector('.map-3d-error')?.textContent})''')), flush=True)
                     raise
                 page.evaluate('Object.assign(window.mapWork,{layout:0,draw:0})')

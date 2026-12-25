@@ -1,7 +1,7 @@
 """Check grouped/original-point display, direct photo montage and cross-map preference."""
 from browser_preferences import use_vietnamese
 from gis_browser_actions import map_tool
-from gis_browser_actions import gis_task
+from gis_browser_actions import gis_task, gis_display
 import argparse
 import base64
 import hashlib
@@ -50,6 +50,7 @@ def run(url, chrome, captures):
         page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
+        gis_display(page)
         mode = page.get_by_role('combobox', name='Hiển thị điểm', exact=True)
         expect(mode).to_have_value('group')
         symbol = page.locator('.geodata-map .map-point-cluster')
@@ -62,6 +63,7 @@ def run(url, chrome, captures):
         expect(card.locator('.point-group-hero button')).to_have_count(3)
         expect(card.locator('.point-group-row')).to_have_count(3)
         assert page.locator('.geodata-map .leaflet-control-scale-line').first.inner_text() == scale
+        gis_display(page)
         mode.select_option('individual')
         expect(symbol).to_have_count(0)
         expect(card).to_have_count(0)
@@ -76,12 +78,15 @@ def run(url, chrome, captures):
         expect(page.locator('.map-2d .field-map-marker')).to_have_count(3)
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
+        gis_display(page)
         expect(mode).to_have_value('individual')
+        gis_display(page)
         mode.select_option('group')
         page.get_by_role('button', name='Đóng dữ liệu GIS', exact=True).click()
         expect(page.locator('.map-2d .map-point-cluster')).to_have_count(1)
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
+        gis_display(page)
         expect(mode).to_have_value('group')
         symbol.focus()
         symbol.press('Space')
@@ -89,10 +94,12 @@ def run(url, chrome, captures):
         expect(card.locator('.point-group-hero button')).to_have_count(3)
         if captures:
             page.screenshot(path=str(captures / 'grouped-points.png'))
+        gis_display(page)
         mode.select_option('individual')
         page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
+        gis_display(page)
         expect(mode).to_have_value('individual')
         expect(page.locator('.geodata-map .map-point-cluster')).to_have_count(0)
         assert not errors, errors

@@ -1,16 +1,28 @@
 /* Keep native semantics and the OS picker on touch, small screens and forced colors. */
 @supports (appearance: base-select) {
   @media (min-width: 761px) and (pointer: fine) and (forced-colors: none) {
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select:not([multiple]),
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select:not([multiple])::picker(select) {
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select:not([multiple]),
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select:not([multiple])::picker(select) {
       appearance: base-select;
     }
     /* base-select uses flex layout; center its value when the control has spare height. */
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select:not([multiple]) {
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select:not([multiple]) {
       align-items: center;
     }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select::picker-icon { display: none; }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select::picker(select) {
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select::picker-icon {
+      display: none;
+    }
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select::picker(select) {
       margin-block: 4px;
       padding: 4px;
       min-width: anchor-size(width);
@@ -33,18 +45,47 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select option:checked {
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select
+      option:checked {
       color: var(--ws-text);
       background: var(--ws-tint);
       box-shadow: none;
       font-weight: 500;
     }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select option:hover:not(:disabled) { background: var(--hover); }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select option::checkmark { display: none; }
-    :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select option:disabled { opacity: 0.5; }
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select
+      option:hover:not(:disabled) {
+      background: var(--hover);
+    }
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select
+      option:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+    }
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select
+      option::checkmark {
+      display: none;
+    }
+    :root
+      :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+      select
+      option:disabled {
+      opacity: 0.5;
+    }
   }
 }
 @media (forced-colors: active) {
-  :root :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin) select:not([multiple]) { appearance: auto; background-image: none; }
+  :root
+    :is(.workspace, .modal-overlay, dialog, .geodata-workspace, .citizen-workspace, .demo-signin)
+    select:not([multiple]) {
+    appearance: auto;
+    background-image: none;
+  }
 }

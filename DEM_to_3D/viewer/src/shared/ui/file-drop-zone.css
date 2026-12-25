@@ -14,7 +14,9 @@
   color: var(--ws-text);
   font: inherit;
   text-align: left;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 .file-drop-target:hover:not(:disabled),
 .file-drop[data-over] .file-drop-target {

@@ -1,3 +1,4 @@
+import { translator } from '../../shared/i18n/translate';
 import { useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { Submission } from './submissions';
@@ -16,17 +17,19 @@ export function ReportReviewForm({
   onSave: (review: Submission['review']) => boolean;
 }): JSX.Element {
   const m = accessMessages[locale];
-  const t=(vi:string,en:string)=>locale==='vi'?vi:en;
+  const t = translator(locale);
   const [status, setStatus] = useState<Submission['review']['status']>(
-    submission.review.status === 'pending'
-      ? 'checked'
-      : submission.review.status
+    submission.review.status === 'pending' ? 'checked' : submission.review.status
   );
   const [note, setNote] = useState(submission.review.note);
   const [message, setMessage] = useState('');
   const needsNote = status === 'needs-info' || status === 'rejected';
-  const noteLabel=status==='needs-info' ? t('Thông tin cần bổ sung','Information needed')
-    : status==='rejected' ? t('Lý do không sử dụng','Reason for not using') : m.reviewFindings;
+  const noteLabel =
+    status === 'needs-info'
+      ? t('Thông tin cần bổ sung', 'Information needed')
+      : status === 'rejected'
+        ? t('Lý do không sử dụng', 'Reason for not using')
+        : m.reviewFindings;
   return (
     <form
       className="inbox-review"
@@ -65,7 +68,8 @@ export function ReportReviewForm({
         </select>
       </label>
       <label className="geodata-field">
-        {noteLabel}{!needsNote && ` (${t('không bắt buộc','optional')})`}
+        {noteLabel}
+        {!needsNote && ` (${t('không bắt buộc', 'optional')})`}
         <textarea
           aria-label={noteLabel}
           required={needsNote}

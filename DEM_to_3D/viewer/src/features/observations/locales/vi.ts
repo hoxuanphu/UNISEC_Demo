@@ -14,8 +14,7 @@ export const vi = {
   dimensions: 'Kích thước ảnh',
   fileSize: 'Dung lượng',
   noExif: 'Ảnh không có thông tin máy ảnh đọc được.',
-  differentTime:
-    'Giờ chụp khác giờ ghi nhận hoặc chưa rõ múi giờ.',
+  differentTime: 'Giờ chụp khác giờ ghi nhận hoặc chưa rõ múi giờ.',
   differentCaptureLocation: 'Vị trí khi chụp khác vị trí ghi nhận.',
   differentLocation: 'GPS trong ảnh khác vị trí ghi nhận.'
 };

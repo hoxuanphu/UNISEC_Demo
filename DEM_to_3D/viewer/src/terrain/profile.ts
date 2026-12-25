@@ -1,10 +1,13 @@
-import type { ProjectedPoint } from './coordinate';
-import { projectedToPixel } from './coordinate';
+import type { ProjectedPoint } from '../geo/projection';
 import type { TerrainMetadata } from '../types/terrain';
 import type { TerrainTile } from './analysisTerrain';
 import { sampleTiles } from './analysisTerrain';
+import { strictBilinearSample } from './elevationGrid';
 
-export type ElevationSampler = (x: number, y: number) => { elevation?: number; pixel?: { row: number; column: number } };
+export type ElevationSampler = (
+  x: number,
+  y: number
+) => { elevation?: number; pixel?: { row: number; column: number } };
 
 export type ProfileSample = {
   index: number;
@@ -26,49 +29,6 @@ export type SurfaceProfile = {
   samples: ProfileSample[];
   segments: number[][];
 };
-
-function finiteGridValue(grid: Float32Array, metadata: TerrainMetadata, row: number, column: number): number | undefined {
-  const [rows, columns] = metadata.grid.shape;
-  if (row < 0 || column < 0 || row >= rows || column >= columns) return undefined;
-  const value = grid[row * columns + column];
-  return Number.isFinite(value) ? value : undefined;
-}
-
-/**
- * Bilinear interpolation that preserves nodata holes. At the outermost pixel
- * row/column there is no four-cell neighborhood, so a finite pixel-center
- * lookup is used instead of inventing a value outside the grid.
- */
-export function strictBilinearSample(grid: Float32Array, metadata: TerrainMetadata, point: ProjectedPoint): { elevation?: number; pixel: { row: number; column: number } } {
-  const pixel = projectedToPixel(metadata, point.x, point.y);
-  const baseColumn = Math.floor(pixel.column);
-  const baseRow = Math.floor(pixel.row);
-  const [rows, columns] = metadata.grid.shape;
-  if (pixel.column < -1e-9 || pixel.row < -1e-9 || pixel.column > columns - 1 + 1e-9 || pixel.row > rows - 1 + 1e-9) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  if (baseColumn < 0 || baseRow < 0 || baseColumn >= columns || baseRow >= rows) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  if (baseColumn === columns - 1 || baseRow === rows - 1) {
-    return { elevation: finiteGridValue(grid, metadata, baseRow, baseColumn), pixel: { row: baseRow, column: baseColumn } };
-  }
-  const fx = pixel.column - baseColumn;
-  const fy = pixel.row - baseRow;
-  const v00 = finiteGridValue(grid, metadata, baseRow, baseColumn);
-  const v10 = finiteGridValue(grid, metadata, baseRow, baseColumn + 1);
-  const v01 = finiteGridValue(grid, metadata, baseRow + 1, baseColumn);
-  const v11 = finiteGridValue(grid, metadata, baseRow + 1, baseColumn + 1);
-  const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
-  const values = [v00, v10, v01, v11];
-  if (values.some((value, index) => value === undefined && weights[index] > 1e-12)) {
-    return { pixel: { row: Math.round(pixel.row), column: Math.round(pixel.column) } };
-  }
-  return {
-    elevation: values.reduce<number>((sum, value, index) => sum + (value ?? 0) * weights[index], 0),
-    pixel: { row: baseRow, column: baseColumn },
-  };
-}
 
 function buildDistances(length: number, interval: number): number[] {
   const distances: number[] = [0];
@@ -93,7 +53,7 @@ export function splitValidSegments(samples: ProfileSample[]): number[][] {
 }
 
 function samplerFromTiles(tiles: readonly TerrainTile[]): ElevationSampler {
-  return (x,y) => sampleTiles(tiles,x,y);
+  return (x, y) => sampleTiles(tiles, x, y);
 }
 
 /**
@@ -107,7 +67,10 @@ export function fillNodataGaps(samples: ProfileSample[]): ProfileSample[] {
   const result = samples.map((sample) => ({ ...sample }));
   let index = 0;
   while (index < result.length) {
-    if (result[index].elevation !== undefined) { index += 1; continue; }
+    if (result[index].elevation !== undefined) {
+      index += 1;
+      continue;
+    }
     let runEnd = index;
     while (runEnd < result.length && result[runEnd].elevation === undefined) runEnd += 1;
     const before = index > 0 ? result[index - 1] : undefined;
@@ -116,7 +79,11 @@ export function fillNodataGaps(samples: ProfileSample[]): ProfileSample[] {
       const span = after.distance - before.distance;
       for (let fill = index; fill < runEnd; fill += 1) {
         const ratio = span > 0 ? (result[fill].distance - before.distance) / span : 0;
-        result[fill] = { ...result[fill], elevation: before.elevation + (after.elevation - before.elevation) * ratio, gapFilled: true };
+        result[fill] = {
+          ...result[fill],
+          elevation: before.elevation + (after.elevation - before.elevation) * ratio,
+          gapFilled: true
+        };
       }
     } else {
       // Edge run: hold the nearest valid elevation so the line stays connected.
@@ -137,16 +104,18 @@ export function createSurfaceProfile(
   metadata: TerrainMetadata,
   start: ProjectedPoint,
   end: ProjectedPoint,
-  sampleInterval: number,
+  sampleInterval: number
 ): SurfaceProfile {
-  if (!Number.isFinite(sampleInterval) || sampleInterval <= 0) throw new Error('sampleInterval must be greater than zero');
-  const sampler: ElevationSampler = gridOrTiles instanceof Float32Array
-    ? (x, y) => strictBilinearSample(gridOrTiles, metadata, { x, y })
-    : samplerFromTiles(gridOrTiles);
+  if (!Number.isFinite(sampleInterval) || sampleInterval <= 0)
+    throw new Error('sampleInterval must be greater than zero');
+  const sampler: ElevationSampler =
+    gridOrTiles instanceof Float32Array
+      ? (x, y) => strictBilinearSample(gridOrTiles, metadata, { x, y })
+      : samplerFromTiles(gridOrTiles);
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const length = Math.hypot(dx, dy);
-  const azimuth = length === 0 ? 0 : (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+  const azimuth = length === 0 ? 0 : ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
   const rawSamples = buildDistances(length, sampleInterval).map((distance, index) => {
     const ratio = length === 0 ? 0 : distance / length;
     const projected = { x: start.x + dx * ratio, y: start.y + dy * ratio };
@@ -159,17 +128,23 @@ export function createSurfaceProfile(
 
 /** Sample the projected road geometry, preserving bends and genuine DEM gaps. */
 export function createRouteProfile(
-  gridOrTiles: Float32Array | readonly TerrainTile[], metadata: TerrainMetadata,
-  points: readonly ProjectedPoint[], sampleInterval: number,
+  gridOrTiles: Float32Array | readonly TerrainTile[],
+  metadata: TerrainMetadata,
+  points: readonly ProjectedPoint[],
+  sampleInterval: number
 ): SurfaceProfile {
-  if (points.length < 2 || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+  if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
     throw new Error('A route requires at least two finite projected points');
   }
-  if (!Number.isFinite(sampleInterval) || sampleInterval <= 0) throw new Error('sampleInterval must be greater than zero');
-  const sampler: ElevationSampler = gridOrTiles instanceof Float32Array
-    ? (x, y) => strictBilinearSample(gridOrTiles, metadata, { x, y }) : samplerFromTiles(gridOrTiles);
+  if (!Number.isFinite(sampleInterval) || sampleInterval <= 0)
+    throw new Error('sampleInterval must be greater than zero');
+  const sampler: ElevationSampler =
+    gridOrTiles instanceof Float32Array
+      ? (x, y) => strictBilinearSample(gridOrTiles, metadata, { x, y })
+      : samplerFromTiles(gridOrTiles);
   const cumulative = [0];
-  for (let i = 1; i < points.length; i++) cumulative.push(cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  for (let i = 1; i < points.length; i++)
+    cumulative.push(cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
   const length = cumulative[cumulative.length - 1];
   // Include vertices so a bend cannot be replaced by a chord between samples.
   const distances = [...new Set([...buildDistances(length, sampleInterval), ...cumulative])].sort((a, b) => a - b);
@@ -178,11 +153,22 @@ export function createRouteProfile(
     while (segment < points.length - 1 && cumulative[segment] <= distance) segment++;
     const span = cumulative[segment] - cumulative[segment - 1];
     const ratio = span > 0 ? (distance - cumulative[segment - 1]) / span : 0;
-    const a = points[segment - 1], b = points[segment];
+    const a = points[segment - 1],
+      b = points[segment];
     const projected = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
     return { index, distance, projected, ...sampler(projected.x, projected.y) };
   });
-  const start = points[0], end = points[points.length - 1];
-  const azimuth = (Math.atan2(end.x - start.x, end.y - start.y) * 180 / Math.PI + 360) % 360;
-  return { geometry: 'route', start, end, length, azimuth, sampleInterval, samples, segments: splitValidSegments(samples) };
+  const start = points[0],
+    end = points[points.length - 1];
+  const azimuth = ((Math.atan2(end.x - start.x, end.y - start.y) * 180) / Math.PI + 360) % 360;
+  return {
+    geometry: 'route',
+    start,
+    end,
+    length,
+    azimuth,
+    sampleInterval,
+    samples,
+    segments: splitValidSegments(samples)
+  };
 }

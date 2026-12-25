@@ -1,0 +1,70 @@
+﻿import pointOnFeature from '@turf/point-on-feature';
+import { useEffect, useMemo, useState } from 'react';
+import type { MapContextGeometry } from '../map/contextGeometry';
+import { roadProjected } from '../../geo/projection';
+import { validateLocalNetwork, type LocalNetwork } from '../../data/localNetwork';
+import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
+import { readResponse } from '../../shared/http/readResponse';
+import type { GeometryRecord } from '../../geo/vector/types';
+
+export function networkContext(network: LocalNetwork): MapContextGeometry {
+  return {
+    areas: network.areas.map((area, index) => {
+      const points = area.coordinates.map(([lon, lat]) => roadProjected(lat, lon));
+      const [longitude, latitude] = pointOnFeature({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [area.coordinates] },
+        properties: {}
+      }).geometry.coordinates;
+      const center = roadProjected(latitude, longitude);
+      const number = String(network.areas.slice(0, index + 1).filter((a) => a.kind === area.kind).length).padStart(
+        2,
+        '0'
+      );
+      return {
+        id: area.id,
+        name:
+          area.kind === 'water'
+            ? (['Vùng nước', 'Water extent'] as [string, string])
+            : ([`Vùng sạt ${number}`, `Landslide area ${number}`] as [string, string]),
+        kind: area.kind,
+        coordinates: area.coordinates,
+        center,
+        radius: Math.max(...points.map((p) => Math.hypot(p.x - center.x, p.y - center.y))),
+        source: 'demo'
+      };
+    }),
+    closures: network.closures.map(({ id, longitude, latitude }) => ({
+      id,
+      point: roadProjected(latitude, longitude)
+    }))
+  };
+}
+
+/** Optional read-only context cannot make the incident dataset fail to open. */
+export function useLocalNetwork(url: string | undefined, mappedRecords?: GeometryRecord[]) {
+  const [sourceNetwork, setNetwork] = useState<LocalNetwork | null>(null);
+  const [error, setError] = useState(false),
+    [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!url) {
+      setNetwork(null);
+      return;
+    }
+    const controller = new AbortController();
+    setError(false);
+    void readResponse(url, controller.signal)
+      .then(async (response) => validateLocalNetwork(await response.json()))
+      .then(setNetwork)
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  }, [url, attempt]);
+  const network = useMemo(
+    () => (sourceNetwork ? withLocalRoadConditions(sourceNetwork, mappedRecords) : null),
+    [sourceNetwork, mappedRecords]
+  );
+  const context = useMemo(() => (network ? networkContext(network) : undefined), [network]);
+  return { network, context, error, retry: () => setAttempt((value) => value + 1) };
+}

@@ -9,10 +9,22 @@ const metadata: TerrainMetadata = {
   crs: { authority: 'EPSG', code: 32648, proj4: '+proj=utm +zone=48 +units=m', linear_unit: 'metre' },
   scene_axes: { x: 'east', y: 'up', z: 'negative_north' },
   world_origin: { x: 0, y: 0 },
-  grid: { file: 'terrain.grid.bin', shape: [2, 2], shape_order: 'rows_cols', dtype: 'float32', byte_order: 'little_endian', layout: 'row_major', nodata_encoding: 'nan', elevation_unit: 'metre', sampling_method: 'nearest_subsample', source_step: 1, byte_length: 16 },
+  grid: {
+    file: 'terrain.grid.bin',
+    shape: [2, 2],
+    shape_order: 'rows_cols',
+    dtype: 'float32',
+    byte_order: 'little_endian',
+    layout: 'row_major',
+    nodata_encoding: 'nan',
+    elevation_unit: 'metre',
+    sampling_method: 'nearest_subsample',
+    source_step: 1,
+    byte_length: 16
+  },
   grid_transform: { a: 1, b: 0, c: 0, d: 0, e: -1, f: 2, convention: 'rasterio_affine', pixel_reference: 'center' },
   elevation: { base_elevation: 100, exaggeration: 2, normalize_base: true, min: 100, max: 200 },
-  analysis_supported: true,
+  analysis_supported: true
 };
 
 function meshAtHeights(heights: number[], material: THREE.Material): THREE.Mesh {

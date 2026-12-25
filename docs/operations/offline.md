@@ -5,7 +5,7 @@ Gói Windows x64 dùng trên laptop cá nhân, không cần Node.js, Python cài
 ## Mở tại buổi thi
 
 1. Giải nén **toàn bộ** `DEAR-Offline-Windows-x64.zip` vào thư mục có quyền ghi trên ổ máy, không chạy bên trong ZIP.
-2. Mở `Start-DEAR.cmd`. Launcher kiểm tra SHA-256 toàn bộ tệp rồi mở cửa sổ Chrome/Edge phóng to với hồ sơ riêng của gói, mở **3D** mặc định và dùng **English** ở lần mở đầu; sau đó nhớ lựa chọn **English/Tiếng Việt** trong **Settings → Language**. Chọn **Response coordinator → Enter app** để trình diễn điều phối, hoặc **Resident** để gửi ghi nhận.
+2. Mở `Start-DEAR.cmd`. Launcher kiểm tra SHA-256 toàn bộ tệp rồi mở cửa sổ Chrome/Edge phóng to với hồ sơ riêng của gói, mở **2D** mặc định và dùng **English** ở lần mở đầu; sau đó nhớ lựa chọn **English/Tiếng Việt** trong **Settings → Language**. Chọn **Response coordinator → Enter app** để vào điều phối, hoặc **Resident** để gửi ghi nhận. Nút **3D** mở chế độ xem địa hình khi cần.
 3. Nếu trình duyệt không tự mở, xem địa chỉ trong `user-data/launcher.log` hoặc cửa sổ `Start-Diagnostics.cmd`. Launcher mở cửa sổ app riêng và chạy dịch vụ cục bộ ở nền. Nếu cần xem lỗi khởi động, mở `Start-Diagnostics.cmd`; nhật ký ở `user-data/launcher.log`.
 4. Lần đầu launcher ưu tiên cổng 5212. Nếu cổng đó đang được bản DEAR khác hoặc chương trình khác dùng, tự chọn cổng trống và nhớ trong `user-data/server.json`; lần mở sau dùng lại địa chỉ đó để giữ dữ liệu trình duyệt. Có thể đặt cổng ưu tiên bằng `Start.ps1 -Port 5213`. Launcher không tắt tiến trình khác.
 

@@ -7,8 +7,20 @@ export function PhotoThumb({ photo, className }: { photo?: PreparedPhoto; classN
   useEffect(() => {
     let live = true;
     setUrl(undefined);
-    if (photo) void photoUrl(photo.thumb).then(value => { if (live) setUrl(value); }, () => undefined);
-    return () => { live = false; };
+    if (photo)
+      void photoUrl(photo.thumb).then(
+        (value) => {
+          if (live) setUrl(value);
+        },
+        () => undefined
+      );
+    return () => {
+      live = false;
+    };
   }, [photo]);
-  return <span className={'photo-thumb ' + (className ?? '')} aria-hidden="true">{url && <img src={url} alt="" loading="lazy"/>}</span>;
+  return (
+    <span className={'photo-thumb ' + (className ?? '')} aria-hidden="true">
+      {url && <img src={url} alt="" loading="lazy" />}
+    </span>
+  );
 }

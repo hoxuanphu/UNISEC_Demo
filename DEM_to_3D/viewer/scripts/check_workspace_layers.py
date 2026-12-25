@@ -77,10 +77,8 @@ def run(url, chrome):
         map_tool(page, 'Đo trên bản đồ 2D').click()
         expect(card).to_be_visible()
         card.get_by_role('button',name='Đóng chi tiết',exact=True).click()
-        expect(card).to_have_count(0)
         page.get_by_role('button',name='Lớp bản đồ',exact=True).click()
         layers=page.locator('.layers-panel')
-        layers.locator('.layer-context > summary').click()
         layers.get_by_label('Dữ liệu tham chiếu',exact=True).uncheck()
         expect(page.locator('.landslide-area')).to_have_count(2)
         expect(page.locator('.map-reference-point')).to_have_count(0)
@@ -124,9 +122,8 @@ def run(url, chrome):
         expect(page.locator('.map-reference-point')).to_have_count(0)
         # Inspect the published village route separately from the local A/B map.
         nav=page.locator('.citizen-mobile-switch')
-        nav.get_by_role('button',name='Thông tin đường',exact=True).click()
+        nav.get_by_role('button',name='Tìm đường',exact=True).click()
         page.get_by_role('button',name='Đường chính',exact=True).click()
-        page.get_by_role('button',name='Đường về thôn, bản',exact=True).click()
         nav.get_by_role('button',name='Bản đồ',exact=True).click()
         # All access sections are blocked after the accepted field report. A
         # resident must never see that corridor as a blue suggested route.

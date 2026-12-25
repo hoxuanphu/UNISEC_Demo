@@ -28,7 +28,9 @@ export function UserGuide({
       ref={ref}
       className="user-guide"
       aria-labelledby={id}
-      onKeyDownCapture={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -39,11 +41,7 @@ export function UserGuide({
     >
       <header className="user-guide-heading">
         <h2 id={id}>{content.title}</h2>
-        <button
-          className="icon-button"
-          aria-label={content.close}
-          onClick={onClose}
-        >
+        <button className="icon-button" aria-label={content.close} onClick={onClose}>
           <UiIcon name="close" />
         </button>
       </header>
@@ -74,10 +72,9 @@ export function UserGuide({
                   key={topic.image}
                   src={import.meta.env.BASE_URL + topic.image}
                   alt={topic.title}
-                  onError={() =>
-                    setMissing((value) => ({ ...value, [topic.image]: true }))
-                  }
+                  onError={() => setMissing((value) => ({ ...value, [topic.image]: true }))}
                 />
+                <span className="user-guide-shot-label">{content.fullImage}</span>
               </a>
             </figure>
           )}
@@ -97,24 +94,12 @@ export function UserGuide({
         </article>
       </div>
       <footer className="user-guide-footer">
-        <span>
-          {content.stepOf
-            .replace('{n}', String(index + 1))
-            .replace('{total}', String(topics.length))}
-        </span>
-        <button
-          className="button"
-          disabled={index === 0}
-          onClick={() => setIndex(index - 1)}
-        >
+        <span>{content.stepOf.replace('{n}', String(index + 1)).replace('{total}', String(topics.length))}</span>
+        <button className="button" disabled={index === 0} onClick={() => setIndex(index - 1)}>
           <UiIcon name="back" size={16} />
           {content.previous}
         </button>
-        <button
-          className="button primary"
-          disabled={index === topics.length - 1}
-          onClick={() => setIndex(index + 1)}
-        >
+        <button className="button primary" disabled={index === topics.length - 1} onClick={() => setIndex(index + 1)}>
           {content.next}
           <UiIcon name="next" size={16} />
         </button>

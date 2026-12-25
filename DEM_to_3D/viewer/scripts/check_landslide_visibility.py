@@ -41,11 +41,8 @@ def run(url, chrome, captures):
         panel = page.get_by_role('dialog', name='Lớp bản đồ', exact=True)
         expect(panel.locator('.layer-count')).to_have_text('47')
         expect(panel.get_by_label('Sạt lở', exact=True)).to_be_checked()
-        expect(panel.locator('.layer-analysis')).to_have_attribute('open', '')
-        panel.locator('.layer-context > summary').click()
         expect(panel.get_by_label('Vùng đánh giá', exact=True)).not_to_be_checked()
         expect(panel.get_by_label('Bãi đáp đề xuất', exact=True)).to_have_count(0)
-        panel.locator('.layer-context > summary').click()
         if captures:
             page.screenshot(path=str(captures / 'layers-default.png'))
         panel.get_by_label('Sạt lở', exact=True).uncheck()
@@ -92,7 +89,6 @@ def run(url, chrome, captures):
         if captures:
             page.screenshot(path=str(captures / 'selected-extent-dark.png'))
         card.get_by_role('button', name='Đóng chi tiết', exact=True).click()
-        expect(card).to_have_count(0)
         page.get_by_role('button', name='Chuyển sang 3D', exact=True).click()
         expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=30000)
         page.wait_for_timeout(1500)

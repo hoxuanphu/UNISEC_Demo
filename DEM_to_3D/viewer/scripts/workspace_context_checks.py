@@ -51,7 +51,7 @@ def check_workspace_context(browser, url):
         assert abs(scroll.evaluate('node => node.scrollTop') - saved) <= 1, 'Evidence scroll was reset after returning from a road'
 
         # A long community list restores its position after a detail is closed.
-        page.locator('.workspace-nav button').last.click()
+        page.locator('.workspace-nav').get_by_role('button',name='Địa bàn',exact=True).click()
         scroll = page.locator('#response-panel .sidebar-scroll')
         row = page.locator('.sidebar .community').last
         row.scroll_into_view_if_needed()

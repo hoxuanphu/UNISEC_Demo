@@ -132,6 +132,10 @@ def run(url,chrome=None,fixture=False,output=None,captures=None):
         close=page.get_by_role('button',name='Close map layers',exact=True)
         if close.is_visible():close.click()
         page.wait_for_timeout(700)
+        # Areas under 8 px are left out at the commune scale, so zoom in on a blocked road sign first.
+        sign=page.locator('.road-closure-sign.is-landslide:not(.is-decluttered)').first.bounding_box()
+        page.mouse.move(sign['x']+sign['width']/2,sign['y']+sign['height']/2)
+        page.mouse.wheel(0,-240);page.wait_for_timeout(900)
         # Click a visible interior, not an outline underneath a road hit target.
         chosen=page.locator('.map-context-landslide').evaluate_all('''polygons => {
             for (const polygon of polygons) {

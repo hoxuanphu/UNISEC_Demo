@@ -12,14 +12,20 @@ export const SELECTION_HALF_EXTENT_M = 600;
 
 /** A frame no smaller than `half` metres either side of its centre, so a point is not framed as a close-up. */
 export function withMinimumExtent(points: readonly Point[], half = SELECTION_HALF_EXTENT_M): Point[] {
-  const valid = points.filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+  const valid = points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
   if (!valid.length) return [];
-  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  let left = Infinity,
+    right = -Infinity,
+    bottom = Infinity,
+    top = -Infinity;
   for (const point of valid) {
-    left = Math.min(left, point.x); right = Math.max(right, point.x);
-    bottom = Math.min(bottom, point.y); top = Math.max(top, point.y);
+    left = Math.min(left, point.x);
+    right = Math.max(right, point.x);
+    bottom = Math.min(bottom, point.y);
+    top = Math.max(top, point.y);
   }
-  const cx = (left + right) / 2, cy = (bottom + top) / 2;
+  const cx = (left + right) / 2,
+    cy = (bottom + top) / 2;
   if (right - left >= 2 * half && top - bottom >= 2 * half) return valid;
   return [...valid, { x: cx - half, y: cy - half }, { x: cx + half, y: cy + half }];
 }

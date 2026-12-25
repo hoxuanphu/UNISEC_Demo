@@ -1,4 +1,4 @@
-import type {Submission} from '../access/submissions';
+import type { Submission } from '../access/submissions';
 import { residentDeviceId } from './residentLocation';
 
 /** How to reach the person behind a tracked phone: the number the resident app registered,
@@ -6,7 +6,7 @@ import { residentDeviceId } from './residentLocation';
 export type DeviceContact = { phone: string; accountId?: string };
 
 const contacts: Record<string, DeviceContact> = {
-  [residentDeviceId]: { phone: '0900 000 101', accountId: 'demo:resident:a phủ' },
+  [residentDeviceId]: { phone: '0900 000 101', accountId: 'demo:resident:a phủ' }
 };
 
 export function deviceContact(id: string): DeviceContact | null {
@@ -18,6 +18,13 @@ export function deviceContact(id: string): DeviceContact | null {
 }
 
 /** Device linkage is independent of the randomly allocated local sign-in identity. */
-export function submissionMatchesDevice(submission:Pick<Submission,'authorId'|'deviceId'>|null,id:string):boolean {
-  return !!submission&&(submission.deviceId===id||!!deviceContact(id)?.accountId&&submission.authorId===deviceContact(id)!.accountId);
+export function submissionMatchesDevice(
+  submission: Pick<Submission, 'authorId' | 'deviceId'> | null,
+  id: string
+): boolean {
+  return (
+    !!submission &&
+    (submission.deviceId === id ||
+      (!!deviceContact(id)?.accountId && submission.authorId === deviceContact(id)!.accountId))
+  );
 }

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { applyDrawingOrder, defaultDrawingOrder, drawingLayerRank, mapLayerOrder, setDrawingLayer, type DrawingLayer } from './mapLayerOrder';
+import {
+  applyDrawingOrder,
+  defaultDrawingOrder,
+  drawingLayerRank,
+  mapLayerOrder,
+  setDrawingLayer,
+  type DrawingLayer
+} from './mapLayerOrder';
 describe('GIS drawing order', () => {
   it('stacks lines over polygons over rasters, as the layers panel lists them', () => {
     expect(defaultDrawingOrder).toEqual(['roads', 'reference', 'landslides', 'boundary']);
@@ -10,10 +17,11 @@ describe('GIS drawing order', () => {
   });
   it('draws upper layers later in both pane and terrain ordering, retaining casings and warnings', () => {
     const root = new THREE.Group();
-    const road = setDrawingLayer(new THREE.Object3D(), 'roads', .2);
+    const road = setDrawingLayer(new THREE.Object3D(), 'roads', 0.2);
     const fill = setDrawingLayer(new THREE.Object3D(), 'landslides');
-    const outline = setDrawingLayer(new THREE.Object3D(), 'landslides', .2);
-    const warning = new THREE.Object3D(); warning.renderOrder = mapLayerOrder.roadStatus * 2;
+    const outline = setDrawingLayer(new THREE.Object3D(), 'landslides', 0.2);
+    const warning = new THREE.Object3D();
+    warning.renderOrder = mapLayerOrder.roadStatus * 2;
     root.add(road, fill, outline, warning);
     applyDrawingOrder(root, defaultDrawingOrder);
     expect(road.renderOrder).toBeGreaterThan(outline.renderOrder);
@@ -27,8 +35,8 @@ describe('GIS drawing order', () => {
     expect(drawingLayerRank('analysis', reordered)).toBeLessThan(drawingLayerRank('boundary', reordered));
     expect(drawingLayerRank('imagery', reordered)).toBeLessThan(drawingLayerRank('analysis', reordered));
     for (const layer of defaultDrawingOrder) {
-      expect(drawingLayerRank(layer,reordered)).toBeGreaterThan(mapLayerOrder.analysis);
-      expect(drawingLayerRank(layer,reordered)).toBeLessThan(mapLayerOrder.route);
+      expect(drawingLayerRank(layer, reordered)).toBeGreaterThan(mapLayerOrder.analysis);
+      expect(drawingLayerRank(layer, reordered)).toBeLessThan(mapLayerOrder.route);
     }
   });
 });

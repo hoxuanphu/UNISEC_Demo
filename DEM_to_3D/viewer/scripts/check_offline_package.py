@@ -3,7 +3,6 @@ from browser_preferences import use_vietnamese
 import argparse
 import hashlib
 import json
-import re
 import tempfile
 import threading
 import zipfile
@@ -46,7 +45,7 @@ def run(archive, chrome):
                 page.locator('#response-panel .community').first.click()
                 expect(page.locator('#response-details h1')).to_have_text('Chế Tạo')
                 page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
-                page.locator('.notification-popover').get_by_role('button', name=re.compile(r'^Báo cáo mới\b')).click()
+                page.locator('.notification-popover .notification-rescue-row').filter(has_text='Báo cáo').click()
                 page.get_by_role('button', name='Cập nhật bản đồ', exact=True).click()
                 expect(page.locator('.route-action')).to_contain_text('Không sử dụng tuyến này')
                 page.get_by_role('button', name='Xuất đánh giá', exact=True).click()

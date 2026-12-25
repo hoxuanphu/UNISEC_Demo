@@ -17,16 +17,32 @@ describe('drawn shapes as GIS features', () => {
   it('keeps a rectangle and its two construction corners', () => {
     const feature = drawnFeature('rectangle', [a, c], 'Box')!;
     expect((feature.geometry as GeoJSON.Polygon).coordinates[0]).toHaveLength(5);
-    expect(feature.properties.corners).toEqual([[a.lng, a.lat], [c.lng, c.lat]]);
+    expect(feature.properties.corners).toEqual([
+      [a.lng, a.lat],
+      [c.lng, c.lat]
+    ]);
   });
   it('writes lines, areas, points and notes, and rejects incomplete shapes', () => {
-    expect(drawnFeature('line', [a, b], 'Line')!.geometry).toEqual({ type: 'LineString', coordinates: [[a.lng, a.lat], [b.lng, b.lat]] });
+    expect(drawnFeature('line', [a, b], 'Line')!.geometry).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [a.lng, a.lat],
+        [b.lng, b.lat]
+      ]
+    });
     expect((drawnFeature('polygon', [a, b, c], 'Area')!.geometry as GeoJSON.Polygon).coordinates[0]).toHaveLength(4);
-    expect(drawnFeature('note', [a], 'Bridge damaged', 'Bridge damaged\nNo trucks')!.properties).toMatchObject({ shape: 'note', note: 'Bridge damaged\nNo trucks' });
+    expect(drawnFeature('note', [a], 'Bridge damaged', 'Bridge damaged\nNo trucks')!.properties).toMatchObject({
+      shape: 'note',
+      note: 'Bridge damaged\nNo trucks'
+    });
     expect(drawnFeature('polygon', [a, b], 'Area')).toBeNull();
   });
   it('stores a drawing as reference data from the drawing source', () => {
     const record = drawingRecord(drawnFeature('point', [a], 'P')!, 'P', 'Drawn on map');
-    expect(record).toMatchObject({ role: 'reference', visible: true, source: { format: 'drawing', name: 'Drawn on map' } });
+    expect(record).toMatchObject({
+      role: 'reference',
+      visible: true,
+      source: { format: 'drawing', name: 'Drawn on map' }
+    });
   });
 });

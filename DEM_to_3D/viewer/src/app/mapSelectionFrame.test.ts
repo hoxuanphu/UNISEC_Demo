@@ -7,8 +7,8 @@ describe('map selection framing', () => {
     const hazard = preparedPacket.hazards[0];
     const points = mapSelectionFrame(preparedPacket, `hazard:${hazard.id}`);
     expect(points).toContain(hazard.projected);
-    expect(Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x))).toBe(500);
-    expect(Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y))).toBe(500);
+    expect(Math.max(...points.map((p) => p.x)) - Math.min(...points.map((p) => p.x))).toBe(500);
+    expect(Math.max(...points.map((p) => p.y)) - Math.min(...points.map((p) => p.y))).toBe(500);
   });
   it('uses full road and area geometry instead of a midpoint', () => {
     const road = preparedPacket.roads[0];

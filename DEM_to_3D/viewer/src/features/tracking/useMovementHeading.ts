@@ -20,18 +20,24 @@ function movementMemory(feed: LocationFeed | null, id: string | null) {
   memories.set(feed, byId);
   let memory = byId.get(id);
   if (!memory) {
-    let last: { x: number; y: number } | null = null, heading: number | null = null;
-    memory = { read: () => {
-      const point = feed.getSnapshot().find(device => device.id === id)?.point;
-      if (!point) return heading;
-      if (!last) { last = point; return heading; }
-      // Projected metres, x east and y north. Ignore jitter under 3 m.
-      if (Math.hypot(point.x - last.x, point.y - last.y) >= 3) {
-        heading = Math.round((Math.atan2(point.x - last.x, point.y - last.y) * 180 / Math.PI + 360) % 360);
-        last = point;
+    let last: { x: number; y: number } | null = null,
+      heading: number | null = null;
+    memory = {
+      read: () => {
+        const point = feed.getSnapshot().find((device) => device.id === id)?.point;
+        if (!point) return heading;
+        if (!last) {
+          last = point;
+          return heading;
+        }
+        // Projected metres, x east and y north. Ignore jitter under 3 m.
+        if (Math.hypot(point.x - last.x, point.y - last.y) >= 3) {
+          heading = Math.round(((Math.atan2(point.x - last.x, point.y - last.y) * 180) / Math.PI + 360) % 360);
+          last = point;
+        }
+        return heading;
       }
-      return heading;
-    } };
+    };
     byId.set(id, memory);
   }
   return memory;

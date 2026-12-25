@@ -14,15 +14,12 @@ def run(url,chrome,captures):
   page=use_vietnamese(ctx.new_page());errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.goto(url+'/?map=2d&offline=1')
   page.get_by_label('Tên của bạn',exact=True).fill('Mobile A');page.get_by_role('button',name='Vào ứng dụng',exact=True).click()
-  page.get_by_role('button',name='Thông tin đường',exact=True).click()
-  page.get_by_role('button',name='Đường chính',exact=True).click()
-  page.locator('.citizen-subtabs').get_by_role('button',name='Tìm đường',exact=True).click()
+  page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click()
   directions=page.locator('.citizen-directions')
-  expect(directions.locator('select').nth(0)).to_have_value('')
+  # Directions start from the resident's own position; the destination is their choice.
+  expect(directions.locator('select').nth(0)).to_have_value('device')
   expect(directions.locator('select').nth(1)).to_have_value('')
   expect(page.locator('.citizen-route')).not_to_be_visible()
-  directions.locator('select').nth(0).select_option('device')
-  expect(directions.locator('select').nth(0)).to_have_value('device')
   directions.locator('select').nth(1).select_option(directions.locator('select').nth(1).locator('option[value^="community:"]').first.get_attribute('value'))
   expect(directions.locator('.citizen-direction-result')).to_be_visible()
   # Map GPS is independent of the position reported for a new observation.
@@ -51,7 +48,7 @@ def run(url,chrome,captures):
   note=form.get_by_role('textbox').first;note.fill('Đá rơi gần đường vào bản.')
   form.get_by_role('button',name='Gửi ghi nhận',exact=True).click();expect(page.locator('.citizen-feedback')).to_contain_text('Chọn vị trí')
   # Draft survives tabs.
-  page.get_by_role('button',name='Thông tin đường',exact=True).click();page.get_by_role('button',name='Gửi ghi nhận',exact=True).click()
+  page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click();page.get_by_role('button',name='Gửi ghi nhận',exact=True).click()
   expect(note).to_have_value('Đá rơi gần đường vào bản.')
   village=form.locator('.citizen-position select')
   village.select_option(village.locator('option').nth(1).get_attribute('value'))
@@ -86,7 +83,7 @@ def run(url,chrome,captures):
   }""")
   form.get_by_role('button',name='Ghi âm',exact=True).click()
   expect(form.get_by_role('button',name='Dừng ghi âm',exact=False)).to_be_visible()
-  page.get_by_role('button',name='Thông tin đường',exact=True).click()
+  page.locator('.citizen-mobile-switch').get_by_role('button',name='Tìm đường',exact=True).click()
   assert page.evaluate('recordingStreams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))')
   page.get_by_role('button',name='Gửi ghi nhận',exact=True).click()
   expect(form.locator('audio')).to_have_count(0)
@@ -95,7 +92,16 @@ def run(url,chrome,captures):
   form.get_by_label('Tệp ghi âm',exact=True).set_input_files(str(audio_file))
   expect(form.locator('audio')).to_be_visible(timeout=8000)
   form.get_by_role('button',name='Xóa ghi âm',exact=True).click()
-  # Permission denial is actionable and never replaces another chosen report position.
+  # The resident's assigned device answers without asking the browser.
+  page.evaluate('() => { navigator.geolocation.getCurrentPosition=(ok,fail)=>fail({code:1}); }')
+  form.get_by_role('button',name='Vị trí của tôi',exact=True).click()
+  expect(form.locator('.citizen-position-value')).to_contain_text('±15 m')
+  expect(page.locator('.citizen-panel')).not_to_contain_text('Chưa được phép lấy vị trí')
+  # Without an assigned device the browser position is used. Denial is actionable
+  # and never replaces another chosen report position.
+  page.route('**/local-network.json',lambda r:r.fulfill(status=503,body='Unavailable'))
+  page.reload()
+  page.locator('.citizen-mobile-switch').get_by_role('button',name='Gửi ghi nhận',exact=True).click()
   page.evaluate('() => { navigator.geolocation.getCurrentPosition=(ok,fail)=>fail({code:1}); }')
   form.get_by_role('button',name='Vị trí của tôi',exact=True).click()
   expect(page.locator('.citizen-panel')).to_contain_text('Chưa được phép lấy vị trí')

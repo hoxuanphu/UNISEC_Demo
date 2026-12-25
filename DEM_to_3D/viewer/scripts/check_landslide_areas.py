@@ -41,7 +41,7 @@ def run(url, chrome, captures):
         expect(tasks.get_by_role('button', name='Dữ liệu', exact=True)).to_have_attribute('aria-pressed', 'true')
         tasks.get_by_role('button', name='Vùng sạt lở', exact=True).click()
         expect(workspace.get_by_role('button', name='Nhập dữ liệu', exact=True)).not_to_be_visible()
-        expect(workspace.get_by_role('button', name='Vẽ vùng quan tâm', exact=True)).to_have_count(0)
+        expect(workspace.get_by_role('button', name='Vẽ vùng tìm ảnh', exact=True)).to_have_count(0)
         tasks.get_by_role('button', name='Đường', exact=True).click()
         roads_task = workspace.locator('.geodata-task-panel').filter(has=page.get_by_role('heading', name='Đánh giá đường', exact=True))
         road_search = roads_task.get_by_role('searchbox')

@@ -14,7 +14,7 @@ const RAMP_STOPS: readonly RampStop[] = [
   { position: 0.3, color: new THREE.Color('#1f7a6e') },
   { position: 0.55, color: new THREE.Color('#6b9e4a') },
   { position: 0.75, color: new THREE.Color('#c69c4a') },
-  { position: 1, color: new THREE.Color('#8c4f2f') },
+  { position: 1, color: new THREE.Color('#8c4f2f') }
 ];
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));

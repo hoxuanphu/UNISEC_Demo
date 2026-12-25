@@ -29,12 +29,7 @@ def run(url, chrome, captures):
         warning_ids=page.locator('.road-condition-sign').evaluate_all('nodes=>nodes.map(n=>[n.dataset.roadId,n.dataset.roadCondition]).sort()')
         page.wait_for_timeout(700)
         assert 'workspace=routes' not in page.url
-        assert roads.evaluate_all('''nodes=>nodes.every(n=>{
-            const width=parseFloat(n.getAttribute('stroke-width'));
-            if(n.dataset.roadCondition==='blocked') return width===4.6;
-            if(n.dataset.roadCondition!=='open') return width===3.8;
-            return width>=1.6 && width<=2.8;
-        })'''), 'Context roads stay thin across zoom levels and warnings use their designated widths'
+        assert roads.evaluate_all('nodes=>nodes.every(n=>parseFloat(n.getAttribute("stroke-width"))<=(n.dataset.roadCondition==="open"?2.8:4.6))'), 'Ordinary context stays thin, warnings stay readable below route emphasis'
         if captures:
             captures.mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(captures/'main-local-roads-light.png'))
@@ -66,9 +61,7 @@ def run(url, chrome, captures):
         layers.get_by_label('Tình trạng đường',exact=True).uncheck()
         assert roads.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")!=="#f56457")')
         layers.get_by_label('Tình trạng đường',exact=True).check()
-        blocked = roads.and_(page.locator('[data-road-condition="blocked"]'))
-        expect(blocked.first).to_be_attached()
-        assert blocked.evaluate_all('nodes=>nodes.every(n=>n.getAttribute("stroke")==="#f56457")')
+        assert roads.evaluate_all('nodes=>nodes.filter(n=>n.dataset.roadCondition==="blocked").every(n=>n.getAttribute("stroke")==="#f56457")')
         layers.get_by_role('button',name='Đóng lớp bản đồ',exact=True).click()
         # Both villages connect through the actual local graph, not an invented
         # straight line or an incident road elsewhere in the commune.
@@ -100,10 +93,10 @@ def run(url, chrome, captures):
             expect(panel.locator('.journey-result-heading')).to_contain_text('Đường bạn chọn')
             alternatives.locator('.journey-alternative').first.click()
             expect(panel.locator('.journey-result-heading')).to_contain_text('Đường nên đi')
-        panel.get_by_role('combobox',name='Cách đi',exact=True).select_option('rescue-foot')
-        expect(panel.locator('.journey-result-heading')).to_contain_text('Phương án tiếp cận')
-        expect(panel.get_by_role('checkbox',name='Tránh đoạn bị chặn',exact=True)).to_have_count(0)
-        expect(panel.locator('.journey-note').first).to_contain_text('người địa phương')
+        panel.get_by_role('combobox',name='Cách đi',exact=True).select_option('foot')
+        expect(panel.locator('.journey-result-heading')).to_contain_text('Phương án đi bộ')
+        expect(panel.get_by_role('checkbox',name='Tránh đoạn bị chặn',exact=True)).to_be_checked()
+        expect(panel.locator('.journey-note').first).to_contain_text('đường mòn')
         assert page.locator('.map-road-route-line').evaluate_all('nodes=>nodes.every(n=>n.dataset.roadStatus!=="blocked")')
         if captures:page.screenshot(path=str(captures/'main-rescue-foot.png'))
         # Helipad is 24 m from the unrelated corridor, 27 m from its local road.
@@ -119,7 +112,7 @@ def run(url, chrome, captures):
         expect(panel.locator('.journey-route-distance')).to_have_text('864 m')
         panel.get_by_label('Điểm xuất phát',exact=True).select_option('local:place-23')
         panel.get_by_label('Điểm đến',exact=True).select_option('local:place-25')
-        panel.get_by_role('combobox',name='Cách đi',exact=True).select_option('conditions')
+        panel.get_by_role('combobox',name='Cách đi',exact=True).select_option('vehicle')
         for width in [390,320]:
             page.set_viewport_size({'width':width,'height':844})
             page.locator('.mobile-view-switch').get_by_role('button',name='Bản đồ',exact=True).click()

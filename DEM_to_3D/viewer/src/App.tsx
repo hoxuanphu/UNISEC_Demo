@@ -1,8 +1,8 @@
 import { useScenarioRevision } from './features/access/useScenarioRevision';
 import { useScenarioLabels } from './features/access/ScenarioLabels';
-import { scenarioProperties } from './features/access/scenarioProperties';
-import type { ScenarioTargetType } from './features/access/scenarioEdits';
-import { useScenarioEdits } from './features/access/scenarioEdits';
+import { scenarioProperties } from './domain/response/scenarioProperties';
+import type { ScenarioTargetType } from './domain/response/scenarioEdits';
+import { useScenarioEdits } from './features/access/useScenarioEdits';
 import { useDemoSession } from './features/access/demoSession';
 import { DemoSignIn } from './features/access/DemoSignIn';
 import { CitizenWorkspace } from './features/access/CitizenWorkspace';
@@ -14,23 +14,28 @@ import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
 import { lazy, Suspense } from 'react';
 import { StandaloneGeometryWorkspace } from './app/StandaloneGeometryWorkspace';
 
-const RouteFilmWorkspace = lazy(() => import('./features/route-film/RouteFilmWorkspace').then(module => ({default:module.RouteFilmWorkspace})));
+const RouteFilmWorkspace = lazy(() =>
+  import('./features/route-film/RouteFilmWorkspace').then((module) => ({ default: module.RouteFilmWorkspace }))
+);
 
 export default function App(): JSX.Element {
   const preferences = useWorkspacePreferences();
   const query = new URLSearchParams(window.location.search);
   if (query.get('workspace') === 'routes')
-    return <Suspense fallback={<p role="status">{preferences.locale === "vi" ? "Đang mở bản đồ…" : "Opening map…"}</p>}><RouteFilmWorkspace theme={preferences.theme} locale={preferences.locale} onChangeLocale={preferences.setLocale} /></Suspense>;
-  if (query.get('workspace') === 'geodata')
-    return <StandaloneGeometryWorkspace locale={preferences.locale} />;
+    return (
+      <Suspense fallback={<p role="status">{preferences.locale === 'vi' ? 'Đang mở bản đồ…' : 'Opening map…'}</p>}>
+        <RouteFilmWorkspace
+          theme={preferences.theme}
+          locale={preferences.locale}
+          onChangeLocale={preferences.setLocale}
+        />
+      </Suspense>
+    );
+  if (query.get('workspace') === 'geodata') return <StandaloneGeometryWorkspace locale={preferences.locale} />;
   return <ResponseEntry preferences={preferences} />;
 }
 
-function ResponseEntry({
-  preferences
-}: {
-  preferences: ReturnType<typeof useWorkspacePreferences>;
-}): JSX.Element {
+function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWorkspacePreferences> }): JSX.Element {
   const session = useDemoSession();
   const interaction = useWorkspaceInteraction();
   const switchRole = () => {
@@ -83,11 +88,22 @@ function ResponseEntry({
     );
   const rename = (type: ScenarioTargetType, id: string, names: [string, string]) => {
     const current = edits.packet ?? packet;
-    const feature = (type === 'community' ? current.communities : type === 'road' ? current.roads : type === 'hazard' ? current.hazards : current.responseSites).find(f => f.id === id);
+    const feature = (
+      type === 'community'
+        ? current.communities
+        : type === 'road'
+          ? current.roads
+          : type === 'hazard'
+            ? current.hazards
+            : current.responseSites
+    ).find((f) => f.id === id);
     if (!feature) return false;
     const before = scenarioProperties(feature);
-    return edits.record({ target: { type, id, name: names[0] },
-      change: { kind: 'properties', from: before, to: { ...before, names } }, note: 'Cập nhật tên hiển thị' });
+    return edits.record({
+      target: { type, id, name: names[0] },
+      change: { kind: 'properties', from: before, to: { ...before, names } },
+      note: 'Cập nhật tên hiển thị'
+    });
   };
   return (
     <ResponseWorkspace

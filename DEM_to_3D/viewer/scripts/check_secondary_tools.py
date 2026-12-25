@@ -63,7 +63,7 @@ def run(url, chrome, captures):
         initial_time = page.locator('.assessment-moment[aria-pressed="true"] time')
         initial_assessment = initial_time.get_attribute('datetime')
         initial_clock = initial_time.inner_text()
-        assert not any('three.module' in request or '.glb' in request for request in requests)
+        assert not any('three.module' in request or 'gridTerrain' in request for request in requests)
         page.locator('.workspace-nav').get_by_role('button', name='Địa bàn', exact=True).click()
         page.locator('#response-panel .community').first.click()
         page.get_by_role('button', name='Thông báo sự kiện', exact=True).click()
@@ -88,7 +88,7 @@ def run(url, chrome, captures):
         expect(page.locator('.revision-notice')).to_have_count(0)
         expect(page.locator('.route-action')).to_contain_text('Không sử dụng tuyến này')
         page.get_by_role('button', name='Lớp bản đồ', exact=True).click()
-        page.locator('.layer-appearance summary').click()
+        page.locator('.layer-basemap > summary').click();page.locator('.layer-appearance > summary').click()
         slider = page.get_by_label('Độ rõ ảnh nền', exact=True)
         slider.focus(); slider.press('Home')
         for _ in range(30):
