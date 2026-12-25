@@ -24,7 +24,7 @@ function resolveSlotIndex(target: 'start' | 'end' | string, slots: readonly Stop
 export function useRoadJourney(
   roads: RoadSegment[],
   accessLimitM?: number,
-  initialPreference: JourneyPreference = 'vehicle'
+  initialPreference: JourneyPreference = 'distance'
 ) {
   const nextStopId = useRef(1);
   const [preference, setPreference] = useState<JourneyPreference>(initialPreference);
@@ -36,6 +36,17 @@ export function useRoadJourney(
     ]),
     [avoidBlocked, setAvoidBlocked] = useState(true),
     [fitSequence, setFitSequence] = useState(0);
+  // Keep a synchronous mirror so consecutive updates in the same turn (e.g. setting
+  // start and end together on mount) build on each other instead of overwriting.
+  const stopSlotsRef = useRef(stopSlots);
+  stopSlotsRef.current = stopSlots;
+  const updateSlots = (updater: (prev: StopSlot[]) => StopSlot[], fitIfReady = false) => {
+    const next = updater(stopSlotsRef.current);
+    if (next === stopSlotsRef.current) return;
+    stopSlotsRef.current = next;
+    setStopSlots(next);
+    if (fitIfReady && next.filter((slot) => slot.selection).length >= 2) setFitSequence((value) => value + 1);
+  };
   const setOpen = (value: boolean) => {
     setOpenState(value);
     if (!value) setPicking(null);
@@ -49,12 +60,12 @@ export function useRoadJourney(
     roadOrigin?: { x: number; y: number }
   ) => {
     const selection: JourneySelection = { origin, source, label, roadIds, roadOrigin };
-    const idx = resolveSlotIndex(side, stopSlots);
-    if (idx < 0) return;
-    const next = stopSlots.map((slot, index) => (index === idx ? { ...slot, selection } : slot));
-    setStopSlots(next);
+    updateSlots((prev) => {
+      const idx = resolveSlotIndex(side, prev);
+      if (idx < 0) return prev;
+      return prev.map((slot, index) => (index === idx ? { ...slot, selection } : slot));
+    }, true);
     setPicking(null);
-    if (next.filter((slot) => slot.selection).length >= 2) setFitSequence((value) => value + 1);
   };
   const pick = (latitude: number, longitude: number, roadId?: string) => {
     // A deliberate click on a road pins its identity, even beside another network.
@@ -69,24 +80,24 @@ export function useRoadJourney(
       );
   };
   const addStop = (selection: JourneySelection | null = null): string | null => {
-    if (stopSlots.length >= MAX_STOPS) return null;
+    if (stopSlotsRef.current.length >= MAX_STOPS) return null;
     const id = `via-${nextStopId.current++}`;
-    setStopSlots((prev) => {
-      if (prev.length >= MAX_STOPS) return prev;
-      return [...prev, { id, selection }];
-    });
-    if (selection && stopSlots.filter((slot) => slot.selection).length >= 1) setFitSequence((value) => value + 1);
+    updateSlots((prev) => (prev.length >= MAX_STOPS ? prev : [...prev, { id, selection }]), Boolean(selection));
     return id;
   };
   const removeStop = (id: string) => {
-    if (stopSlots.length <= 2) return;
-    const idx = resolveSlotIndex(id, stopSlots);
+    const prev = stopSlotsRef.current;
+    if (prev.length <= 2) return;
+    const idx = resolveSlotIndex(id, prev);
     if (idx < 0) return;
-    const next = stopSlots.filter((_, index) => index !== idx);
-    setStopSlots(next);
-    if (picking === id || (idx === 0 && picking === 'start') || (idx === stopSlots.length - 1 && picking === 'end'))
+    updateSlots((current) => {
+      if (current.length <= 2) return current;
+      const currentIdx = resolveSlotIndex(id, current);
+      if (currentIdx < 0) return current;
+      return current.filter((_, index) => index !== currentIdx);
+    }, true);
+    if (picking === id || (idx === 0 && picking === 'start') || (idx === prev.length - 1 && picking === 'end'))
       setPicking(null);
-    if (next.filter((slot) => slot.selection).length >= 2) setFitSequence((value) => value + 1);
   };
   const loadSavedRoute = (
     selections: ReadonlyArray<JourneySelection>,
@@ -99,6 +110,7 @@ export function useRoadJourney(
       id: index === 0 ? 'start' : index === clamped.length - 1 ? 'end' : `via-${nextStopId.current++}`,
       selection
     }));
+    stopSlotsRef.current = slots;
     setStopSlots(slots);
     setPreference(mode);
     setAvoidBlocked(avoidBlockedValue);
@@ -143,16 +155,18 @@ export function useRoadJourney(
     fitSequence,
     fit: () => setFitSequence((value) => value + 1),
     swap: () => {
-      setStopSlots((prev) => {
+      updateSlots((prev) => {
         const reversed = [...prev].map((slot) => slot.selection).reverse();
         return prev.map((slot, index) => ({ ...slot, selection: reversed[index] }));
       });
       setPicking(null);
     },
     clear: (side: 'start' | 'end' | string) => {
-      const idx = resolveSlotIndex(side, stopSlots);
-      if (idx < 0) return;
-      setStopSlots((prev) => prev.map((slot, index) => (index === idx ? { ...slot, selection: null } : slot)));
+      updateSlots((prev) => {
+        const idx = resolveSlotIndex(side, prev);
+        if (idx < 0) return prev;
+        return prev.map((slot, index) => (index === idx ? { ...slot, selection: null } : slot));
+      });
       setPicking(null);
     },
     avoidBlocked,
