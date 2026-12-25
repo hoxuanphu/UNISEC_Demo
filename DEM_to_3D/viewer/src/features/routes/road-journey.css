@@ -112,7 +112,7 @@
   grid-column: 1;
   position: relative;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 34px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
   padding: 4px 0;
@@ -131,7 +131,20 @@
 .journey-stop-symbol.is-end {
   color: var(--journey-b);
 }
-.journey-stop:first-child::after {
+.journey-stop-symbol.is-via {
+  color: #0f766e;
+}
+.journey-via-badge {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #0f766e;
+  color: #fff;
+  font: 700 11px/1 var(--font-sans);
+}
+.journey-stop:not(:last-of-type)::after {
   content: '';
   position: absolute;
   left: 10px;
@@ -147,8 +160,32 @@
   line-height: 18px;
   margin: 0;
 }
-.journey-stop .journey-pick {
+.journey-stop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 22px;
+}
+.journey-remove-stop {
+  width: 28px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--ws-muted);
+}
+.journey-remove-stop:hover {
+  color: var(--critical-ink);
+}
+.journey-add-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  padding-left: 30px;
+  font-size: 13px;
+}
+.journey-add-stop:disabled {
+  opacity: 0.45;
 }
 .journey-swap {
   grid-column: 2;
@@ -191,6 +228,9 @@
 .journey-map-pin.is-b {
   color: var(--journey-b, #2b7354);
 }
+.journey-map-pin.is-via {
+  color: #0f766e;
+}
 .workspace .resident-route-pins .resident-route-endpoint {
   display: grid;
   place-items: center;
@@ -206,6 +246,9 @@
 }
 .workspace .resident-route-pins .resident-route-endpoint.is-b {
   background: #2b7354;
+}
+.workspace .resident-route-pins .resident-route-endpoint.is-via {
+  background: #0f766e;
 }
 .workspace .resident-route-pins .resident-route-endpoint b {
   position: static;
@@ -504,15 +547,19 @@
     min-height: 40px;
   }
   .journey-stop {
-    grid-template-columns: 24px minmax(0, 1fr) 40px;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
   }
   .journey-stop-field select,
-  .journey-pick {
+  .journey-pick,
+  .journey-remove-stop {
     height: 40px;
     min-height: 40px;
   }
   .journey-pick {
     width: 40px;
+  }
+  .journey-save-form {
+    grid-template-columns: 1fr;
   }
   .workspace-shell
     .map-area:has(:is(.road-journey-panel, .local-road-card))
@@ -586,4 +633,219 @@
   .road-warning-breathe[data-road-condition='blocked'] {
     animation: none;
   }
+}
+
+.journey-save-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ws-line);
+}
+.journey-save-form input {
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border, var(--ws-line));
+  border-radius: var(--radius-control);
+  background: var(--ws-raised);
+  color: var(--ws-text);
+  font: inherit;
+  font-size: 13px;
+}
+.journey-save-form .button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+.journey-saved-routes {
+  border-top: 1px solid var(--ws-line);
+  padding-top: 8px;
+  font-size: 13px;
+}
+.journey-saved-routes > summary {
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--ws-muted);
+  font-weight: 500;
+}
+.journey-saved-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.journey-saved-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  background: var(--ws-raised);
+}
+.journey-saved-load {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ws-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.journey-saved-load strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.journey-saved-load small {
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.journey-saved-load:hover strong {
+  color: var(--select-ink);
+}
+.journey-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.journey-saved-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+.journey-saved-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+.journey-saved-actions .icon-button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ws-muted);
+}
+.journey-saved-actions .icon-button:hover {
+  color: var(--ws-text);
+  background: var(--hover);
+}
+
+.journey-rescue-plan {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--select);
+  border-radius: var(--radius-control);
+  background: var(--ws-tint);
+}
+.journey-rescue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.journey-rescue-head strong {
+  font-size: 13px;
+  color: var(--ws-text);
+}
+.journey-rescue-head .icon-button {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ws-muted);
+}
+.journey-rescue-options {
+  display: grid;
+  gap: 6px;
+}
+.journey-rescue-option {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.journey-rescue-option.is-selected {
+  border-color: var(--select);
+  box-shadow: 0 0 0 1px var(--select);
+}
+.journey-rescue-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.journey-rescue-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.journey-rescue-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ws-raised);
+  color: var(--select-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.journey-rescue-safety {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.journey-rescue-safety.is-safe {
+  color: var(--journey-ok);
+  background: color-mix(in srgb, var(--journey-ok) 14%, transparent);
+}
+.journey-rescue-safety.is-hazard {
+  color: var(--warning-ink);
+  background: var(--warning-soft);
+}
+.journey-condition.is-safe {
+  color: var(--journey-ok);
+}
+.journey-rescue-option-title {
+  font-size: 12px;
+  font-weight: 500;
+}
+.journey-rescue-option small {
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.journey-rescue-dispatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
 }

@@ -48,6 +48,8 @@ type Props = Pick<
   gisRoads: ComponentProps<typeof ResponseObservationCard>['roads'];
   onCloseGis: () => void;
   onEditGis: () => void;
+  onOpenSavedRoute?: (record: GeometryRecord) => void;
+  onProfileSavedRoute?: () => void;
   onBackToGisGroup?: () => void;
   visible: boolean;
   onReturnFocus: () => void;
@@ -72,6 +74,8 @@ export function ResponseDetails({
   gisRoads,
   onCloseGis,
   onEditGis,
+  onOpenSavedRoute,
+  onProfileSavedRoute,
   onBackToGisGroup,
   fieldPhotos,
   locale,
@@ -190,6 +194,8 @@ export function ResponseDetails({
         onRoad={(id) => onInspectObject('road:' + id)}
         onClose={onCloseGis}
         onEdit={onEditGis}
+        onOpenSavedRoute={onOpenSavedRoute ? () => onOpenSavedRoute(gisRecord) : undefined}
+        onProfileSavedRoute={onProfileSavedRoute}
         onBack={onBackToGisGroup}
       />
     );

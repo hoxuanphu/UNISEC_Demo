@@ -21,6 +21,7 @@ import { observationColor } from './labels';
 import { observationMarker } from './mapMarker';
 import { mapPane } from '../map/mapLayerOrder';
 import { roadColors } from '../../terrain/roadStyle';
+import { savedRouteOf } from '../routes/savedRoutes';
 import { attachPointClusters, type ClusterablePoint } from '../map/pointClusterLayer';
 import './observations.css';
 const emptyRoads: RoadSegment[] = [];
@@ -120,17 +121,23 @@ export function ResponseGisLayer({
         selected = record.id === selectedId || owner?.id === selectedId;
       const pinned = !!alwaysVisibleIds?.includes(record.id);
       const referenceRoad = record.feature.properties.referenceKind === 'road-corridor';
-      const color = referenceRoad
-        ? roadColors.reference
-        : mappedArea
-          ? landslideAreaStyle(mappedArea).color
-          : observation
-            ? observationColor(observation.kind)
-            : record.role === 'aoi'
-              ? '#219a7d'
-              : record.role === 'footprint'
-                ? '#3186bc'
-                : '#b87919';
+      const savedRoute = savedRouteOf(record);
+      const savedTerrain = savedRoute?.mode === 'foot' || (savedRoute !== null && (savedRoute.roadLengthM ?? 1) === 0);
+      const color = savedRoute
+        ? savedTerrain
+          ? '#16a34a'
+          : roadColors.selected
+        : referenceRoad
+          ? roadColors.reference
+          : mappedArea
+            ? landslideAreaStyle(mappedArea).color
+            : observation
+              ? observationColor(observation.kind)
+              : record.role === 'aoi'
+                ? '#219a7d'
+                : record.role === 'footprint'
+                  ? '#3186bc'
+                  : '#b87919';
       const render = () => {
         const layer = L.geoJSON(record.feature, {
           pane: mapPane(mappedArea ? 'landslides' : 'reference'),
@@ -143,7 +150,7 @@ export function ResponseGisLayer({
                 }
               : {
                   color,
-                  weight: referenceRoad ? (selected ? 3 : 2) : selected ? 3 : 1.5,
+                  weight: savedRoute ? (selected ? 4 : 3) : referenceRoad ? (selected ? 3 : 2) : selected ? 3 : 1.5,
                   fillOpacity: owner ? 0.18 : 0.03,
                   dashArray: record.role === 'footprint' ? '7 4' : undefined
                 }
@@ -164,6 +171,18 @@ export function ResponseGisLayer({
           });
         return layer;
       };
+      if (savedRoute)
+        L.geoJSON(record.feature, {
+          pane: mapPane('reference'),
+          interactive: false,
+          style: {
+            color: savedTerrain ? roadColors.footRim : roadColors.selectedCasing,
+            weight: selected ? 7 : 6,
+            opacity: 0.9,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }
+        }).addTo(group);
       if (referenceRoad)
         L.geoJSON(record.feature, {
           pane: mapPane('reference'),

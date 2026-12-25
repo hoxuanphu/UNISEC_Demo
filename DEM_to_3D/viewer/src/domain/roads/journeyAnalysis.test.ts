@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadSegment } from '../../types/dear';
 import { initialRoadSegments } from '../../data/fixtures/networkScenario';
-import { analyseRoadJourney, type JourneySelection } from './journeyAnalysis';
+import { analyseMultiStopJourney, analyseRoadJourney, type JourneySelection } from './journeyAnalysis';
 import { roadProjected } from '../../geo/projection';
 import { nearestRoadAnchor, selectedRoadJourney } from './selectedRoadJourney';
 const p = (x: number, y = 0) => ({ x, y });
@@ -204,5 +204,38 @@ describe('journey matching and business rules', () => {
     expect(end.point).toEqual(p(0.3, 0.4));
     expect(result?.points[0]).toEqual(start.point);
     expect(result?.points.at(-1)).toEqual(end.point);
+  });
+  it('routes through 3+ ordered stops on the mapped road network', () => {
+    const roads = [road('R1', [p(0), p(100)]), road('R2', [p(100), p(200)]), road('R3', [p(200), p(300)])];
+    const result = analyseMultiStopJourney(roads, [selection(20), selection(150), selection(280)], true);
+    expect(result.kind).toBe('route');
+    expect(result.stops).toHaveLength(3);
+    expect(result.route?.points[0]).toEqual(p(20));
+    expect(result.route?.points.at(-1)).toEqual(p(280));
+    expect(result.route?.lengthKm).toBeCloseTo(0.26);
+  });
+  it('detours around a blocked segment on the second leg and keeps unique segment IDs when reusing a road', () => {
+    const roads = [
+      road('A', [p(0), p(100)]),
+      road('X', [p(100), p(200)], 'blocked'),
+      road('D', [p(100), p(100, 50), p(200, 50), p(200)])
+    ];
+    const result = analyseMultiStopJourney(roads, [selection(10), selection(100), selection(200)], true);
+    expect(result.kind).toBe('route');
+    expect(result.route?.segs.some((seg) => seg.status === 'blocked')).toBe(false);
+    expect(result.route?.lengthKm).toBeCloseTo(0.29);
+
+    const backAndForth = analyseMultiStopJourney([road('R', [p(0), p(100)])], [selection(10), selection(90), selection(20)], true);
+    expect(backAndForth.kind).toBe('route');
+    const ids = backAndForth.route!.segs.map((seg) => seg.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  it('reports incomplete when any intermediate stop is missing and delegates 2 stops', () => {
+    const roads = [road('R', [p(0), p(100)])];
+    expect(analyseMultiStopJourney(roads, [selection(10), null, selection(90)], true).kind).toBe('incomplete');
+    const two = analyseMultiStopJourney(roads, [selection(10), selection(90)], true);
+    expect(two.kind).toBe('route');
+    expect(two.stops).toHaveLength(2);
+    expect(two.route?.lengthKm).toBeCloseTo(0.08);
   });
 });

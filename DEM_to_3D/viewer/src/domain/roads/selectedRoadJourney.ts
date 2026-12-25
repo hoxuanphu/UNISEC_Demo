@@ -1,9 +1,19 @@
-import type { RoadSegment, ScenarioRoute } from '../../types/dear';
+import type { RoadSegment, RoutingAssumptions, ScenarioRoute } from '../../types/dear';
 import { projectedPathLength } from '../../geo/pathGeometry';
-import { findConditionAwarePath, findPreparedNetworkPath, findRescueFootPath, routingPolicy } from './networkRouting';
+import {
+  findConditionAwarePath,
+  findPreparedNetworkPath,
+  findRescueFootPath,
+  routingPolicy
+} from './networkRouting';
 import { routeStatus } from './roadConditions';
 import { cutSectionId } from './roadSections';
-export type JourneyPreference = 'distance' | 'conditions' | 'rescue-foot';
+export type JourneyPreference = 'distance' | 'conditions' | 'rescue-foot' | 'vehicle' | 'foot';
+const vehicleRoutingSpeeds: RoutingAssumptions = {
+  primary: [30, 45],
+  secondary: [18, 28],
+  track: [4, 6]
+};
 /** A resident journey also carries other unblocked routes, so the map can show them as choices. */
 export type JourneyRoute = ScenarioRoute & { alternatives?: ScenarioRoute[] };
 type Point = { x: number; y: number };
@@ -111,17 +121,37 @@ export function selectedRoadJourney(
       };
     });
   });
-  // Distance tools keep the shortest path. Resident advice takes the shortest unblocked route
-  // unless a route with fewer sections to check is at most `residentDetourTolerance` longer.
+  // Distance tools keep the shortest path. Vehicle mode prioritises vehicle-class roads and
+  // better conditions within detour tolerance; foot mode minimises risk/unverified sections.
   const shortest = findPreparedNetworkPath(split, start.point, end.point, !avoidBlocked, new Set(), 1);
   const length = (path: typeof shortest) =>
     path ? path.reduce((sum, step) => sum + projectedPathLength(step.road.points), 0) : Infinity;
+  const findVehiclePath = () => {
+    // Safety-first: strictly minimise landslide-risk road exposure first (no detour cap),
+    // then unverified stretches, and compare vehicle travel time only among equally safe routes.
+    return findPreparedNetworkPath(
+      split,
+      start.point,
+      end.point,
+      !avoidBlocked,
+      new Set(),
+      1,
+      vehicleRoutingSpeeds,
+      avoidBlocked
+    );
+  };
   const steps =
     preference === 'rescue-foot'
       ? findRescueFootPath(split, start.point, end.point)
-      : preference === 'conditions'
-        ? findConditionAwarePath(split, start.point, end.point, !avoidBlocked)
-        : shortest;
+      : preference === 'foot'
+        ? avoidBlocked
+          ? findRescueFootPath(split, start.point, end.point)
+          : findConditionAwarePath(split, start.point, end.point, true)
+        : preference === 'vehicle'
+          ? findVehiclePath()
+          : preference === 'conditions'
+            ? findConditionAwarePath(split, start.point, end.point, !avoidBlocked)
+            : shortest;
   if (!steps) return null;
   const id = `journey:${start.roadId}:${start.station}:${end.roadId}:${end.station}:${avoidBlocked}:${preference}`;
   const build = (path: NonNullable<typeof shortest>): ScenarioRoute => {
@@ -157,7 +187,8 @@ export function selectedRoadJourney(
       end.point,
       false,
       new Set([step.road.id]),
-      routingPolicy.uncertainCostMultiplier
+      routingPolicy.uncertainCostMultiplier,
+      preference === 'vehicle' ? vehicleRoutingSpeeds : undefined
     );
     if (!path || length(path) > length(steps) * 2 || [steps, ...others].some((known) => shared(path, known) >= 0.7))
       continue;

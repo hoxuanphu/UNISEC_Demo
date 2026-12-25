@@ -128,11 +128,15 @@ export type FootPath = {
   maxGrade: number;
   ascentM: number;
   descentM: number;
+  /** Peak 2D DEM terrain slope angle (degrees) encountered along the path. */
+  maxSlopeDeg?: number;
+  /** Distance (m) crossing DEM high landslide-risk slopes (> safe slope threshold). */
+  hazardLengthM?: number;
 };
 
 export type ScenarioRoute = {
   /** Display-only extensions. Road segments and dispatch remain on the mapped network. */
-  approaches?: Array<{ side: 'start' | 'end'; path?: FootPath | null }>;
+  approaches?: Array<{ side: 'start' | 'end' | 'bridge' | 'terrain'; path?: FootPath | null }>;
   id: string;
   type: 'candidate' | 'direct';
   communityId: string;

@@ -65,6 +65,7 @@ type Props = MapDisplayProps & {
     latitude: number;
     longitude: number;
     label: string;
+    role?: 'start' | 'via' | 'end';
     name?: string;
     source?: string;
     place?: boolean;
@@ -1001,10 +1002,12 @@ export function Map2D(props: Props): JSX.Element {
         }).addTo(group);
       }
       if (separatePins || hasRoutePlaceSymbol(roadProjected(p.latitude, p.longitude), props.scenarioProps)) continue;
+      const role = p.role ?? (p.label === 'A' ? 'start' : p.label === 'B' ? 'end' : 'via');
       const pin = document.createElement('span');
       pin.innerHTML = teardropPinSvg();
       const letter = document.createElement('b');
-      letter.innerHTML = routeStopSvg(p.label === 'A');
+      if (role === 'via') letter.textContent = p.label;
+      else letter.innerHTML = routeStopSvg(role === 'start');
       pin.append(letter);
       L.marker([p.latitude, p.longitude], {
         pane: mapPane('selection'),
@@ -1012,7 +1015,8 @@ export function Map2D(props: Props): JSX.Element {
         keyboard: false,
         icon: L.divIcon({
           html: pin,
-          className: 'journey-map-pin is-' + p.label.toLowerCase(),
+          className:
+            'journey-map-pin ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b'),
           iconSize: [PIN.width, PIN.height],
           iconAnchor: [PIN.tipX, PIN.tipY + (p.place ? PLACE_SYMBOL_CLEARANCE : 0)]
         }),

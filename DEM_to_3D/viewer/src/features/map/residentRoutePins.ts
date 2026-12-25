@@ -9,19 +9,28 @@ const stopObstacles =
 /** Resident stops sit above contextual place symbols, at their original coordinates. */
 export function addResidentRoutePins(
   map: L.Map,
-  points: Array<{ latitude: number; longitude: number; label: string; name?: string; onSelect?: () => void }>
+  points: Array<{
+    latitude: number;
+    longitude: number;
+    label: string;
+    role?: 'start' | 'via' | 'end';
+    name?: string;
+    onSelect?: () => void;
+  }>
 ) {
   const layer = document.createElement('div');
   layer.className = 'resident-route-pins';
   const pins = points.map((point) => {
+    const role = point.role ?? (point.label === 'A' ? 'start' : point.label === 'B' ? 'end' : 'via');
     const pin = document.createElement('button');
     pin.type = 'button';
-    pin.className = `resident-route-endpoint journey-map-pin is-${point.label.toLowerCase()}`;
+    pin.className = `resident-route-endpoint journey-map-pin is-${role === 'via' ? 'via' : role === 'start' ? 'a' : 'b'}`;
     pin.setAttribute('aria-label', `${point.label}${point.name ? ', ' + point.name : ''}`);
     if (point.onSelect) pin.onclick = point.onSelect;
     else pin.tabIndex = -1;
     const letter = document.createElement('b');
-    letter.innerHTML = routeStopSvg(point.label === 'A');
+    if (role === 'via') letter.textContent = point.label;
+    else letter.innerHTML = routeStopSvg(role === 'start');
     pin.append(letter);
     const name = document.createElement('span');
     name.className = 'resident-stop-name';

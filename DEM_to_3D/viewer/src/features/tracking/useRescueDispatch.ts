@@ -75,10 +75,25 @@ export function useRescueDispatch(network: LocalNetwork | null, bases: readonly 
     });
     return saved === 'failed' ? 'storage-error' : result;
   };
+  const dispatchCustom = async (next: DispatchOrder): Promise<'ok' | 'busy' | 'storage-error'> => {
+    if (!network) return 'storage-error';
+    let result = 'ok' as 'ok' | 'busy';
+    const saved = await store.update((latest) => {
+      if (latest && (!latest.recalledAt || dispatchPosition(latest, network.roads, Date.now())?.state !== 'arrived')) {
+        result = 'busy';
+        return null;
+      }
+      return next;
+    });
+    return saved === 'failed' ? 'storage-error' : result;
+  };
   /** Refused when another window has replaced the order shown here. */
   const recall = async (): Promise<SaveResult> =>
     order && !order.recalledAt
       ? store.update((latest) => (latest?.id === order.id ? { ...latest, recalledAt: Date.now() } : null))
       : 'refused';
-  return { recall, order, feed: feed as LocationFeed | null, dispatch };
+  const busy = Boolean(
+    network && order && (!order.recalledAt || dispatchPosition(order, network.roads, Date.now())?.state !== 'arrived')
+  );
+  return { recall, order, busy, feed: feed as LocationFeed | null, dispatch, dispatchCustom };
 }

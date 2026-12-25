@@ -34,10 +34,20 @@ import { deriveIncidentWorkspace } from '../domain/response/deriveIncidentWorksp
 import { scenarioProperties } from '../domain/response/scenarioProperties';
 import { UiIcon } from '../shared/ui/UiIcon';
 import type { ScenarioRevision } from '../features/access/useScenarioRevision';
-import { useRoadJourney } from '../features/routes/useRoadJourney';
-import { approachBarriers, lastApproachPoint, useHouseholdApproach } from '../features/routes/useHouseholdApproach';
+import { journeyMarkers, useRoadJourney } from '../features/routes/useRoadJourney';
+import { useHouseholdApproach } from '../features/routes/useHouseholdApproach';
 import { RoadJourneyPanel } from '../features/routes/RoadJourneyPanel';
 import { gisJourneyPlaces } from '../features/routes/journeyPlaces';
+import { normalizeTravelMode } from '../domain/roads/hybridRoutePlan';
+import { useRescueApproaches } from '../features/routes/useRescueApproaches';
+import { createRescueDispatchOrder, type RescueApproachOption } from '../features/routes/rescueApproachRoutes';
+import {
+  createSavedRouteRecord,
+  savedRouteOf,
+  savedRouteProjectedPoints,
+  savedRouteRecords,
+  savedRouteToSelections
+} from '../features/routes/savedRoutes';
 import type { RenameScenario } from '../features/access/ScenarioLabels';
 import type { DemoIdentity } from '../features/access/demoSession';
 import { submissionOf } from '../features/access/submissions';
@@ -576,6 +586,24 @@ export function ResponseWorkspace({
     return next;
   }, [displayedGis, currentReports, deviceFeed, gisCardId]);
   const dispatchTo = async (target: DispatchTarget) => {
+    if (rescueDispatch.busy) {
+      showToast(['Đội 05 đang có nhiệm vụ.', 'Team 05 already has a task.']);
+      return;
+    }
+    const planned = localNetwork.network ? planDispatch(localNetwork.network.roads, bases, target, Date.now()) : null;
+    // When no intact mapped road reaches the isolated household/target, automatically invoke
+    // Feature 3's hybrid routing tool to compute at least 3 candidate routes for the rescue team.
+    if (!planned || planned.gapM > 30 || target.id.startsWith('household:')) {
+      closeMapCase();
+      resetTools();
+      roadJourney.setOpen(true);
+      rescueApproaches.start(target);
+      showToast([
+        'Chưa có đường thẳng tới hộ dân — đang tự tìm ít nhất 3 đường cho đội cứu hộ.',
+        'No direct road to household — automatically finding at least 3 routes for the rescue team.'
+      ]);
+      return;
+    }
     const result = await rescueDispatch.dispatch(target);
     if (result === 'ok' && (await guidance.issue(target, null, identity.name)) !== 'saved') {
       showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
@@ -591,6 +619,30 @@ export function ResponseWorkspace({
             : ['Chưa có tuyến tiếp cận liên thông.', 'No connected approach route.']
     );
   };
+  const dispatchWithRescueOption = async (option: RescueApproachOption) => {
+    const target = rescueApproaches.target;
+    if (!target) return;
+    const order = createRescueDispatchOrder(option, target, Date.now());
+    const result = await rescueDispatch.dispatchCustom(order);
+    if (result === 'ok') {
+      rescueApproaches.clear();
+      roadJourney.setOpen(false);
+      if ((await guidance.issue(target, null, identity.name)) !== 'saved') {
+        showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
+        return;
+      }
+      showToast([
+        `Đã giao đội cứu hộ 05 theo ${option.title[0]}.`,
+        `Rescue team 05 assigned via ${option.title[1]}.`
+      ]);
+      return;
+    }
+    showToast(
+      result === 'busy'
+        ? ['Đội 05 đang có nhiệm vụ.', 'Team 05 already has a task.']
+        : ['Chưa lưu được lệnh điều đội.', 'Dispatch could not be saved.']
+    );
+  };
   const dispatchReport = (record: GeometryRecord) => {
     const geometry = record.feature.geometry;
     if (geometry.type !== 'Point') return;
@@ -603,44 +655,10 @@ export function ResponseWorkspace({
   };
   const inspectApproach = (target: DispatchTarget) => {
     if (!localNetwork.network) return;
-    const order =
-      rescueDispatch.order?.target.id === target.id
-        ? rescueDispatch.order
-        : planDispatch(localNetwork.network.roads, bases, target, Date.now());
-    if (!order) {
-      showToast(['Chưa có tuyến tiếp cận liên thông.', 'No connected approach route.']);
-      return;
-    }
-    journey.setPoint(
-      'start',
-      order.points[0],
-      'dispatch:base',
-      locale === 'vi' ? 'Điểm tập kết' : 'Assembly point',
-      localJourneyRoadIds
-    );
-    if (target.id.startsWith('household:')) {
-      const junction = lastApproachPoint(order.points, approachBarriers(localNetwork.network, gis.records));
-      journey.setPoint(
-        'end',
-        target.point,
-        target.id,
-        target.name[locale === 'vi' ? 0 : 1],
-        localJourneyRoadIds,
-        junction
-      );
-      journey.setAvoidBlocked(true);
-      journey.fit();
-    } else
-      journey.setPoint(
-        'end',
-        order.points.at(-1)!,
-        'dispatch:approach',
-        locale === 'vi' ? 'Điểm tiếp cận' : 'Approach point',
-        localJourneyRoadIds
-      );
     closeMapCase();
     resetTools();
-    journey.setOpen(true);
+    roadJourney.setOpen(true);
+    rescueApproaches.start(target);
   };
   const selectedDeviceId = selectedObjectId?.startsWith('device:')
     ? selectedObjectId.slice(7)
@@ -911,30 +929,156 @@ export function ResponseWorkspace({
     () => (models.length ? models : hasGrid(defaultTerrainData) ? [defaultTerrainData, ...contextTerrain] : []),
     [models, defaultTerrainData, contextTerrain]
   );
-  const roadJourney = useRoadJourney(journeyRoads, undefined, 'conditions');
-  const approachRoute = useHouseholdApproach(roadJourney, analysisModels, localNetwork.network, gis.records);
-  const journey = { ...roadJourney, route: approachRoute };
+  const roadJourney = useRoadJourney(journeyRoads, undefined, 'vehicle');
+  const rescueApproaches = useRescueApproaches(
+    localNetwork.network,
+    journeyRoads,
+    bases,
+    analysisModels,
+    gis.records,
+    hazards,
+    presence?.clusters
+  );
+  const activeRescueOption =
+    roadJourney.open && rescueApproaches.target ? rescueApproaches.selectedOption : null;
+  const hybrid = useHouseholdApproach(
+    roadJourney,
+    journeyRoads,
+    analysisModels,
+    localNetwork.network,
+    gis.records,
+    hazards,
+    presence?.clusters
+  );
+  const rescueStops = useMemo(() => {
+    if (!activeRescueOption || !rescueApproaches.target) return null;
+    const baseStop = {
+      origin: activeRescueOption.basePoint,
+      source: `site:${activeRescueOption.baseId}`,
+      label: activeRescueOption.baseName[locale === 'vi' ? 0 : 1],
+      anchor: null,
+      problem: null
+    };
+    const targetStop = {
+      origin: rescueApproaches.target.point,
+      source: rescueApproaches.target.id,
+      label: rescueApproaches.target.name[locale === 'vi' ? 0 : 1],
+      anchor: null,
+      problem: null
+    };
+    return [baseStop, targetStop];
+  }, [activeRescueOption, rescueApproaches.target, locale]);
+  const allStopsCovered = useMemo(() => new Set<number>([0, 1]), []);
+  const hybridMarkers = useMemo(
+    () =>
+      roadJourney.open
+        ? rescueStops
+          ? journeyMarkers(rescueStops, allStopsCovered)
+          : journeyMarkers(roadJourney.stops, hybrid.terrainCoveredStops)
+        : [],
+    [roadJourney.open, rescueStops, allStopsCovered, roadJourney.stops, hybrid.terrainCoveredStops]
+  );
+  useEffect(() => {
+    if (activeRescueOption) roadJourney.fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRescueOption?.id]);
+  const rescueTarget = rescueApproaches.target;
+  const clearRescueApproaches = rescueApproaches.clear;
+  useEffect(() => {
+    if (!roadJourney.open && rescueTarget) clearRescueApproaches();
+  }, [roadJourney.open, rescueTarget, clearRescueApproaches]);
+  const journey = {
+    ...roadJourney,
+    setPoint: (...args: Parameters<typeof roadJourney.setPoint>) => {
+      if (rescueApproaches.target) rescueApproaches.clear();
+      roadJourney.setPoint(...args);
+    },
+    clear: (...args: Parameters<typeof roadJourney.clear>) => {
+      if (rescueApproaches.target) rescueApproaches.clear();
+      roadJourney.clear(...args);
+    },
+    addStop: (...args: Parameters<typeof roadJourney.addStop>) => {
+      if (rescueApproaches.target) rescueApproaches.clear();
+      return roadJourney.addStop(...args);
+    },
+    setOpen: (value: boolean) => {
+      if (!value && rescueApproaches.target) rescueApproaches.clear();
+      roadJourney.setOpen(value);
+    },
+    close: () => {
+      if (rescueApproaches.target) rescueApproaches.clear();
+      roadJourney.close();
+    },
+    markers: hybridMarkers,
+    route: activeRescueOption ? activeRescueOption.route : hybrid.route,
+    alternatives: activeRescueOption ? [] : hybrid.alternatives,
+    advised: activeRescueOption ? true : hybrid.advised,
+    terrainStatus: activeRescueOption ? ('idle' as const) : hybrid.terrainStatus,
+    terrainCoveredStops: activeRescueOption ? allStopsCovered : hybrid.terrainCoveredStops
+  };
+  const savedRoutes = useMemo(() => savedRouteRecords(gis.records), [gis.records]);
+  const saveCurrentRoute = (name: string): boolean => {
+    const sourceStops = rescueStops ?? journey.stops.filter((stop): stop is NonNullable<typeof stop> => Boolean(stop));
+    if (!journey.route || sourceStops.length < 2) return false;
+    try {
+      const record = createSavedRouteRecord({
+        name,
+        route: journey.route,
+        stops: sourceStops,
+        mode: activeRescueOption ? activeRescueOption.mode : normalizeTravelMode(journey.preference),
+        avoidBlocked: activeRescueOption ? true : journey.avoidBlocked,
+        sourceName: locale === 'vi' ? 'Đường đi đã lưu' : 'Saved route'
+      });
+      if (!record) return false;
+      gis.add([record]);
+      setLayers((previous) => ({ ...previous, gis: true }));
+      showToast([`Đã lưu đường đi: ${record.name}`, `Saved route: ${record.name}`]);
+      return true;
+    } catch {
+      showToast(['Không thể lưu đường đi.', 'Could not save route.']);
+      return false;
+    }
+  };
+  const loadSavedRoute = (record: GeometryRecord) => {
+    const meta = savedRouteOf(record);
+    if (!meta) return;
+    rescueApproaches.clear();
+    closeMapCase();
+    resetTools();
+    journey.loadSavedRoute(savedRouteToSelections(meta), meta.mode, meta.avoidBlocked);
+    journey.setOpen(true);
+  };
+  const toggleSavedRoute = (id: string, visible: boolean) => {
+    gis.update(id, { visible });
+  };
+  const deleteSavedRoute = (id: string) => {
+    if (gis.remove(id)) showToast(['Đã xóa đường đi đã lưu.', 'Deleted saved route.']);
+  };
   const journeyTerrainEndpoints = useMemo(
     () =>
       journey.open
-        ? [journey.start, journey.end].flatMap((endpoint, index) =>
-            endpoint
-              ? [
-                  {
-                    label: index === 0 ? 'A' : 'B',
-                    point: endpoint.origin,
-                    anchor: endpoint.source.startsWith('household:') ? undefined : endpoint.anchor?.point
-                  }
-                ]
-              : []
-          )
+        ? (rescueStops ?? journey.stops).flatMap((endpoint, index, list) => {
+            if (!endpoint) return [];
+            const role: 'start' | 'via' | 'end' =
+              index === 0 ? 'start' : index === list.length - 1 ? 'end' : 'via';
+            return [
+              {
+                label: String.fromCharCode(65 + index),
+                role,
+                point: endpoint.origin,
+                anchor:
+                  rescueStops || hybrid.terrainCoveredStops.has(index) || endpoint.source.startsWith('household:')
+                    ? undefined
+                    : endpoint.anchor?.point
+              }
+            ];
+          })
         : [],
-    [journey.open, journey.start, journey.end]
+    [journey.open, rescueStops, journey.stops, hybrid.terrainCoveredStops]
   );
   const framedJourney = useRef<{
     route: typeof journey.route;
-    start: typeof journey.start;
-    end: typeof journey.end;
+    stops: typeof journey.stops;
     sequence: number;
     canvas: Element;
   } | null>(null);
@@ -948,15 +1092,14 @@ export function ResponseWorkspace({
     const previous = framedJourney.current;
     if (
       previous?.route === journey.route &&
-      previous.start === journey.start &&
-      previous.end === journey.end &&
+      previous.stops === journey.stops &&
       previous.sequence === journey.fitSequence &&
       previous.canvas === canvas
     )
       return;
     const points = [
       ...(journey.route?.points ?? []),
-      ...[journey.start, journey.end].flatMap((point) => (point ? [point.origin] : []))
+      ...journey.stops.flatMap((point) => (point ? [point.origin] : []))
     ];
     if (!points.length) return;
     const frame = requestAnimationFrame(() => {
@@ -965,8 +1108,7 @@ export function ResponseWorkspace({
       const panel = map.querySelector<HTMLElement>('.road-journey-panel');
       framedJourney.current = {
         route: journey.route,
-        start: journey.start,
-        end: journey.end,
+        stops: journey.stops,
         sequence: journey.fitSequence,
         canvas
       };
@@ -979,8 +1121,7 @@ export function ResponseWorkspace({
     journey.open,
     journey.fitSequence,
     journey.route,
-    journey.start,
-    journey.end,
+    journey.stops,
     mapMode,
     viewReadyVersion,
     terrain3DBusy
@@ -992,15 +1133,21 @@ export function ResponseWorkspace({
     if (otherMapTool && journey.open) journey.setOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherMapTool]);
-  const profileTarget = useMemo(
-    () =>
-      journey.open && journey.route
-        ? journey.route
-        : selectedObjectId?.startsWith('road:')
-          ? (roads.find((road) => `road:${road.id}` === selectedObjectId) ?? null)
-          : (activeRoute?.segs.find((road) => road.id === navigation.routeSectionId) ?? activeRoute),
-    [selectedObjectId, roads, activeRoute, navigation.routeSectionId, journey.open, journey.route]
-  );
+  const profileTarget = useMemo(() => {
+    if (journey.open && journey.route) return journey.route;
+    if (gisCard && savedRouteOf(gisCard)) {
+      const points = savedRouteProjectedPoints(gisCard);
+      if (points.length >= 2)
+        return {
+          id: `saved-route:${gisCard.id}`,
+          name: [gisCard.name, gisCard.name] as [string, string],
+          points
+        };
+    }
+    return selectedObjectId?.startsWith('road:')
+      ? (roads.find((road) => `road:${road.id}` === selectedObjectId) ?? null)
+      : (activeRoute?.segs.find((road) => road.id === navigation.routeSectionId) ?? activeRoute);
+  }, [selectedObjectId, roads, activeRoute, navigation.routeSectionId, journey.open, journey.route, gisCard]);
   const { analysisTerrain, routeProfile, focusPoint } = useRouteTerrainAnalysis(
     analysisModels,
     scenarioTerrainCompatible ? profileTarget : null,
@@ -1187,6 +1334,18 @@ export function ResponseWorkspace({
         icon: stop('B'),
         onSelect: directions('end')
       },
+      ...(journey.open
+        ? ([
+            {
+              id: 'add-stop',
+              label: vi ? 'Thêm điểm đi qua tại đây' : 'Add stop here',
+              icon: <UiIcon name="plus" size={16} />,
+              onSelect: () => {
+                journey.addStop({ origin: projected, source, label: name });
+              }
+            }
+          ] satisfies ContextMenuItem[])
+        : []),
       'separator',
       ...(hit
         ? []
@@ -1714,6 +1873,8 @@ export function ResponseWorkspace({
               setActiveDialog('geodata');
             }
           }}
+          onOpenSavedRoute={loadSavedRoute}
+          onProfileSavedRoute={() => interaction.dispatch({ type: 'toggle-tool', tool: 'profile' })}
           onBackToGisGroup={
             gisCard && gisGroup.length > 1 && gisGroupIds.includes(gisCard.id)
               ? () => {
@@ -2275,6 +2436,24 @@ export function ResponseWorkspace({
               communities={communities}
               sites={responseSites}
               roads={journeyRoads}
+              savedRoutes={savedRoutes}
+              rescuePlanning={
+                rescueApproaches.target
+                  ? {
+                      target: rescueApproaches.target,
+                      status: rescueApproaches.status,
+                      options: rescueApproaches.options,
+                      selectedId: rescueApproaches.selectedId,
+                      onSelect: rescueApproaches.select,
+                      onDispatchOption: (option) => void dispatchWithRescueOption(option),
+                      onDismiss: rescueApproaches.clear
+                    }
+                  : undefined
+              }
+              onSaveRoute={saveCurrentRoute}
+              onLoadSavedRoute={loadSavedRoute}
+              onToggleSavedRoute={toggleSavedRoute}
+              onDeleteSavedRoute={deleteSavedRoute}
               places={[
                 ...(localNetwork.network?.places ?? []).map((place) => ({
                   key: `local:${place.id}`,

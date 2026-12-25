@@ -5,6 +5,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { surfaceLineGeometry, stabiliseSurfaceLine } from './surfaceLine';
 export type RouteEndpoint = {
   label: string;
+  role?: 'start' | 'via' | 'end';
   point: { x: number; y: number };
   anchor?: { x: number; y: number };
   reusePlaceSymbol?: boolean;
@@ -28,9 +29,12 @@ export function createRouteEndpoints(
     if (!point) continue;
     point.y += 5;
     if (!endpoint.reusePlaceSymbol) {
+      const role = endpoint.role ?? (endpoint.label === 'A' ? 'start' : endpoint.label === 'B' ? 'end' : 'via');
       const element = document.createElement('span');
-      element.className = 'terrain-route-endpoint is-' + endpoint.label.toLowerCase();
-      element.innerHTML = routeStopSvg(endpoint.label === 'A');
+      element.className =
+        'terrain-route-endpoint ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b');
+      if (role === 'via') element.textContent = endpoint.label;
+      else element.innerHTML = routeStopSvg(role === 'start');
       element.setAttribute('role', 'img');
       element.setAttribute('aria-label', endpoint.label);
       layer.append(element);

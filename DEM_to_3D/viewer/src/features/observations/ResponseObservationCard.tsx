@@ -15,6 +15,7 @@ import { observationOf } from './model';
 import { observationLabel } from './labels';
 import { VoicePlayback } from './VoicePlayback';
 import { submissionOf, submissionLocationLabel } from '../access/submissions';
+import { savedRouteOf } from '../routes/savedRoutes';
 import { PhotoGallery } from './PhotoGallery';
 export function ResponseObservationCard({
   record,
@@ -24,6 +25,8 @@ export function ResponseObservationCard({
   locale,
   onClose,
   onEdit,
+  onOpenSavedRoute,
+  onProfileSavedRoute,
   onCompare,
   onRespond,
   onBack,
@@ -37,6 +40,8 @@ export function ResponseObservationCard({
   locale: Locale;
   onClose: () => void;
   onEdit: () => void;
+  onOpenSavedRoute?: () => void;
+  onProfileSavedRoute?: () => void;
   onCompare?: () => void;
   onRespond?: () => void;
   /** Returns to the point group this record was opened from. */
@@ -46,6 +51,7 @@ export function ResponseObservationCard({
 }): JSX.Element {
   const t = translator(locale);
   const reference = record.feature.properties.referenceKind;
+  const savedRoute = savedRouteOf(record);
   const sourceUrl =
     typeof record.feature.properties.sourceUrl === 'string' && /^https:\/\//.test(record.feature.properties.sourceUrl)
       ? record.feature.properties.sourceUrl
@@ -66,13 +72,15 @@ export function ResponseObservationCard({
     <section
       className={'field-map-card' + (docked ? ' is-docked' : '')}
       aria-label={
-        reference === 'road-corridor'
-          ? t('Tuyến đường tham chiếu', 'Reference road corridor')
-          : landslideAreaOf(record)
-            ? t('Vùng sạt lở', 'Landslide area')
-            : emergency
-              ? t('Yêu cầu cứu hộ', 'Rescue request')
-              : t('Điểm dữ liệu GIS', 'GIS data point')
+        savedRoute
+          ? t('Đường đi đã lưu', 'Saved route')
+          : reference === 'road-corridor'
+            ? t('Tuyến đường tham chiếu', 'Reference road corridor')
+            : landslideAreaOf(record)
+              ? t('Vùng sạt lở', 'Landslide area')
+              : emergency
+                ? t('Yêu cầu cứu hộ', 'Rescue request')
+                : t('Điểm dữ liệu GIS', 'GIS data point')
       }
     >
       <header>
@@ -187,6 +195,55 @@ export function ResponseObservationCard({
                 </div>
               </>
             )}
+            {savedRoute && (
+              <>
+                <div>
+                  <dt>{t('Cách đi', 'Travel mode')}</dt>
+                  <dd>
+                    {savedRoute.mode === 'foot'
+                      ? t('Đi bộ', 'On foot')
+                      : t('Đi bằng phương tiện', 'By vehicle')}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('Chiều dài', 'Length')}</dt>
+                  <dd>
+                    {savedRoute.lengthM < 1000
+                      ? `${Math.round(savedRoute.lengthM)} m`
+                      : `${(savedRoute.lengthM / 1000).toLocaleString(localeTag(locale), {
+                          maximumFractionDigits: 2
+                        })} km`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('Số điểm dừng', 'Stops')}</dt>
+                  <dd>{savedRoute.stops.length}</dd>
+                </div>
+                {savedRoute.ascentM !== undefined && (
+                  <div>
+                    <dt>{t('Lên', 'Up')}</dt>
+                    <dd>{Math.round(savedRoute.ascentM)} m</dd>
+                  </div>
+                )}
+                {savedRoute.descentM !== undefined && (
+                  <div>
+                    <dt>{t('Xuống', 'Down')}</dt>
+                    <dd>{Math.round(savedRoute.descentM)} m</dd>
+                  </div>
+                )}
+                {savedRoute.maxGrade !== undefined && (
+                  <div>
+                    <dt>{t('Dốc nhất', 'Peak grade')}</dt>
+                    <dd>
+                      {(savedRoute.maxGrade * 100).toLocaleString(localeTag(locale), {
+                        maximumFractionDigits: 1
+                      })}
+                      %
+                    </dd>
+                  </div>
+                )}
+              </>
+            )}
             {reference === 'road-corridor' && typeof record.feature.properties.lengthM === 'number' && (
               <div>
                 <dt>{t('Chiều dài theo đường', 'Mapped length')}</dt>
@@ -231,6 +288,16 @@ export function ResponseObservationCard({
       )}
       {!emergency && (
         <footer>
+          {savedRoute && onOpenSavedRoute && (
+            <button className="button primary" onClick={onOpenSavedRoute}>
+              {t('Mở trong Tìm đường', 'Open in Directions')}
+            </button>
+          )}
+          {savedRoute && onProfileSavedRoute && (
+            <button className="button" onClick={onProfileSavedRoute}>
+              {t('Mặt cắt địa hình', 'Elevation profile')}
+            </button>
+          )}
           {areaHead && onCompare && (
             <button className="button" onClick={onCompare}>
               {t('Đối chiếu ảnh', 'Compare imagery')}

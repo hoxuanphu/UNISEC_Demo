@@ -54,6 +54,9 @@
 .terrain-route-endpoint.is-b {
   background: #2b7354;
 }
+.terrain-route-endpoint.is-via {
+  background: #0f766e;
+}
 
 .flyover-active .terrain-route-endpoints {
   visibility: hidden;

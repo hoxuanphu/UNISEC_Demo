@@ -3,6 +3,7 @@ import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import { isRoadCutOff } from '../../domain/roads/roadConditions';
 import { journeyRoadIds } from '../../domain/roads/roadSections';
 import { measure, deviceSpeeds, deviceTimeLapse, type DevicePosition } from './deviceFeed';
+import { walkMetresPerSecond } from '../../domain/roads/travelSpeed';
 import { simulationPoint } from '../routes/routeSimulation';
 import type { RoadSegment } from '../../types/dear';
 import type { RescueBase } from './rescueBase';
@@ -18,6 +19,12 @@ export type DispatchOrder = {
   points: Point[];
   roadIds: string[];
   gapM: number;
+  /** Optional terrain-following continuation path after the mapped road ends. */
+  approachPoints?: Point[];
+  /** True when no connected road exists and `points` is a terrain-following path. */
+  terrainOnly?: boolean;
+  /** Display name of the chosen rescue approach option. */
+  routeLabel?: [string, string];
   recalledAt?: number;
 };
 export const dispatchTeamId = 'CH-05';
@@ -114,14 +121,24 @@ export function restoreDispatch(
     !o.points.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)) ||
     (o.recalledAt !== undefined && (!Number.isFinite(o.recalledAt) || o.recalledAt < o.at)) ||
     !Array.isArray(o.roadIds) ||
-    !o.roadIds.length ||
-    !o.roadIds.every((id) => typeof id === 'string')
+    (!o.terrainOnly && !o.roadIds.length) ||
+    !o.roadIds.every((id) => typeof id === 'string') ||
+    (o.approachPoints !== undefined &&
+      (!Array.isArray(o.approachPoints) ||
+        o.approachPoints.length < 2 ||
+        o.approachPoints.length > 10000 ||
+        !o.approachPoints.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)))) ||
+    (o.routeLabel !== undefined &&
+      (!Array.isArray(o.routeLabel) ||
+        o.routeLabel.length !== 2 ||
+        !o.routeLabel.every((s) => typeof s === 'string' && s.length <= 200)))
   )
     return null;
-  const base = bases.find((base) => base.id === o.baseId),
-    open = allowed(roads).filter((road) => o.roadIds.includes(road.id));
-  if (!base || gap(base.projected, o.points[0]) > 300 || o.points.some((point) => !nearestRoadAnchor(open, point, 2)))
-    return null;
+  const base = bases.find((base) => base.id === o.baseId);
+  if (!base || gap(base.projected, o.points[0]) > 300) return null;
+  if (o.terrainOnly) return o;
+  const open = allowed(roads).filter((road) => o.roadIds.includes(road.id));
+  if (o.points.some((point) => !nearestRoadAnchor(open, point, 2))) return null;
   for (let i = 1; i < o.points.length; i++) {
     const a = o.points[i - 1],
       b = o.points[i],
@@ -136,19 +153,45 @@ export function restoreDispatch(
 export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now: number): DevicePosition | null {
   const path = measure({ points: order.points });
   if (!path) return null;
-  const elapsed = Math.max(0, ((order.recalledAt ?? now) - order.at) / 1000 - 2),
-    outbound = Math.min(path.total, elapsed * deviceSpeeds.rescue * deviceTimeLapse);
-  const stationM = order.recalledAt
-    ? Math.max(0, outbound - Math.max(0, (now - order.recalledAt) / 1000) * deviceSpeeds.rescue * deviceTimeLapse)
-    : outbound;
-  const point = simulationPoint(path, stationM),
-    anchor = nearestRoadAnchor(
-      allowed(roads).filter((road) => order.roadIds.includes(road.id)),
-      point,
-      3
-    );
-  const road = roads.find((road) => road.id === anchor?.roadId);
-  if (!road) return null;
+  const approachPath = order.approachPoints ? measure({ points: order.approachPoints }) : null;
+  const speed = order.terrainOnly ? walkMetresPerSecond : deviceSpeeds.rescue;
+  const roadDurationS = path.total / (speed * deviceTimeLapse);
+  const footDurationS = approachPath ? approachPath.total / (walkMetresPerSecond * deviceTimeLapse) : 0;
+  const totalDurationS = roadDurationS + footDurationS;
+  const elapsedS = Math.max(0, ((order.recalledAt ?? now) - order.at) / 1000 - 2);
+  const outboundS = Math.min(totalDurationS, elapsedS);
+  const effectiveS = order.recalledAt
+    ? Math.max(0, outboundS - Math.max(0, (now - order.recalledAt) / 1000))
+    : outboundS;
+
+  let point: Point;
+  let stationM: number;
+  let onTerrain = Boolean(order.terrainOnly);
+  if (approachPath && effectiveS > roadDurationS) {
+    onTerrain = true;
+    const footM = Math.min(approachPath.total, (effectiveS - roadDurationS) * walkMetresPerSecond * deviceTimeLapse);
+    point = simulationPoint(approachPath, footM);
+    stationM = path.total + footM;
+  } else {
+    stationM = Math.min(path.total, effectiveS * speed * deviceTimeLapse);
+    point = simulationPoint(path, stationM);
+  }
+
+  const road =
+    !order.terrainOnly && !onTerrain
+      ? (() => {
+          const anchor = nearestRoadAnchor(
+            allowed(roads).filter((item) => order.roadIds.includes(item.id)),
+            point,
+            3
+          );
+          return roads.find((item) => item.id === anchor?.roadId);
+        })()
+      : roads.find((item) => item.id === order.roadIds.at(-1));
+  if (!order.terrainOnly && !onTerrain && !road) return null;
+
+  const arrivedAtTarget = !order.recalledAt && effectiveS >= totalDurationS;
+  const terrainLabel: [string, string] = order.routeLabel ?? ['Đoạn men theo địa hình', 'Terrain path'];
   return {
     id: dispatchTeamId,
     role: 'rescue',
@@ -162,15 +205,15 @@ export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now
         : 'arrived'
       : now - order.at < 2000
         ? 'dispatching'
-        : stationM < path.total
+        : !arrivedAtTarget
           ? 'responding'
-          : order.target.id.startsWith('household:') || order.gapM > 30
+          : !approachPath && !order.terrainOnly && (order.target.id.startsWith('household:') || order.gapM > 30)
             ? 'waiting'
             : 'assisting',
-    approachGapM: order.gapM,
-    roadId: road.id,
-    roadName: road.name,
-    roadStatus: road.status,
+    approachGapM: approachPath || order.terrainOnly ? 0 : order.gapM,
+    roadId: road?.id ?? 'terrain',
+    roadName: onTerrain ? terrainLabel : (road?.name ?? terrainLabel),
+    roadStatus: onTerrain ? 'open' : (road?.status ?? 'open'),
     baseId: order.baseId,
     targetId: order.recalledAt ? undefined : order.target.id,
     targetName: order.target.name,
