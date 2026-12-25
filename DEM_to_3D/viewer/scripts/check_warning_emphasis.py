@@ -48,7 +48,19 @@ def run(url,chrome=None,captures=None):
     page.wait_for_timeout(600)
     if mode=='3d':
      page.evaluate('window.redRoadDraws=[]')
-     page.wait_for_timeout(2800)
+     # Software WebGL on shared CI runners can render ~1 fps; wait for enough
+     # frames to observe both sides of the 2.4 s breath cycle instead of assuming
+     # a fixed wall-clock window always spans peak and trough.
+     try:
+      page.wait_for_function('''()=>{
+       const v=window.redRoadDraws;
+       if(!v||v.length<2)return false;
+       let minW=Infinity,maxW=-Infinity,minO=Infinity,maxO=-Infinity;
+       for(const x of v){if(x.width<minW)minW=x.width;if(x.width>maxW)maxW=x.width;if(x.opacity<minO)minO=x.opacity;if(x.opacity>maxO)maxO=x.opacity;}
+       return (maxW-minW)>.65&&(maxO-minO)>.12;
+      }''',timeout=15000)
+     except Exception:
+      pass
      values=page.evaluate('window.redRoadDraws');assert values,('No blocked red road drawn on GPU',page.evaluate('window.roadUniformAudit.slice(-8)'))
      assert max(v['width'] for v in values)-min(v['width'] for v in values)>.65,values[-8:]
      assert max(v['opacity'] for v in values)-min(v['opacity'] for v in values)>.12,values[-8:]
