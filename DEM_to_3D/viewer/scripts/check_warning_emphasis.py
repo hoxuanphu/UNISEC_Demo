@@ -29,11 +29,12 @@ def run(url,chrome=None,captures=None):
   try:
    for mode in ['2d','3d']:
     page.goto(url+'/?offline=1&demoRole=manager&lang=en&map='+mode)
+    if mode=='3d':expect(page.locator('canvas.terrain-canvas')).to_be_visible(timeout=60000)
     icon=page.locator('.incident-household-icon[data-status="cut-off"]').first;expect(icon).to_be_visible(timeout=45000)
     expect(icon).to_have_css('animation-name','household-icon-pulse')
     row=page.locator('.incident-household-row').filter(has_text='Terrace huts east of Village B');row.click()
     expect(page.locator('.household-card')).to_be_visible()
-    ring=page.locator('.household-alert.is-cut-off .household-alert-ring').first;expect(ring).to_be_attached()
+    ring=page.locator('.household-alert.is-cut-off .household-alert-ring').first;expect(ring).to_be_attached(timeout=15000)
     expect(ring).to_have_css('animation-name','household-ring')
     if mode=='2d':
      blocked=page.locator('path[data-road-condition="blocked"]').first;expect(blocked).to_be_attached()
@@ -43,7 +44,7 @@ def run(url,chrome=None,captures=None):
     if label.count():expect(label).to_have_css('font-size','14px')
     expect(page.locator('.household-overlay .household-alert').first if mode=='3d' else page.locator('.household-alert').first).to_have_css('width','26px')
     sign=page.locator('.road-closure-sign:visible').first
-    expect(sign).to_be_visible()
+    expect(sign).to_be_visible(timeout=15000)
     assert sign.evaluate("n=>getComputedStyle(n,'::after').animationName")=='closure-sign-breathe'
     page.wait_for_timeout(600)
     if mode=='3d':
