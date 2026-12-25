@@ -125,9 +125,13 @@ export function useHouseholdApproach(
 } {
   const { open, selections, preference, avoidBlocked } = journey;
   const mode = normalizeTravelMode(preference);
+  const isRescueRouting = useMemo(
+    () => selections.some((s) => Boolean(s && (s.source.startsWith('household:') || s.source.startsWith('dispatch:')))),
+    [selections]
+  );
   const reportedLandslides = useMemo(
-    () => collectReportedLandslidePoints(hazards, records, clusters),
-    [hazards, records, clusters]
+    () => (isRescueRouting ? collectReportedLandslidePoints(hazards, records, clusters) : []),
+    [isRescueRouting, hazards, records, clusters]
   );
   const barriers = useMemo(
     () => (avoidBlocked ? approachBarriers(network, records, reportedLandslides) : []),

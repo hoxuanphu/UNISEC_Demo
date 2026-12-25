@@ -138,4 +138,32 @@ describe('hybrid road + terrain routing planner', () => {
     ]);
     expect(chosenId(avoidingReport)).toBe('detour-open');
   });
+
+  it('keeps named local/site/community places on mapped roads when anchored while still using terrain approaches for households and free map picks', () => {
+    const roads = [road('R1', [p(0), p(1000)])];
+    const namedPlan = planHybridJourney(
+      roads,
+      [sel(50, 60, 'local:place-a'), sel(950, 50, 'community:CT')],
+      'vehicle',
+      true,
+      []
+    );
+    expect(namedPlan.kind).toBe('ready');
+    expect(namedPlan.legs[0].pieces.map((item) => item.kind)).toEqual(['road']);
+    expect(namedPlan.terrainCoveredStops).toEqual([]);
+
+    const householdPlan = planHybridJourney(
+      roads,
+      [sel(50, 0, 'local:place-a'), sel(950, 20, 'household:HH-01')],
+      'foot',
+      true,
+      []
+    );
+    expect(householdPlan.legs[0].pieces.map((item) => item.kind)).toEqual(['road', 'terrain']);
+    expect(householdPlan.terrainCoveredStops).toEqual([1]);
+
+    const freePickPlan = planHybridJourney(roads, [sel(50, 0, 'map'), sel(950, 60, 'map')], 'foot', true, []);
+    expect(freePickPlan.legs[0].pieces.map((item) => item.kind)).toEqual(['road', 'terrain']);
+    expect(freePickPlan.terrainCoveredStops).toEqual([1]);
+  });
 });

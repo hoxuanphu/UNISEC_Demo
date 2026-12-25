@@ -93,6 +93,7 @@ const TERRAIN_COST_WEIGHT = 1;
 const COMPONENT_SAMPLE_STEP_M = 60;
 const dist = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 const pointKey = (p: Point) => `${p.x},${p.y}`;
+const isNamedPlace = (source: string) => /^(local|site|community):/.test(source);
 
 export function normalizeTravelMode(preference: JourneyPreference): TravelMode {
   return preference === 'foot' || preference === 'rescue-foot' ? 'foot' : 'vehicle';
@@ -312,8 +313,16 @@ export function planHybridJourney(
         ? dist(b.origin, anchorB.point)
         : anchorB.distance
       : Infinity;
-    const needTerrainA = anchorA ? (a.source.startsWith('household:') ? offA > 0.01 : offA > offRoadThresholdM) : true;
-    const needTerrainB = anchorB ? (b.source.startsWith('household:') ? offB > 0.01 : offB > offRoadThresholdM) : true;
+    const needTerrainA = anchorA
+      ? a.source.startsWith('household:')
+        ? offA > 0.01
+        : !isNamedPlace(a.source) && offA > offRoadThresholdM
+      : true;
+    const needTerrainB = anchorB
+      ? b.source.startsWith('household:')
+        ? offB > 0.01
+        : !isNamedPlace(b.source) && offB > offRoadThresholdM
+      : true;
     const directFallback: TerrainGap = { from: a.origin, to: b.origin, kind: 'direct' };
 
     // Case 1: Both anchors exist on eligible roads and connect without crossing closures.

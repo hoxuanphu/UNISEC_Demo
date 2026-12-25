@@ -37,8 +37,8 @@ def run(url, chrome=None, captures=None):
         end=directions.get_by_label('Điểm đến',exact=True)
         start.select_option('local:place-22');end.select_option('local:place-23')
         expect(directions.locator('.journey-result')).to_contain_text('864 m')
-        directions.get_by_label('Cách đi',exact=True).select_option('distance')
-        expect(directions.locator('.journey-result-heading')).to_contain_text('Đường ngắn nhất')
+        directions.get_by_label('Cách đi',exact=True).select_option('foot')
+        expect(directions.locator('.journey-result-heading')).to_contain_text('Phương án đi bộ')
         expect(directions.locator('.journey-access')).to_contain_text('chưa xác nhận')
         # Deliberate road hits retain the clicked identity instead of moving to a neighbour.
         directions.locator('.journey-pick').first.click()
