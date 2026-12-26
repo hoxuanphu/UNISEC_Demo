@@ -1,8 +1,9 @@
-import { storageKeys } from '../../shared/storage/storageKeys';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import { useRecord } from '../../shared/hooks/useRecord';
 import { browserRecordStore, type SaveResult } from '../../shared/storage/recordStore';
+import { storageKeys } from '../../shared/storage/storageKeys';
 import type { DispatchTarget } from './dispatchOrders';
 import type { RescueBase } from './rescueBase';
 import {
@@ -18,16 +19,18 @@ import {
 
 const limit = 100;
 const none: ResidentGuidance[] = [];
+const decodeGuidance = (text: string) => {
+  if (text.length > 1_000_000) throw new Error('Guidance limit');
+  const raw: unknown = JSON.parse(text);
+  return Array.isArray(raw) ? raw.filter(validGuidance).slice(-limit) : none;
+};
+
 /** Instructions per resident of one road network, shared by coordinator and resident windows. */
 export const guidanceStore = (networkId: string) =>
   browserRecordStore<ResidentGuidance[]>({
     key: storageKeys.residentGuidance(networkId),
     empty: none,
-    decode: (text) => {
-      if (text.length > 1_000_000) throw new Error('Guidance limit');
-      const raw: unknown = JSON.parse(text);
-      return Array.isArray(raw) ? raw.filter(validGuidance).slice(-limit) : none;
-    }
+    decode: decodeGuidance
   });
 const latestFor = (entries: readonly ResidentGuidance[], recipientId: string | null) =>
   entries.filter((item) => item.recipientId === recipientId).at(-1) ?? null;
@@ -39,8 +42,9 @@ export function useResidentGuidance(
   bases: readonly RescueBase[] = emptyBases,
   options: { restartOnOpen?: boolean } = {}
 ) {
+  const { ops } = useRepositories();
   const networkId = network?.source.sha256 ?? '';
-  const store = useMemo(() => guidanceStore(networkId), [networkId]);
+  const store = useMemo(() => ops.guidance(networkId, decodeGuidance), [ops, networkId]);
   const { value: entries } = useRecord(store);
   const seed = useMemo(
     () => (network && recipientId && bases.length ? initialGuidance(network, recipientId, bases) : null),

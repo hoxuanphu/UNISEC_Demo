@@ -1,16 +1,24 @@
-import { drillEnabled, drillStatus, subscribeDrill } from '../../shared/storage/drillStore';
-import { storageKeys } from '../../shared/storage/storageKeys';
-import type { HybridBarrier } from '../../domain/roads/hybridRoutePlan';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { RoadSegment } from '../../types/dear';
+import { applyDispatchPhase, recallDispatchOrder } from '../../domain/rescue/dispatchLifecycle';
+import type { HybridBarrier } from '../../domain/roads/hybridRoutePlan';
+import { useRepositories, useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { useRecord } from '../../shared/hooks/useRecord';
 import { browserRecordStore, type SaveResult } from '../../shared/storage/recordStore';
-import type { RescueBase } from './rescueBase';
+import { storageKeys } from '../../shared/storage/storageKeys';
+import type { RoadSegment } from '../../types/dear';
 import type { DevicePosition, LocationFeed } from './deviceFeed';
 import { dispatchBusy, dispatchPosition, restoreDispatch, type DispatchOrder } from './dispatchOrders';
-import { applyDispatchPhase, recallDispatchOrder } from '../../domain/rescue/dispatchLifecycle';
+import type { RescueBase } from './rescueBase';
 
 const emptySubscribe = () => () => {};
+const makeDispatchDecoder =
+  (roads: RoadSegment[], bases: readonly RescueBase[], barriers: readonly HybridBarrier[]) => (text: string) => {
+    if (text.length >= 1_000_000) throw new Error('Rescue order limit');
+    const order = restoreDispatch(JSON.parse(text), roads, bases, barriers);
+    if (!order) throw new Error('Route needs reassessment');
+    return order;
+  };
+
 /** The current rescue order of one road network, shared by coordinator and resident windows. */
 export const dispatchStore = (
   networkId: string,
@@ -21,12 +29,7 @@ export const dispatchStore = (
   browserRecordStore<DispatchOrder | null>({
     key: storageKeys.rescueOrder(networkId),
     empty: null,
-    decode: (text) => {
-      if (text.length >= 1_000_000) throw new Error('Rescue order limit');
-      const order = restoreDispatch(JSON.parse(text), roads, bases, barriers);
-      if (!order) throw new Error('Route needs reassessment');
-      return order;
-    }
+    decode: makeDispatchDecoder(roads, bases, barriers)
   });
 
 export function useRescueDispatch(
@@ -35,9 +38,13 @@ export function useRescueDispatch(
   barriers: readonly HybridBarrier[],
   roads: RoadSegment[]
 ) {
-  const store = useMemo(() => dispatchStore(scope, roads, bases, barriers), [scope, roads, bases, barriers]);
+  const { ops } = useRepositories();
+  const { isDrill, online } = useRepositoryConnection();
+  const store = useMemo(
+    () => ops.dispatch.store(scope, makeDispatchDecoder(roads, bases, barriers)),
+    [ops, scope, roads, bases, barriers]
+  );
   const { value: order, error: invalid } = useRecord(store);
-  const online = useSyncExternalStore(subscribeDrill, drillStatus) === 'online' || !drillEnabled;
   const feed = useMemo(() => {
     if (!scope || !order || !online) return null;
     const listeners = new Set<() => void>();
@@ -73,7 +80,7 @@ export function useRescueDispatch(
   ): Promise<'ok' | 'busy' | 'no-route' | 'storage-error'> => {
     if (!scope || !next) return 'no-route';
     const checked = restoreDispatch(
-      drillEnabled ? { ...next, phase: 'pending', phaseAt: Date.now(), alternatives } : next,
+      isDrill ? { ...next, phase: 'pending', phaseAt: Date.now(), alternatives } : next,
       roads,
       bases,
       barriers

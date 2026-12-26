@@ -81,6 +81,11 @@ describe('import directions', () => {
         (item) => under(item.from, 'data', 'shared', 'repositories') && under(item.to, 'app', 'components', 'features')
       )
     ).toEqual([]);
+    const storageUrlOrApi = [...files].filter(
+      ([path, text]) =>
+        path.startsWith('shared/storage/') && /\b(URLSearchParams|location\.search|fetch)\b|\/api\//.test(text)
+    );
+    expect(storageUrlOrApi.map(([path]) => path)).toEqual([]);
   });
   it('has no runtime import cycle', () => {
     const next = new Map<string, string[]>();

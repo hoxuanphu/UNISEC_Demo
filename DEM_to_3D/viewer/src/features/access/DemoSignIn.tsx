@@ -1,6 +1,6 @@
 import { LanguageSwitch } from '../../shared/ui/LanguageSwitch';
 import { accessMessages } from './locales';
-import { drillEnabled } from '../../shared/storage/drillStore';
+import { useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { useState } from 'react';
 import type { Community, Locale } from '../../types/dear';
 import { managerName, type DemoRole } from './demoSession';
@@ -17,6 +17,7 @@ export function DemoSignIn({
   onSignIn: (role: DemoRole, name: string, communityId: string | null) => void;
 }): JSX.Element {
   const m = accessMessages[locale];
+  const { isDrill } = useRepositoryConnection();
   const [role, setRole] = useState<DemoRole>('resident'),
     [name, setName] = useState('A Phủ'),
     [community, setCommunity] = useState('');
@@ -95,7 +96,7 @@ export function DemoSignIn({
             {m.enterApp}
           </button>
         </form>
-        {drillEnabled && (
+        {isDrill && (
           <div className="drill-actions">
             <a href={'?drill=1&workspace=public&lang=' + locale}>
               {locale === 'vi' ? 'Cảnh báo cộng đồng' : 'Community alerts'}

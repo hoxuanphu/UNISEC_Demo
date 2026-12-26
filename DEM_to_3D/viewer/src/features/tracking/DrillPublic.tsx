@@ -1,48 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import L from 'leaflet';
 import { roadGeographic } from '../../geo/projection';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import type { Locale } from '../../types/dear';
 import { translator } from '../../shared/i18n/translate';
 import { useTerrainWorkspace } from '../terrain/useTerrainWorkspace';
 import { useLocalNetwork } from '../routes/networkContext';
 
-type Summary = {
-  requests: number;
-  warnings: Array<{ kind: 'suspected-landslide' | 'road-damage' | 'water'; latitude: number; longitude: number }>;
-};
 const noop = () => {};
 export function DrillPublic({ locale }: { locale: Locale }) {
   const t = translator(locale);
   const ref = useRef<HTMLDivElement>(null);
+  const { publicAlerts } = useRepositories();
   const { manifest, packet } = useTerrainWorkspace({ mapMode: '2d', on3DUnavailable: noop });
-  const { network } = useLocalNetwork(manifest?.roadNetwork?.url);
-  const [summary, setSummary] = useState<Summary>();
-  const [online, setOnline] = useState(false);
+  const { network } = useLocalNetwork(manifest?.roadNetwork?.url, undefined, manifest?.crs ?? packet?.crs);
+  const { summary, online } = useSyncExternalStore(publicAlerts.subscribe, publicAlerts.snapshot);
   const group = useRef<L.LayerGroup>();
-  useEffect(() => {
-    let timer: number;
-    const controller = new AbortController();
-    const tick = async () => {
-      try {
-        const response = await fetch('/api/drill/public', {
-          cache: 'no-store',
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4500)])
-        });
-        if (!response.ok) throw new Error();
-        const next: Summary = await response.json();
-        setSummary((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
-        setOnline(true);
-      } catch {
-        setOnline(false);
-      }
-      if (!controller.signal.aborted) timer = window.setTimeout(tick, 1000);
-    };
-    void tick();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
   useEffect(() => {
     if (!ref.current || !packet) return;
     const map = L.map(ref.current, { attributionControl: false });

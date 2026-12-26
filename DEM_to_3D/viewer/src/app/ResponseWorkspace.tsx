@@ -19,7 +19,7 @@ import { analysisSourceInfo, type AnalysisSelection } from '../features/imagery/
 import proj4 from 'proj4';
 import { useCommuneResponse } from './useCommuneResponse';
 import { DrillMission } from '../features/tracking/DrillMission';
-import { drillEnabled } from '../shared/storage/drillStore';
+import { useRepositoryConnection } from '../repositories/RepositoryContext';
 import { useDrillSignals } from '../features/tracking/useDrillSignals';
 import { mapCaseId, mapCaseReducer, noMapCase } from './mapCase';
 import { mapSelectionFrame } from './mapSelectionFrame';
@@ -171,6 +171,7 @@ export function ResponseWorkspace({
   interaction,
   runtime
 }: Props): JSX.Element {
+  const { isDrill: drillEnabled } = useRepositoryConnection();
   const { locale, setLocale, theme, setTheme, fontChoice, setFontChoice } = preferences;
   const navigation = useWorkspaceNavigation();
   const [cameraIntent, setCameraIntent] = useState<{ kind: 'selection' | 'route'; version: number }>({
@@ -609,16 +610,15 @@ export function ResponseWorkspace({
           return other ? [other] : [];
         })
       : [];
+    const needsHold = !target.id.startsWith('household:') && !target.id.startsWith('report:');
+    const holdSaved =
+      needsHold && order && !rescueDispatch.busy ? await guidance.issue(target, null, identity.name) : 'saved';
     const result = await rescueDispatch.dispatchCustom(order, alternatives);
     if (result === 'ok') {
       setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
       rescueApproaches.clear();
       roadJourney.setOpen(false);
-      if (
-        !target.id.startsWith('household:') &&
-        !target.id.startsWith('report:') &&
-        (await guidance.issue(target, null, identity.name)) !== 'saved'
-      ) {
+      if (needsHold && holdSaved !== 'saved') {
         showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
         return;
       }

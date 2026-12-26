@@ -2,7 +2,7 @@ import { localeTag, translator } from '../../shared/i18n/translate';
 import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { DrillMission } from '../tracking/DrillMission';
-import { drillEnabled } from '../../shared/storage/drillStore';
+import { useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { useDrillSignals } from '../tracking/useDrillSignals';
 import { approachBarriers, collectReportedLandslidePoints } from '../routes/useHouseholdApproach';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
@@ -100,6 +100,7 @@ export function CitizenWorkspace({
   onSignOut,
   runtime
 }: Props): JSX.Element {
+  const { isDrill: drillEnabled } = useRepositoryConnection();
   const m = accessMessages[locale];
   const t = translator(locale);
   const { packet, defaultTerrain, manifest, offline } = runtime;

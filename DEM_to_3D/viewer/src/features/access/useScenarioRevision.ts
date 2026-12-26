@@ -1,10 +1,13 @@
-import { storageKeys } from '../../shared/storage/storageKeys';
 import { useMemo } from 'react';
+import type { ScenarioRevision } from '../../repositories/contracts';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import { useRecord } from '../../shared/hooks/useRecord';
 import { browserRecordStore } from '../../shared/storage/recordStore';
+import { storageKeys } from '../../shared/storage/storageKeys';
 
-export type ScenarioRevision = { applied: boolean; at: string | null };
+export type { ScenarioRevision };
 const initial: ScenarioRevision = { applied: false, at: null };
+
 export function readScenarioRevision(value: string | null): ScenarioRevision {
   try {
     const parsed: unknown = JSON.parse(value ?? 'null');
@@ -23,6 +26,7 @@ export function readScenarioRevision(value: string | null): ScenarioRevision {
   }
   return initial;
 }
+
 export const scenarioRevisionStore = (datasetVersion: string) =>
   browserRecordStore<ScenarioRevision>({
     key: storageKeys.scenarioRevision(datasetVersion),
@@ -33,7 +37,8 @@ export const scenarioRevisionStore = (datasetVersion: string) =>
   });
 
 export function useScenarioRevision(datasetVersion: string) {
-  const store = useMemo(() => scenarioRevisionStore(datasetVersion), [datasetVersion]);
+  const { ops } = useRepositories();
+  const store = useMemo(() => ops.scenarioRevision(datasetVersion, readScenarioRevision), [ops, datasetVersion]);
   const { value: revision } = useRecord(store);
   const change = (applied: boolean) => {
     void store.update((latest) => ({ applied, at: applied ? (latest.at ?? new Date().toISOString()) : null }));

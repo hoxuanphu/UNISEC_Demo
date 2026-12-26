@@ -6,7 +6,7 @@ import { roadGeographic } from '../../geo/projection';
 import type { Locale } from '../../types/dear';
 import { translator } from '../../shared/i18n/translate';
 import type { useRescueDispatch } from './useRescueDispatch';
-import { drillEnabled } from '../../shared/storage/drillStore';
+import { useRepositoryConnection } from '../../repositories/RepositoryContext';
 import './drill.css';
 
 type Mission = ReturnType<typeof useRescueDispatch>;
@@ -59,6 +59,7 @@ export function DrillMission({
   resident?: boolean;
 }) {
   const { order, online, feed, invalid } = mission;
+  const { isDrill } = useRepositoryConnection();
   const [selection, setSelection] = useState<string>();
   const [failed, setFailed] = useState(false);
   const t = translator(locale);
@@ -66,7 +67,7 @@ export function DrillMission({
     const m = feed?.getSnapshot()[0]?.remainingM ?? -1;
     return team ? Math.ceil(m) : Math.sign(m);
   });
-  if (!drillEnabled) return null;
+  if (!isDrill) return null;
   const phase = order?.phase;
   const choices = order ? [order, ...(order.alternatives ?? [])] : [];
   const preview = choices.find((item) => item.id === selection) ?? order;
