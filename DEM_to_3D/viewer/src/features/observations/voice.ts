@@ -1,3 +1,6 @@
+import type { MediaRepo, MediaVerificationStatus } from '../../repositories/contracts';
+import { createLocalMediaRepo } from '../../repositories/local/mediaStore';
+
 export const voiceLimit = { bytes: 800_000, seconds: 60 } as const;
 export type FieldVoice = {
   id: string;
@@ -5,6 +8,8 @@ export type FieldVoice = {
   bytes: number;
   data: string;
   sha256: string;
+  mediaId?: string;
+  verificationStatus?: MediaVerificationStatus;
   addedAt: string;
   duration: number;
 };
@@ -25,6 +30,9 @@ export function validVoice(raw: unknown): raw is FieldVoice {
     v.duration > voiceLimit.seconds + 0.5 ||
     typeof v.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(v.sha256) ||
+    (v.mediaId !== undefined && (typeof v.mediaId !== 'string' || !v.mediaId || v.mediaId.length > 160)) ||
+    (v.verificationStatus !== undefined &&
+      !['pending', 'verified', 'rejected', 'preview_only'].includes(v.verificationStatus)) ||
     typeof v.addedAt !== 'string' ||
     !Number.isFinite(Date.parse(v.addedAt)) ||
     typeof v.data !== 'string'
@@ -41,7 +49,11 @@ export function validVoice(raw: unknown): raw is FieldVoice {
     return false;
   return (payload.length / 4) * 3 - (payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0) === v.bytes;
 }
-export async function readFieldVoice(blob: Blob, duration: number): Promise<FieldVoice> {
+export async function readFieldVoice(
+  blob: Blob,
+  duration: number,
+  options: { mediaRepo?: MediaRepo; incidentVersion?: string; ownerId?: string } = {}
+): Promise<FieldVoice> {
   const declared = blob.type.split(';')[0].toLowerCase();
   // File pickers commonly assign video/webm to an audio-only .webm container.
   const mime = declared === 'video/webm' ? 'audio/webm' : declared;
@@ -67,13 +79,34 @@ export async function readFieldVoice(blob: Blob, duration: number): Promise<Fiel
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  const v = {
-    id: crypto.randomUUID(),
+  const id = crypto.randomUUID();
+  const sha256 = Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+  const addedAt = new Date().toISOString();
+  const repo = options.mediaRepo ?? createLocalMediaRepo();
+  const stored = await repo
+    .putBlob(
+      {
+        id,
+        incidentVersion: options.incidentVersion ?? 'local',
+        ownerId: options.ownerId ?? 'local',
+        mediaType: 'voice',
+        mime,
+        byteLength: bytes.length,
+        originalSha256: sha256,
+        verificationStatus: 'pending',
+        createdAt: addedAt
+      },
+      new Blob([bytes], { type: mime })
+    )
+    .catch(() => 'failed' as const);
+  const v: FieldVoice = {
+    id,
     mime,
     bytes: bytes.length,
     data: 'data:' + mime + ';base64,' + btoa(binary),
-    sha256: Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join(''),
-    addedAt: new Date().toISOString(),
+    sha256,
+    ...(stored === 'queued' ? { mediaId: id, verificationStatus: 'pending' as const } : {}),
+    addedAt,
     duration
   };
   if (!validVoice(v)) throw new Error('Invalid audio');

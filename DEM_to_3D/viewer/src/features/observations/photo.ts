@@ -1,8 +1,42 @@
+import type { MediaRepo } from '../../repositories/contracts';
+import { createLocalMediaRepo, decodeBase64DataUrl, sha256Hex } from '../../repositories/local/mediaStore';
 import { photoLimits, type AppPhotoCapture, type FieldPhoto } from './model';
 import { validAppPhotoCapture } from './captureMetadata';
 
+export type ReadFieldPhotoOptions = {
+  mediaRepo?: MediaRepo;
+  incidentVersion?: string;
+  ownerId?: string;
+};
+
+/** Classify an existing photo record whose original Blob is absent as `preview_only` without faking bytes. */
+export async function classifyLegacyPhoto(
+  photo: FieldPhoto,
+  mediaRepo: MediaRepo = createLocalMediaRepo()
+): Promise<FieldPhoto> {
+  const existingBlob = photo.mediaId ? await mediaRepo.getBlob(photo.mediaId) : await mediaRepo.getBlob(photo.id);
+  const previewSha256 = photo.previewSha256 ?? (await sha256Hex(decodeBase64DataUrl(photo.preview)));
+  if (existingBlob) {
+    return {
+      ...photo,
+      mediaId: photo.mediaId ?? photo.id,
+      previewSha256,
+      verificationStatus: photo.verificationStatus ?? 'pending'
+    };
+  }
+  return {
+    ...photo,
+    previewSha256,
+    verificationStatus: 'preview_only'
+  };
+}
+
 /** Read only uploaded bytes. EXIF is provenance, never an automatic change to the observed location. */
-export async function readFieldPhoto(file: File, capture?: AppPhotoCapture): Promise<FieldPhoto> {
+export async function readFieldPhoto(
+  file: File,
+  capture?: AppPhotoCapture,
+  options: ReadFieldPhotoOptions = {}
+): Promise<FieldPhoto> {
   if (capture !== undefined && !validAppPhotoCapture(capture)) throw new Error('photo-capture');
   if (file.size <= 0 || file.size > photoLimits.bytes) throw new Error('photo-file');
   const raw = new Uint8Array(await file.arrayBuffer());
@@ -92,8 +126,29 @@ export async function readFieldPhoto(file: File, capture?: AppPhotoCapture): Pro
     let preview = canvas.toDataURL('image/jpeg', 0.8);
     if (preview.length > photoLimits.previewChars) preview = canvas.toDataURL('image/jpeg', 0.55);
     if (preview.length > photoLimits.previewChars) throw new Error('photo-preview');
+    const id = crypto.randomUUID();
+    const addedAt = new Date().toISOString();
+    const previewSha256 = await sha256Hex(decodeBase64DataUrl(preview));
+    const repo = options.mediaRepo ?? createLocalMediaRepo();
+    const stored = await repo
+      .putBlob(
+        {
+          id,
+          incidentVersion: options.incidentVersion ?? 'local',
+          ownerId: options.ownerId ?? 'local',
+          mediaType: 'photo',
+          mime,
+          byteLength: file.size,
+          originalSha256: sha256,
+          previewSha256,
+          verificationStatus: 'pending',
+          createdAt: addedAt
+        },
+        blob
+      )
+      .catch(() => 'failed' as const);
     return {
-      id: crypto.randomUUID(),
+      id,
       name: file.name.slice(0, 200),
       mime,
       bytes: file.size,
@@ -101,9 +156,11 @@ export async function readFieldPhoto(file: File, capture?: AppPhotoCapture): Pro
       height: bitmap.height,
       preview,
       sha256,
+      previewSha256,
+      ...(stored === 'queued' ? { mediaId: id, verificationStatus: 'pending' as const } : {}),
       exif,
       ...(capture ? { capture } : {}),
-      addedAt: new Date().toISOString()
+      addedAt
     };
   } finally {
     bitmap.close();

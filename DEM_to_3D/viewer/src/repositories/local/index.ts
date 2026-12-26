@@ -13,9 +13,13 @@ import {
   type WorkspaceRepositories
 } from '../contracts';
 
+import { createLocalMediaRepo } from './mediaStore';
+import { getDefaultDearDatabase, type DearLocalDatabase } from './database';
+
 export type LocalRepositoryOptions = {
   storage?: () => StorageLike;
   events?: () => EventTarget;
+  db?: DearLocalDatabase;
 };
 
 const emptyWork: WorkEntry[] = [];
@@ -108,6 +112,7 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
   return {
     connection,
     ops,
-    publicAlerts: createLocalPublicAlertsRepo()
+    publicAlerts: createLocalPublicAlertsRepo(),
+    media: createLocalMediaRepo(options.db ?? getDefaultDearDatabase())
   };
 }

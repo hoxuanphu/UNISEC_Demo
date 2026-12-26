@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { createMemoryDearDatabase } from '../../repositories/local/database';
+import { createLocalMediaRepo } from '../../repositories/local/mediaStore';
+import { classifyLegacyPhoto } from './photo';
 import {
   annotateRecord,
   observationOf,
@@ -114,5 +117,28 @@ describe('field observation contract', () => {
         }
       })
     ).toBeNull();
+  });
+  it('classifies legacy preview-only photos without fabricating original blobs and validates media fields', async () => {
+    const db = createMemoryDearDatabase();
+    const repo = createLocalMediaRepo(db);
+    const legacy = {
+      id: 'legacy-p',
+      name: 'old.jpg',
+      mime: 'image/jpeg',
+      bytes: 12000,
+      width: 640,
+      height: 480,
+      preview: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      sha256: 'a'.repeat(64),
+      addedAt: observation.updatedAt,
+      exif: {}
+    };
+    const classified = await classifyLegacyPhoto(legacy, repo);
+    expect(classified.verificationStatus).toBe('preview_only');
+    expect(classified.previewSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(classified.previewSha256).not.toBe(classified.sha256);
+    expect(validPhoto(classified)).toBe(true);
+    expect(validPhoto({ ...classified, previewSha256: 'not-a-hash' })).toBe(false);
+    expect(validPhoto({ ...classified, verificationStatus: 'bogus' as never })).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ import proj4 from 'proj4';
 import { useCommuneResponse } from './useCommuneResponse';
 import { DrillMission } from '../features/tracking/DrillMission';
 import { useRepositoryConnection } from '../repositories/RepositoryContext';
-import { useDrillSignals } from '../features/tracking/useDrillSignals';
+import { useDrillSignals } from '../features/field-reports';
 import { mapCaseId, mapCaseReducer, noMapCase } from './mapCase';
 import { mapSelectionFrame } from './mapSelectionFrame';
 import { geometryPositions } from '../geo/vector/types';

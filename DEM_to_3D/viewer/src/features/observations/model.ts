@@ -1,3 +1,4 @@
+import type { MediaVerificationStatus } from '../../repositories/contracts';
 import { validVoice, type FieldVoice } from './voice';
 import { captureTime, validAppPhotoCapture } from './captureMetadata';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -28,6 +29,9 @@ export type FieldPhoto = {
   height: number;
   preview: string;
   sha256: string;
+  previewSha256?: string;
+  mediaId?: string;
+  verificationStatus?: MediaVerificationStatus;
   addedAt: string;
   exif: Record<string, string | number>;
   capture?: AppPhotoCapture;
@@ -73,6 +77,11 @@ export function validPhoto(raw: unknown): raw is FieldPhoto {
     /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p.preview) &&
     typeof p.sha256 === 'string' &&
     /^[a-f0-9]{64}$/.test(p.sha256) &&
+    (p.previewSha256 === undefined ||
+      (typeof p.previewSha256 === 'string' && /^[a-f0-9]{64}$/.test(p.previewSha256))) &&
+    (p.mediaId === undefined || (typeof p.mediaId === 'string' && p.mediaId.length > 0 && p.mediaId.length <= 160)) &&
+    (p.verificationStatus === undefined ||
+      ['pending', 'verified', 'rejected', 'preview_only'].includes(p.verificationStatus)) &&
     typeof p.addedAt === 'string' &&
     Number.isFinite(Date.parse(p.addedAt)) &&
     (p.capture === undefined || validAppPhotoCapture(p.capture)) &&

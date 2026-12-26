@@ -3,7 +3,7 @@ import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { DrillMission } from '../tracking/DrillMission';
 import { useRepositoryConnection } from '../../repositories/RepositoryContext';
-import { useDrillSignals } from '../tracking/useDrillSignals';
+import { useDrillSignals } from '../field-reports';
 import { approachBarriers, collectReportedLandslidePoints } from '../routes/useHouseholdApproach';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
 import { useResidentPresence } from '../presence/residentPresence';
@@ -317,7 +317,7 @@ export function CitizenWorkspace({
   const sender = { identity, locale, deviceId: residentLocation ? residentDeviceId : undefined };
   const helpInFlight = useRef(false);
   const sendHelp = async () => {
-    if (helpInFlight.current || (drillEnabled && signals.pending)) return;
+    if (helpInFlight.current) return;
     helpInFlight.current = true;
     guidance.pause();
     setWaiting(true);
@@ -327,7 +327,7 @@ export function CitizenWorkspace({
       try {
         const report = helpRequest(sender, p);
         if (drillEnabled) {
-          if ((await signals.queue(report)) !== 'saved')
+          if ((await signals.queue(report)) !== 'queued')
             setMessage(
               t(
                 'Không lưu được SOS. Cần kết nối phiên diễn tập trước khi gửi.',
@@ -789,7 +789,7 @@ export function CitizenWorkspace({
       className="response-workspace citizen-workspace"
       data-citizen-map={mapOnMobile ? 'true' : undefined}
     >
-      {drillEnabled && (signals.pending || signals.queueError) && (
+      {drillEnabled && (signals.pendingItems.length > 0 || signals.queueError) && (
         <div className="drill-outbox" role="alert">
           {signals.previousSession || signals.queueError ? (
             <>
@@ -801,6 +801,11 @@ export function CitizenWorkspace({
                 {t('Bỏ bản chờ cũ', 'Discard old draft')}
               </button>
             </>
+          ) : signals.activePendingCount > 1 ? (
+            t(
+              `${signals.activePendingCount} SOS đang chờ gửi · Trung tâm chưa xác nhận.`,
+              `${signals.activePendingCount} SOS queued · Awaiting delivery confirmation.`
+            )
           ) : (
             t('SOS đang chờ gửi · Trung tâm chưa xác nhận.', 'SOS queued · Awaiting delivery confirmation.')
           )}

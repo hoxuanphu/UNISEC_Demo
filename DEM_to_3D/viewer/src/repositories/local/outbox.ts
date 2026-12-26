@@ -1,0 +1,386 @@
+import type { GeometryRecord } from '../../geo/vector/types';
+import { storageKeys } from '../../shared/storage/storageKeys';
+import type { OutboxFlushSummary, QueuedMutationResult, ReportOutboxItem, SaveResult } from '../contracts';
+import { getDefaultDearDatabase, type DearLocalDatabase } from './database';
+
+const OUTBOX_SYNC_CHANNEL = 'dear:outbox-sync';
+const DEFAULT_LEASE_MS = 15_000;
+
+export type OutboxStoredRow = ReportOutboxItem & {
+  leaseOwner?: string;
+  leaseExpiresAt?: number;
+};
+
+export type FieldReportSendPayload = {
+  idempotencyKey: string;
+  incidentVersion: string;
+  ownerId: string;
+  record: GeometryRecord;
+  mediaIds: string[];
+};
+
+export type FieldReportSendResponse = {
+  status: SaveResult;
+  serverId?: string;
+};
+
+export interface FieldReportTransport {
+  send(payload: FieldReportSendPayload): Promise<FieldReportSendResponse>;
+  attachMedia?(payload: { serverId: string; mediaId: string; idempotencyKey: string }): Promise<SaveResult>;
+}
+
+export type LocalOutboxOptions = {
+  db?: DearLocalDatabase;
+  tabId?: string;
+  leaseMs?: number;
+  now?: () => number;
+};
+
+export type OutboxFlushOptions = {
+  verifiedMediaIds?: ReadonlySet<string>;
+  allowMinimalSos?: boolean;
+  waitForMedia?: boolean;
+};
+
+export interface LocalReportOutbox {
+  enqueue(item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult>;
+  list(incidentVersion: string, ownerId: string): Promise<ReportOutboxItem[]>;
+  discard(id: string): Promise<SaveResult>;
+  reconcileStale(id: string, activeSessionId: string): Promise<SaveResult>;
+  flush(
+    incidentVersion: string,
+    ownerId: string,
+    activeSessionId: string,
+    transport: FieldReportTransport,
+    options?: OutboxFlushOptions
+  ): Promise<OutboxFlushSummary>;
+  subscribe(listener: () => void): () => void;
+}
+
+function isObservationRecord(record: GeometryRecord): boolean {
+  if (!record || record.feature?.geometry?.type !== 'Point') return false;
+  const obs = record.feature.properties?.dearObservation as { schema?: unknown; kind?: unknown } | undefined;
+  return !!obs && obs.schema === 'field-observation/v1' && typeof obs.kind === 'string';
+}
+
+function isHelpRecord(record: GeometryRecord): boolean {
+  const obs = record.feature.properties?.dearObservation as { kind?: unknown } | undefined;
+  return obs?.kind === 'help';
+}
+
+function broadcastOutboxSync(): void {
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(OUTBOX_SYNC_CHANNEL);
+      ch.postMessage({ type: 'outbox-updated' });
+      ch.close();
+    } catch {
+      /* Ignore restricted channels. */
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OUTBOX_SYNC_CHANNEL));
+  }
+}
+
+function stripLease(row: OutboxStoredRow): ReportOutboxItem {
+  const { leaseOwner: _owner, leaseExpiresAt: _exp, ...item } = row;
+  void _owner;
+  void _exp;
+  return item;
+}
+
+/**
+ * Multi-report IndexedDB outbox with strict `(incidentVersion, ownerId)` isolation,
+ * session-change deferral (`stale-session`), and transactional finite single-tab leasing
+ * to prevent duplicate sends across browser tabs.
+ */
+export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReportOutbox {
+  const db = options.db ?? getDefaultDearDatabase();
+  const tabId =
+    options.tabId ??
+    `tab-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`;
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+  const now = options.now ?? (() => Date.now());
+
+  return {
+    async enqueue(item) {
+      if (!item.incidentVersion || !item.ownerId || !item.sessionId || !item.idempotencyKey) return 'refused';
+      if (!isObservationRecord(item.record)) return 'refused';
+      try {
+        await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const existing = await tx.store('outbox').getAll<OutboxStoredRow>();
+          const duplicate = existing.find(
+            (row) =>
+              row.incidentVersion === item.incidentVersion &&
+              row.ownerId === item.ownerId &&
+              row.idempotencyKey === item.idempotencyKey
+          );
+          if (duplicate) return;
+          const row: OutboxStoredRow = {
+            ...item,
+            status: 'queued',
+            attempts: 0
+          };
+          await tx.store('outbox').put(row as unknown as Record<string, unknown>);
+        });
+        broadcastOutboxSync();
+        return 'queued';
+      } catch {
+        return 'failed';
+      }
+    },
+
+    async list(incidentVersion, ownerId) {
+      if (!incidentVersion || !ownerId) return [];
+      const rows = await db.transaction(['outbox'], 'readonly', (tx) => tx.store('outbox').getAll<OutboxStoredRow>());
+      return rows
+        .filter((row) => row.incidentVersion === incidentVersion && row.ownerId === ownerId)
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id.localeCompare(b.id)))
+        .map(stripLease);
+    },
+
+    async discard(id) {
+      try {
+        await db.transaction(['outbox'], 'readwrite', (tx) => tx.store('outbox').delete(id));
+        broadcastOutboxSync();
+        return 'saved';
+      } catch {
+        return 'failed';
+      }
+    },
+
+    async reconcileStale(id, activeSessionId) {
+      if (!activeSessionId) return 'refused';
+      try {
+        const updated = await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const current = await tx.store('outbox').get<OutboxStoredRow>(id);
+          if (!current) return false;
+          await tx.store('outbox').put({
+            ...current,
+            sessionId: activeSessionId,
+            status: 'queued',
+            leaseOwner: undefined,
+            leaseExpiresAt: undefined
+          } as unknown as Record<string, unknown>);
+          return true;
+        });
+        if (!updated) return 'refused';
+        broadcastOutboxSync();
+        return 'saved';
+      } catch {
+        return 'failed';
+      }
+    },
+
+    async flush(incidentVersion, ownerId, activeSessionId, transport, flushOptions = {}) {
+      const summary: OutboxFlushSummary = { synced: [], deferred: [], failed: [] };
+      if (!incidentVersion || !ownerId || !activeSessionId) return summary;
+
+      const scoped = await this.list(incidentVersion, ownerId);
+      for (const candidate of scoped) {
+        if (candidate.sessionId !== activeSessionId) {
+          await db.transaction(['outbox'], 'readwrite', async (tx) => {
+            const current = await tx.store('outbox').get<OutboxStoredRow>(candidate.id);
+            if (!current || current.sessionId === activeSessionId) return;
+            await tx.store('outbox').put({
+              ...current,
+              status: 'stale-session',
+              leaseOwner: undefined,
+              leaseExpiresAt: undefined
+            } as unknown as Record<string, unknown>);
+          });
+          summary.deferred.push(candidate.id);
+          continue;
+        }
+
+        // Atomically acquire a finite single-tab lease before touching the network.
+        const claimed = await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const current = await tx.store('outbox').get<OutboxStoredRow>(candidate.id);
+          if (!current || current.ownerId !== ownerId || current.incidentVersion !== incidentVersion) return null;
+          if (current.sessionId !== activeSessionId) return null;
+          const timestamp = now();
+          if (current.leaseOwner && current.leaseOwner !== tabId && (current.leaseExpiresAt ?? 0) > timestamp) {
+            return null;
+          }
+          const next: OutboxStoredRow = {
+            ...current,
+            status: 'syncing',
+            attempts: current.attempts + 1,
+            leaseOwner: tabId,
+            leaseExpiresAt: timestamp + leaseMs
+          };
+          await tx.store('outbox').put(next as unknown as Record<string, unknown>);
+          return next;
+        });
+        if (!claimed) continue;
+
+        const allMediaIds = claimed.mediaIds ?? [];
+        const verifiedIds = flushOptions.verifiedMediaIds
+          ? allMediaIds.filter((id) => flushOptions.verifiedMediaIds!.has(id))
+          : allMediaIds;
+        const hasPendingMedia = verifiedIds.length < allMediaIds.length;
+        const allowMinimal = flushOptions.allowMinimalSos !== false && isHelpRecord(claimed.record);
+
+        if (hasPendingMedia && !allowMinimal && flushOptions.waitForMedia) {
+          await db.transaction(['outbox'], 'readwrite', async (tx) => {
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
+            if (!current || current.leaseOwner !== tabId) return;
+            await tx.store('outbox').put({
+              ...current,
+              status: 'queued',
+              leaseOwner: undefined,
+              leaseExpiresAt: undefined
+            } as unknown as Record<string, unknown>);
+          });
+          summary.deferred.push(claimed.id);
+          continue;
+        }
+
+        try {
+          const response = await transport.send({
+            idempotencyKey: claimed.idempotencyKey,
+            incidentVersion: claimed.incidentVersion,
+            ownerId: claimed.ownerId,
+            record: claimed.record,
+            mediaIds: verifiedIds
+          });
+          if (response.status === 'saved') {
+            await db.transaction(['outbox'], 'readwrite', (tx) => tx.store('outbox').delete(claimed.id));
+            summary.synced.push(claimed.id);
+            broadcastOutboxSync();
+          } else {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
+              if (!current) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'failed',
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+            summary.failed.push(claimed.id);
+          }
+        } catch {
+          await db.transaction(['outbox'], 'readwrite', async (tx) => {
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
+            if (!current) return;
+            await tx.store('outbox').put({
+              ...current,
+              status: 'failed',
+              leaseOwner: undefined,
+              leaseExpiresAt: undefined
+            } as unknown as Record<string, unknown>);
+          });
+          summary.failed.push(claimed.id);
+        }
+      }
+
+      return summary;
+    },
+
+    subscribe(listener) {
+      const onSync = () => listener();
+      let channel: BroadcastChannel | null = null;
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          channel = new BroadcastChannel(OUTBOX_SYNC_CHANNEL);
+          channel.addEventListener('message', onSync);
+        } catch {
+          channel = null;
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener(OUTBOX_SYNC_CHANNEL, onSync);
+      }
+      return () => {
+        channel?.removeEventListener('message', onSync);
+        channel?.close();
+        if (typeof window !== 'undefined') {
+          window.removeEventListener(OUTBOX_SYNC_CHANNEL, onSync);
+        }
+      };
+    }
+  };
+}
+
+/**
+ * Migrate any legacy single-entry `dear.pending-sos.v1:${version}:${owner}` entry into IndexedDB `outbox`.
+ * Never auto-deletes legacy storage and strictly refuses entries belonging to a different author.
+ */
+export async function migrateLegacyPendingSos(options: {
+  db?: DearLocalDatabase;
+  storage?: Storage;
+  incidentVersion: string;
+  ownerId: string;
+}): Promise<number> {
+  const db = options.db ?? getDefaultDearDatabase();
+  const storage = options.storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!storage || !options.incidentVersion || !options.ownerId) return 0;
+
+  const raw = storage.getItem(storageKeys.pendingSOS(options.incidentVersion, options.ownerId));
+  if (!raw) return 0;
+  try {
+    const parsed = JSON.parse(raw) as { session?: unknown; report?: GeometryRecord };
+    if (typeof parsed.session !== 'string' || !parsed.session || !parsed.report) return 0;
+    const submission = parsed.report.feature?.properties?.dearSubmission as { authorId?: unknown } | undefined;
+    if (submission?.authorId !== options.ownerId) return 0;
+    const outbox = createLocalOutbox({ db });
+    const res = await outbox.enqueue({
+      id: parsed.report.id,
+      idempotencyKey: `legacy-sos:${parsed.report.id}`,
+      incidentVersion: options.incidentVersion,
+      ownerId: options.ownerId,
+      sessionId: parsed.session,
+      createdAt: parsed.report.source?.importedAt ?? new Date().toISOString(),
+      record: parsed.report
+    });
+    return res === 'queued' ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Simulated idempotent backend submission transport for T09–T12 testing before real platform API (T13).
+ * Deduplicates by `(incidentVersion, ownerId, idempotencyKey)` and rejects payload mismatches (`refused`).
+ */
+export function createSimulatedFieldReportTransport(
+  options: {
+    beforeSend?: (payload: FieldReportSendPayload) => Promise<void>;
+  } = {}
+): FieldReportTransport & {
+  received: Array<FieldReportSendPayload & { serverId: string }>;
+  attachments: Array<{ serverId: string; mediaId: string; idempotencyKey: string }>;
+} {
+  const received: Array<FieldReportSendPayload & { serverId: string }> = [];
+  const attachments: Array<{ serverId: string; mediaId: string; idempotencyKey: string }> = [];
+  const byKey = new Map<string, { payloadKey: string; serverId: string }>();
+  const attachKeys = new Set<string>();
+
+  return {
+    received,
+    attachments,
+    async send(payload) {
+      await options.beforeSend?.(payload);
+      const scopeKey = `${payload.incidentVersion}|${payload.ownerId}|${payload.idempotencyKey}`;
+      const payloadKey = JSON.stringify({ record: payload.record, mediaIds: payload.mediaIds });
+      const prev = byKey.get(scopeKey);
+      if (prev) {
+        if (prev.payloadKey !== payloadKey) return { status: 'refused' };
+        return { status: 'saved', serverId: prev.serverId };
+      }
+      const serverId = `srv-${received.length + 1}`;
+      byKey.set(scopeKey, { payloadKey, serverId });
+      received.push({ ...payload, serverId });
+      return { status: 'saved', serverId };
+    },
+    async attachMedia(payload) {
+      if (attachKeys.has(payload.idempotencyKey)) return 'saved';
+      attachKeys.add(payload.idempotencyKey);
+      attachments.push(payload);
+      return 'saved';
+    }
+  };
+}

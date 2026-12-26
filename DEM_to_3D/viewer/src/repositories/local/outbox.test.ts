@@ -1,0 +1,333 @@
+import { describe, expect, it } from 'vitest';
+import type { GeometryRecord } from '../../geo/vector/types';
+import { createMemoryDearDatabase } from './database';
+import { createLocalOutbox, createSimulatedFieldReportTransport, migrateLegacyPendingSos } from './outbox';
+import { storageKeys } from '../../shared/storage/storageKeys';
+
+function makeSosRecord(id: string, authorId: string, note = 'Need rescue'): GeometryRecord {
+  return {
+    id,
+    name: `SOS ${id}`,
+    role: 'reference',
+    visible: true,
+    source: { name: 'Resident', format: 'coordinate', importedAt: '2026-10-15T01:00:00Z' },
+    feature: {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [104.041, 21.715] },
+      properties: {
+        dearObservation: {
+          schema: 'field-observation/v1',
+          kind: 'help',
+          note,
+          observedAt: '2026-10-15T01:00:00Z',
+          observer: authorId,
+          accuracyM: 15,
+          status: 'unreviewed',
+          updatedAt: '2026-10-15T01:00:00Z',
+          photos: []
+        },
+        dearSubmission: {
+          schema: 'field-submission/v1',
+          authorId,
+          authorName: authorId,
+          role: 'resident',
+          locationSource: 'device',
+          submittedAt: '2026-10-15T01:00:00Z',
+          review: 'pending'
+        }
+      }
+    }
+  };
+}
+
+function makeMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    key: (i) => [...map.keys()][i] ?? null,
+    removeItem: (key) => {
+      map.delete(key);
+    },
+    setItem: (key, value) => {
+      map.set(key, value);
+    }
+  };
+}
+
+describe('local multi-report outbox (T09)', () => {
+  it('queues multiple SOS reports per resident and distinguishes queued from saved', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    const r1 = makeSosRecord('sos-1', 'resident-a', 'First SOS');
+    const r2 = makeSosRecord('sos-2', 'resident-a', 'Second SOS');
+    const r3 = makeSosRecord('sos-3', 'resident-a', 'Third SOS');
+
+    expect(
+      await outbox.enqueue({
+        id: 'sos-1',
+        idempotencyKey: 'sos:sos-1',
+        incidentVersion: 'che-tao-v0.3',
+        ownerId: 'resident-a',
+        sessionId: 'sess-1',
+        createdAt: '2026-10-15T01:00:00Z',
+        record: r1
+      })
+    ).toBe('queued');
+    expect(
+      await outbox.enqueue({
+        id: 'sos-2',
+        idempotencyKey: 'sos:sos-2',
+        incidentVersion: 'che-tao-v0.3',
+        ownerId: 'resident-a',
+        sessionId: 'sess-1',
+        createdAt: '2026-10-15T01:01:00Z',
+        record: r2
+      })
+    ).toBe('queued');
+    expect(
+      await outbox.enqueue({
+        id: 'sos-3',
+        idempotencyKey: 'sos:sos-3',
+        incidentVersion: 'che-tao-v0.3',
+        ownerId: 'resident-a',
+        sessionId: 'sess-1',
+        createdAt: '2026-10-15T01:02:00Z',
+        record: r3
+      })
+    ).toBe('queued');
+
+    // Duplicate idempotencyKey does not duplicate row.
+    expect(
+      await outbox.enqueue({
+        id: 'sos-3-dup',
+        idempotencyKey: 'sos:sos-3',
+        incidentVersion: 'che-tao-v0.3',
+        ownerId: 'resident-a',
+        sessionId: 'sess-1',
+        createdAt: '2026-10-15T01:02:05Z',
+        record: r3
+      })
+    ).toBe('queued');
+
+    const queued = await outbox.list('che-tao-v0.3', 'resident-a');
+    expect(queued.map((item) => item.id)).toEqual(['sos-1', 'sos-2', 'sos-3']);
+
+    const transport = createSimulatedFieldReportTransport();
+    const summary = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport);
+    expect(summary.synced).toEqual(['sos-1', 'sos-2', 'sos-3']);
+    expect(await outbox.list('che-tao-v0.3', 'resident-a')).toEqual([]);
+    expect(transport.received.map((entry) => entry.record.id)).toEqual(['sos-1', 'sos-2', 'sos-3']);
+  });
+
+  it('isolates outbox strictly when switching accounts', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    await outbox.enqueue({
+      id: 'sos-a',
+      idempotencyKey: 'sos:sos-a',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: makeSosRecord('sos-a', 'resident-a')
+    });
+
+    // Account B sees no items and flushing Account B must not touch Account A's SOS.
+    expect(await outbox.list('che-tao-v0.3', 'resident-b')).toEqual([]);
+    const transport = createSimulatedFieldReportTransport();
+    const summaryB = await outbox.flush('che-tao-v0.3', 'resident-b', 'sess-1', transport);
+    expect(summaryB).toEqual({ synced: [], deferred: [], failed: [] });
+    expect(transport.received).toEqual([]);
+    expect((await outbox.list('che-tao-v0.3', 'resident-a')).map((i) => i.id)).toEqual(['sos-a']);
+  });
+
+  it('defers stale-session SOS for explicit reconciliation instead of auto-sending', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    await outbox.enqueue({
+      id: 'sos-old',
+      idempotencyKey: 'sos:sos-old',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-old',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: makeSosRecord('sos-old', 'resident-a')
+    });
+
+    const transport = createSimulatedFieldReportTransport();
+    const deferredFlush = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-new', transport);
+    expect(deferredFlush.synced).toEqual([]);
+    expect(deferredFlush.deferred).toEqual(['sos-old']);
+    expect(transport.received).toEqual([]);
+
+    const items = await outbox.list('che-tao-v0.3', 'resident-a');
+    expect(items[0].status).toBe('stale-session');
+
+    // Explicit user reconciliation binds the confirmed report to the new session and sends with same idempotencyKey.
+    expect(await outbox.reconcileStale('sos-old', 'sess-new')).toBe('saved');
+    const afterReconcile = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-new', transport);
+    expect(afterReconcile.synced).toEqual(['sos-old']);
+    expect(transport.received[0].idempotencyKey).toBe('sos:sos-old');
+  });
+
+  it('prevents duplicate two-tab sends via finite lease and preserves idempotencyKey after lease expiry', async () => {
+    let now = 1_000_000;
+    const db = createMemoryDearDatabase();
+    const tab1 = createLocalOutbox({ db, tabId: 'tab-1', leaseMs: 10_000, now: () => now });
+    const tab2 = createLocalOutbox({ db, tabId: 'tab-2', leaseMs: 10_000, now: () => now });
+
+    await tab1.enqueue({
+      id: 'sos-race',
+      idempotencyKey: 'sos:race-key',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: makeSosRecord('sos-race', 'resident-a')
+    });
+
+    let releaseSend!: () => void;
+    let sendCalls = 0;
+    const slowTransport = createSimulatedFieldReportTransport({
+      beforeSend: async () => {
+        sendCalls += 1;
+        await new Promise<void>((resolve) => {
+          releaseSend = resolve;
+        });
+      }
+    });
+
+    const p1 = tab1.flush('che-tao-v0.3', 'resident-a', 'sess-1', slowTransport);
+    // Allow tab 1 to acquire lease and enter send.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const res2 = await tab2.flush('che-tao-v0.3', 'resident-a', 'sess-1', slowTransport);
+    expect(res2.synced).toEqual([]);
+    expect(sendCalls).toBe(1);
+
+    releaseSend();
+    const res1 = await p1;
+    expect(res1.synced).toEqual(['sos-race']);
+    expect(sendCalls).toBe(1);
+
+    // Lost acknowledgement / crash recovery after lease expiry resends with identical idempotencyKey.
+    await tab1.enqueue({
+      id: 'sos-timeout',
+      idempotencyKey: 'sos:timeout-key',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:05:00Z',
+      record: makeSosRecord('sos-timeout', 'resident-a')
+    });
+    const retryTransport = createSimulatedFieldReportTransport();
+    let failFirstAck = true;
+    const flakyTransport: typeof retryTransport = {
+      ...retryTransport,
+      async send(item) {
+        const res = await retryTransport.send(item);
+        if (failFirstAck) {
+          failFirstAck = false;
+          throw new Error('Network timeout after server commit');
+        }
+        return res;
+      }
+    };
+    const failedAttempt = await tab1.flush('che-tao-v0.3', 'resident-a', 'sess-1', flakyTransport);
+    expect(failedAttempt.failed).toEqual(['sos-timeout']);
+    now += 15_000;
+    const retryAttempt = await tab2.flush('che-tao-v0.3', 'resident-a', 'sess-1', flakyTransport);
+    expect(retryAttempt.synced).toEqual(['sos-timeout']);
+    // Server deduplicated on idempotencyKey: only 1 logical submission exists!
+    expect(retryTransport.received.length).toBe(1);
+    expect(retryTransport.received[0].idempotencyKey).toBe('sos:timeout-key');
+  });
+
+  it('sends minimal SOS without blocking on unverified media and rejects non-observation records', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    const sos = makeSosRecord('sos-media', 'resident-a');
+
+    await outbox.enqueue({
+      id: 'sos-media',
+      idempotencyKey: 'sos:media-1',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: sos,
+      mediaIds: ['photo-pending-1']
+    });
+
+    const transport = createSimulatedFieldReportTransport();
+    // photo-pending-1 is not verified yet, so SOS still dispatches minimal payload (mediaIds: []) immediately.
+    const result = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport, {
+      verifiedMediaIds: new Set<string>(),
+      allowMinimalSos: true
+    });
+    expect(result.synced).toEqual(['sos-media']);
+    expect(transport.received[0].mediaIds).toEqual([]);
+
+    // Non-observation records (e.g. GIS polygon or operational mutations) are refused from outbox.
+    const nonObs: GeometryRecord = {
+      id: 'poly-1',
+      name: 'AOI',
+      role: 'aoi',
+      visible: true,
+      source: { name: 'GIS', format: 'drawing', importedAt: '2026-10-15T01:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [104, 21],
+              [104.01, 21],
+              [104.01, 21.01],
+              [104, 21]
+            ]
+          ]
+        },
+        properties: {}
+      }
+    };
+    expect(
+      await outbox.enqueue({
+        id: 'poly-1',
+        idempotencyKey: 'poly:1',
+        incidentVersion: 'che-tao-v0.3',
+        ownerId: 'resident-a',
+        sessionId: 'sess-1',
+        createdAt: '2026-10-15T01:00:00Z',
+        record: nonObs
+      })
+    ).toBe('refused');
+  });
+
+  it('migrates legacy dear.pending-sos.v1 into IndexedDB outbox without cross-owner reassignment', async () => {
+    const db = createMemoryDearDatabase();
+    const storage = makeMemoryStorage();
+    const record = makeSosRecord('legacy-sos-1', 'resident-a');
+    storage.setItem(
+      storageKeys.pendingSOS('che-tao-v0.3', 'resident-a'),
+      JSON.stringify({ session: 'sess-legacy', report: record })
+    );
+
+    const migrated = await migrateLegacyPendingSos({
+      db,
+      storage,
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a'
+    });
+    expect(migrated).toBe(1);
+    const outbox = createLocalOutbox({ db });
+    const itemsA = await outbox.list('che-tao-v0.3', 'resident-a');
+    expect(itemsA).toHaveLength(1);
+    expect(itemsA[0].id).toBe('legacy-sos-1');
+    expect(itemsA[0].sessionId).toBe('sess-legacy');
+    expect(await outbox.list('che-tao-v0.3', 'resident-b')).toEqual([]);
+  });
+});

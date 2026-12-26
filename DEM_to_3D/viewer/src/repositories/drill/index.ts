@@ -9,6 +9,8 @@ import {
   type StorageLike,
   type WorkspaceRepositories
 } from '../contracts';
+import { createLocalMediaRepo } from '../local/mediaStore';
+import { getDefaultDearDatabase, type DearLocalDatabase } from '../local/database';
 import { createDrillClient, type DrillClientOptions } from './drillClient';
 import { createDrillPublicAlertsRepo } from './publicAlerts';
 
@@ -16,6 +18,7 @@ export type DrillRepositoryOptions = DrillClientOptions & {
   publicEndpoint?: string;
   storage?: () => StorageLike;
   events?: () => EventTarget;
+  db?: DearLocalDatabase;
 };
 
 const emptyWork: WorkEntry[] = [];
@@ -59,6 +62,7 @@ export function createDrillRepositories(options: DrillRepositoryOptions = {}): W
   return {
     connection: client.connection,
     ops,
+    media: createLocalMediaRepo(options.db ?? getDefaultDearDatabase()),
     publicAlerts: createDrillPublicAlertsRepo({
       endpoint: options.publicEndpoint,
       fetchImpl: options.fetchImpl,
