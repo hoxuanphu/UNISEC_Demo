@@ -1,0 +1,54 @@
+import type { GeometryRecord } from '../../geo/vector/types';
+import type { QueuedMutationResult, RecordStore, SaveResult, StrictMutationResult } from './types';
+
+export type OutboxEntryStatus = 'queued' | 'syncing' | 'stale-session' | 'failed';
+
+export type ReportOutboxItem = {
+  id: string;
+  idempotencyKey: string;
+  incidentVersion: string;
+  ownerId: string;
+  sessionId: string;
+  createdAt: string;
+  attempts: number;
+  status: OutboxEntryStatus;
+  record: GeometryRecord;
+  mediaIds?: string[];
+};
+
+export type OutboxFlushSummary = {
+  synced: string[];
+  deferred: string[];
+  failed: string[];
+};
+
+export interface FieldReportRepo {
+  signalsStore(datasetVersion: string, decode: (text: string) => GeometryRecord[]): RecordStore<GeometryRecord[]>;
+  enqueueReport(item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult>;
+  listOutbox(incidentVersion: string, ownerId: string): Promise<ReportOutboxItem[]>;
+  discardOutbox(id: string): Promise<SaveResult>;
+  flushOutbox(incidentVersion: string, ownerId: string, activeSessionId: string): Promise<OutboxFlushSummary>;
+  reviewReport?(id: string, status: string, note: string, ifVersion: number): Promise<StrictMutationResult>;
+}
+
+export type MediaVerificationStatus = 'pending' | 'verified' | 'rejected' | 'preview_only';
+
+export type StoredMediaRecord = {
+  id: string;
+  incidentVersion: string;
+  ownerId: string;
+  mediaType: 'photo' | 'voice';
+  mime: string;
+  byteLength: number;
+  originalSha256: string;
+  previewSha256?: string;
+  verificationStatus: MediaVerificationStatus;
+  createdAt: string;
+};
+
+export interface MediaRepo {
+  putBlob(meta: StoredMediaRecord, blob: Blob): Promise<QueuedMutationResult>;
+  getBlob(id: string): Promise<Blob | null>;
+  getMeta(id: string): Promise<StoredMediaRecord | null>;
+  remove(id: string): Promise<SaveResult>;
+}

@@ -5,20 +5,9 @@ import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
 import { journeyRoadIds } from '../../domain/roads/roadSections';
 import type { RescueBase } from './rescueBase';
 import type { DispatchTarget } from './dispatchOrders';
+import type { ResidentGuidance } from '../../contracts/dispatch';
+export type { ResidentGuidance };
 type Point = { x: number; y: number };
-export type ResidentGuidance = {
-  schema: 1;
-  startedAt?: number;
-  pausedAt?: number;
-  id: string;
-  recipientId: string;
-  mode: 'hold' | 'route';
-  issuedAt: string;
-  issuedBy: string;
-  origin: Point;
-  destination: RescueBase | null;
-  roadIds: string[];
-};
 export type RouteProposal = { schema: 1; name: [string, string]; roadIds: string[]; end: Point };
 export function routeProposalOf(value: unknown): RouteProposal | null {
   const p = value as RouteProposal;

@@ -77,7 +77,9 @@ describe('import directions', () => {
   });
   it('keeps data loading and shared code independent of features', () => {
     expect(
-      broken((item) => under(item.from, 'data', 'shared') && under(item.to, 'app', 'components', 'features'))
+      broken(
+        (item) => under(item.from, 'data', 'shared', 'repositories') && under(item.to, 'app', 'components', 'features')
+      )
     ).toEqual([]);
   });
   it('has no runtime import cycle', () => {

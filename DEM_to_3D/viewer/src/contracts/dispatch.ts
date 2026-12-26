@@ -93,3 +93,17 @@ export type RescueApproachOption = {
   excluded: boolean;
   roadIds: string[];
 };
+
+export type ResidentGuidance = {
+  schema: 1;
+  startedAt?: number;
+  pausedAt?: number;
+  id: string;
+  recipientId: string;
+  mode: 'hold' | 'route';
+  issuedAt: string;
+  issuedBy: string;
+  origin: ProjectedPoint;
+  destination: RescueBase | null;
+  roadIds: string[];
+};
