@@ -227,8 +227,8 @@ export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now
 export function dispatchBusy(order: DispatchOrder | null, roads: RoadSegment[], now: number): boolean {
   if (!order) return false;
   if (!order.recalledAt) return true;
-  const position = dispatchPosition(order, roads, now);
-  return position !== null && position.state !== 'arrived';
+  // An unknown position (e.g. its road was cut mid-recall) is not proof the team is back.
+  return dispatchPosition(order, roads, now)?.state !== 'arrived';
 }
 
 /** The mapped-road leg cut into one section per road, each keeping that road's current condition. */
@@ -285,6 +285,7 @@ export function dispatchOrderRoute(order: DispatchOrder, roads: RoadSegment[]): 
     points,
     segs,
     status: routeStatus({ status: 'open', segs }),
+    committed: true,
     lengthKm: projectedPathLength(points) / 1000,
     ...(approaches.length ? { approaches } : {})
   };

@@ -158,6 +158,7 @@ describe('rescue dispatch', () => {
     expect(routeRoadDisplay(roads, route, true).flatMap((item) => (item.routeSelected ? [item.sourceId] : []))).toEqual(
       ['local-a', 'local-b']
     );
+    expect(route.committed).toBe(true);
     expect(dispatchOrderRoute(order, [roads[0], { ...roads[1], status: 'blocked' }])!.status).toBe('blocked');
     expect(dispatchOrderRoute(order, [])).toBeNull();
   });
@@ -169,5 +170,8 @@ describe('rescue dispatch', () => {
     expect(dispatchBusy(order, roads, 1_000_000)).toBe(true);
     expect(dispatchBusy(recalled, roads, 6500)).toBe(true);
     expect(dispatchBusy(recalled, roads, 1_000_000)).toBe(false);
+    // Its road was cut mid-recall: the position is unknown, so the team is not treated as back.
+    expect(dispatchPosition(recalled, [], 6500)).toBeNull();
+    expect(dispatchBusy(recalled, [], 6500)).toBe(true);
   });
 });

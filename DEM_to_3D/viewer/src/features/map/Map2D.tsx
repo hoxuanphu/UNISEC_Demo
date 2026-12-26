@@ -548,7 +548,7 @@ export function Map2D(props: Props): JSX.Element {
             onSelect: () => onSelectOverlayHit?.({ type: 'road', id: sourceId })
           });
         });
-        if (layers.route && passable)
+        if (layers.route && (passable || scenario.selectedRoute?.committed))
           for (const { path } of scenario.selectedRoute?.approaches ?? []) {
             if (!path) continue;
             const line = path.points.map(ll);

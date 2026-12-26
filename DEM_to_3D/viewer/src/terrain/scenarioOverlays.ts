@@ -244,7 +244,7 @@ export function buildScenarioOverlays(options: ScenarioOverlayOptions): THREE.Gr
       }
     );
 
-    if (layers.route && selectedRoute?.status !== 'blocked') {
+    if (layers.route && (selectedRoute?.status !== 'blocked' || selectedRoute.committed)) {
       for (const { path } of selectedRoute?.approaches ?? []) {
         if (!path) continue;
         const runs = drapedRuns(

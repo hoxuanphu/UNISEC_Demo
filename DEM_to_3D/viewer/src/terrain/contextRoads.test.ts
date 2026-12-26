@@ -68,6 +68,26 @@ describe('local roads on the main map', () => {
     dispose(group);
     dispose(hidden);
   });
+  it('keeps the terrain path of a route a team is already on, even after a road on it closes', () => {
+    const points = [road.points[1], { x: 400150, y: 2402080 }];
+    const blocked: ScenarioRoute = {
+      id: 'dispatch',
+      name: ['', ''],
+      communityId: '',
+      type: 'candidate',
+      lengthKm: 0.2,
+      status: 'blocked',
+      segs: [{ ...road, status: 'blocked' }],
+      points: [...road.points, points[1]],
+      approaches: [{ side: 'terrain', path: { points, lengthM: 94, maxGrade: 0, ascentM: 0, descentM: 0 } }]
+    };
+    const advisory = build({ route: true }, blocked),
+      committed = build({ route: true }, { ...blocked, committed: true });
+    expect(advisory.getObjectByName('household-foot-path')).toBeUndefined();
+    expect(committed.getObjectByName('household-foot-path')).toBeDefined();
+    dispose(advisory);
+    dispose(committed);
+  });
   it('reorders actual road primitives without losing source identity, casings or closure priority', () => {
     const group = build({ roads: true, status: true, imagery: true });
     const ordinary = lines(group).filter((line) => line.userData.id === road.id);

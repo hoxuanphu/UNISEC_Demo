@@ -146,6 +146,9 @@ export type ScenarioRoute = {
   segs: RoadSegment[];
   points: Array<{ x: number; y: number }>;
   eta?: { minMinutes: number; maxMinutes: number; mode: 'pickup' | 'foot' };
+  /** A team is already travelling this route: its terrain path stays drawn even when a road
+   * on it has since been closed, so the map never hides where the team is going. */
+  committed?: boolean;
 };
 
 export type ScenarioRoutePair = {
