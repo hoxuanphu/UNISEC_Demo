@@ -2,7 +2,7 @@ import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Locale, WorkspaceView } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import { RescueCross } from '../../features/tracking/deviceSymbols';
+import { RescueCross } from '../tracking/deviceSymbols';
 
 type Props = {
   view: WorkspaceView;

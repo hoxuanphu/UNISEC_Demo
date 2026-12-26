@@ -1,27 +1,23 @@
 import { translator } from '../../shared/i18n/translate';
-import { useMapSurfaceClearance } from '../../features/map/useMapSurfaceClearance';
-import { DeviceLegendSymbol } from '../../features/tracking/deviceSymbols';
-import { openMapSurface, useMapSurface } from '../../features/map/mapSurfaces';
-import {
-  householdLegendText,
-  householdStatusOrder,
-  type HouseholdStatus
-} from '../../features/presence/householdStatus';
+import { useMapSurfaceClearance } from './useMapSurfaceClearance';
+import { DeviceLegendSymbol } from '../tracking/deviceSymbols';
+import { openMapSurface, useMapSurface } from './mapSurfaces';
+import { householdLegendText, householdStatusOrder, type HouseholdStatus } from '../presence/householdStatus';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
-import { landslideAreaStyle } from '../../features/landslides/landslideAppearance';
-import { MapPoiSample } from '../../features/map/MapLayerSample';
-import type { ObservationKind } from '../../features/observations/model';
+import { landslideAreaStyle } from '../landslides/landslideAppearance';
+import { MapPoiSample } from './MapLayerSample';
+import type { ObservationKind } from '../observations/model';
 import type { Hazard, Locale } from '../../types/dear';
 import { useRef, useState, type ReactNode } from 'react';
-import { useMapControlsLayout } from '../../features/map/useMapControlsLayout';
-import { UiIcon } from './UiIcon';
+import { useMapControlsLayout } from './useMapControlsLayout';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { roadColors } from '../../terrain/roadStyle';
-import { roadStatusLabels } from '../../features/routes/roadStatus';
+import { roadStatusLabels } from '../routes/roadStatus';
 import type { MapSymbolName } from '../../terrain/mapSymbols';
-import { RoadConditionSymbol } from '../../features/map/RoadConditionSymbol';
+import { RoadConditionSymbol } from './RoadConditionSymbol';
 import '../../styles/map-controls.css';
-import '../../features/map/map-legend.css';
+import './map-legend.css';
 
 const swatchColors: Record<string, string> = {
   selected: roadColors.selected,

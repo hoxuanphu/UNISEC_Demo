@@ -2,7 +2,7 @@ import { localeTag, translator } from '../../shared/i18n/translate';
 import area from '@turf/area';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale, RoadSegment } from '../../types/dear';
-import type { KeyFact } from '../../components/dear/DetailFacts';
+import type { KeyFact } from '../incident/DetailFacts';
 import { roadStatusLabels } from '../routes/roadStatus';
 import { formatArea } from '../geodata/geometryPresentation';
 import { areaLabel } from './areaLabels';

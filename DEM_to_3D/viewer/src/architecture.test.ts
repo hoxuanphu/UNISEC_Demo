@@ -38,7 +38,7 @@ describe('import directions', () => {
   it('tracks remaining renderer and legacy panel dependencies during migration', () => {
     const legacy = (root: string) => imports.filter((x) => under(x.from, root) && under(x.to, 'features'));
     expect(legacy('terrain').length).toBeLessThanOrEqual(52);
-    expect(new Set(legacy('components/dear').map((x) => x.from)).size).toBeLessThanOrEqual(13);
+    expect([...files.keys()].filter((path) => under(path, 'components/dear'))).toEqual([]);
     expect(broken((x) => under(x.from, 'features') && x.to === 'leaflet').length).toBeLessThanOrEqual(34);
   });
   it('resolves the source tree', () => {

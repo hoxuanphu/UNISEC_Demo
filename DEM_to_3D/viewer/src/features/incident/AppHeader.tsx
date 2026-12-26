@@ -1,6 +1,6 @@
 import { storageKeys } from '../../shared/storage/storageKeys';
 import { translator } from '../../shared/i18n/translate';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import React, { useEffect, useRef, useState } from 'react';
 import type { FontChoice, IncidentModel, Locale, RoadSegment } from '../../types/dear';
 import type { IncidentPacket } from '../../data/incidentPacket';

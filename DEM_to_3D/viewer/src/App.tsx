@@ -5,16 +5,21 @@ import type { ScenarioTargetType } from './domain/response/scenarioEdits';
 import { useScenarioEdits } from './features/access/useScenarioEdits';
 import { useDemoSession } from './features/access/demoSession';
 import { DemoSignIn } from './features/access/DemoSignIn';
-import { DrillPublic } from './features/tracking/DrillPublic';
 import { RepositoryProvider, resolveRepositoryMode } from './app/RepositoryProvider';
-import { CitizenWorkspace } from './features/access/CitizenWorkspace';
-import { ResponseWorkspace } from './app/ResponseWorkspace';
 import { WorkspaceStartup } from './app/WorkspaceStartup';
 import { useWorkspaceInteraction } from './app/useWorkspaceInteraction';
 import { useWorkspacePreferences } from './app/useWorkspacePreferences';
 import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
 import { lazy, Suspense } from 'react';
-import { StandaloneGeometryWorkspace } from './app/StandaloneGeometryWorkspace';
+import {
+  CitizenShell,
+  CoordinatorShell,
+  GisShell,
+  PublicAlertsShell,
+  RescueTeamShell,
+  resolveWorkspaceSurface
+} from './app/shells';
+import type { RepositoryMode } from './repositories/contracts';
 
 const RouteFilmWorkspace = lazy(() =>
   import('./features/route-film/RouteFilmWorkspace').then((module) => ({ default: module.RouteFilmWorkspace }))
@@ -22,12 +27,12 @@ const RouteFilmWorkspace = lazy(() =>
 
 export default function App(): JSX.Element {
   const preferences = useWorkspacePreferences();
-  const query = new URLSearchParams(window.location.search);
   const mode = resolveRepositoryMode(window.location.search);
+  const topSurface = resolveWorkspaceSurface({ mode, search: window.location.search, role: null });
   const content =
-    mode === 'drill' && query.get('workspace') === 'public' ? (
-      <DrillPublic locale={preferences.locale} />
-    ) : query.get('workspace') === 'routes' ? (
+    topSurface === 'public' ? (
+      <PublicAlertsShell locale={preferences.locale} />
+    ) : topSurface === 'routes' ? (
       <Suspense fallback={<p role="status">{preferences.locale === 'vi' ? 'Đang mở bản đồ…' : 'Opening map…'}</p>}>
         <RouteFilmWorkspace
           theme={preferences.theme}
@@ -35,17 +40,28 @@ export default function App(): JSX.Element {
           onChangeLocale={preferences.setLocale}
         />
       </Suspense>
-    ) : query.get('workspace') === 'geodata' ? (
-      <StandaloneGeometryWorkspace locale={preferences.locale} />
+    ) : topSurface === 'gis' ? (
+      <GisShell locale={preferences.locale} />
     ) : (
-      <ResponseEntry preferences={preferences} />
+      <ResponseEntry preferences={preferences} mode={mode} />
     );
   return <RepositoryProvider mode={mode}>{content}</RepositoryProvider>;
 }
 
-function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWorkspacePreferences> }): JSX.Element {
+function ResponseEntry({
+  preferences,
+  mode
+}: {
+  preferences: ReturnType<typeof useWorkspacePreferences>;
+  mode: RepositoryMode;
+}): JSX.Element {
   const session = useDemoSession();
   const interaction = useWorkspaceInteraction();
+  const surface = resolveWorkspaceSurface({
+    mode,
+    search: window.location.search,
+    role: session.identity?.role ?? null
+  });
   const switchRole = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     session.signOut();
@@ -54,8 +70,8 @@ function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWork
     session.signIn(role, name, communityId);
   };
   const runtime = useTerrainWorkspace({
-    // Only the coordination workspace shows 3D; residents and the sign-in screen never fetch the mesh.
-    mapMode: session.identity?.role === 'manager' ? interaction.mapMode : '2d',
+    // Only the coordination workspace shows 3D; residents, rescue teams and sign-in never fetch the mesh.
+    mapMode: surface === 'coordinator' ? interaction.mapMode : '2d',
     on3DUnavailable: interaction.recover2D
   });
   const labels = useScenarioLabels(runtime.packet);
@@ -71,7 +87,7 @@ function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWork
         onRetry={runtime.retry}
       />
     );
-  if (!session.identity)
+  if (!session.identity || surface === 'signin')
     return (
       <DemoSignIn
         locale={preferences.locale}
@@ -80,19 +96,26 @@ function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWork
         onSignIn={signIn}
       />
     );
-  if (session.identity.role === 'resident')
+  if (surface === 'citizen')
     return (
-      <div className="citizen-stage">
-        <CitizenWorkspace
-          onChangeLocale={preferences.setLocale}
-          published={published.revision}
-          locale={preferences.locale}
-          identity={session.identity}
-          onSignOut={switchRole}
-          runtime={{ ...runtime, packet }}
-          scenarioEdits={edits.edits}
-        />
-      </div>
+      <CitizenShell
+        onChangeLocale={preferences.setLocale}
+        published={published.revision}
+        locale={preferences.locale}
+        identity={session.identity}
+        onSignOut={switchRole}
+        runtime={{ ...runtime, packet }}
+        scenarioEdits={edits.edits}
+      />
+    );
+  if (surface === 'team')
+    return (
+      <RescueTeamShell
+        locale={preferences.locale}
+        revision={published.revision}
+        scenarioEdits={edits.edits}
+        runtime={{ ...runtime, packet }}
+      />
     );
   const rename = (type: ScenarioTargetType, id: string, names: [string, string]) => {
     const current = edits.packet ?? packet;
@@ -114,7 +137,7 @@ function ResponseEntry({ preferences }: { preferences: ReturnType<typeof useWork
     });
   };
   return (
-    <ResponseWorkspace
+    <CoordinatorShell
       revision={published.revision}
       onReportRevision={published.change}
       identity={session.identity}

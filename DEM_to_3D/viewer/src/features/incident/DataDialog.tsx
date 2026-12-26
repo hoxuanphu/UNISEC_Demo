@@ -1,9 +1,9 @@
 import { localeTag, translator } from '../../shared/i18n/translate';
 import type { IncidentModel, Locale } from '../../types/dear';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import type { ScenarioManifest } from '../../data/scenarioManifest';
 import type { TerrainMetadata } from '../../types/terrain';
-import { localClock, sourceObservedAt } from '../../features/incident/sourceTime';
+import { localClock, sourceObservedAt } from './sourceTime';
 
 type Props = {
   locale: Locale;

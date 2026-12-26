@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { IncidentView } from '../components/dear/IncidentView';
-import { ImpactView } from '../components/dear/ImpactView';
-import { CommunityListView } from '../components/dear/CommunityListView';
+import { IncidentView } from '../features/incident/IncidentView';
+import { ImpactView } from '../features/incident/ImpactView';
+import { CommunityListView } from '../features/incident/CommunityListView';
 import { usePanelScroll } from '../shared/hooks/usePanelScroll';
 import type { ResponsePanelProps } from './responsePanelTypes';
 import type { PreparedPhotoPoint } from '../features/fieldPhotos/preparedPhotos';

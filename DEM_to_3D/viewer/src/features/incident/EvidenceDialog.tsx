@@ -1,10 +1,10 @@
 import { translator } from '../../shared/i18n/translate';
 import { roadsForHazard } from '../../domain/roads/roadHazards';
 import type { Hazard, IncidentEvidence, Locale, RoadSegment } from '../../types/dear';
-import { UiIcon } from './UiIcon';
-import { EvidenceMetadata } from '../../features/incident/EvidenceMetadata';
-import { evidencePresentation } from '../../features/incident/evidencePresentation';
-import { findingAddsDetail } from '../../features/incident/findingPresentation';
+import { UiIcon } from '../../shared/ui/UiIcon';
+import { EvidenceMetadata } from './EvidenceMetadata';
+import { evidencePresentation } from './evidencePresentation';
+import { findingAddsDetail } from './findingPresentation';
 
 type Props = {
   evidence?: IncidentEvidence;

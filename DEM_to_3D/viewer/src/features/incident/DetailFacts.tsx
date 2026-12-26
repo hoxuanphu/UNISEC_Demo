@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Community, Locale } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 
 export type KeyFact = { label: string; value: ReactNode; tone?: 'critical' | 'warning' };
 

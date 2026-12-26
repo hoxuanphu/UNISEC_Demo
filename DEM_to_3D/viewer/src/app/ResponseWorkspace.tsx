@@ -7,34 +7,33 @@ import { MapOverview } from '../features/map/MapOverview';
 import { ResidentDeviceList, ResidentDeviceDetail } from '../features/tracking/ResidentDevices';
 import { LocalAreaCard } from '../features/route-film/LocalAreaCard';
 import { HouseholdCard } from '../features/presence/HouseholdCard';
-import { defaultCoverageLayers, coverageSpots } from '../features/presence/rescueCoverage';
+import { coverageSpots } from '../features/presence/rescueCoverage';
 import { openMapSurface } from '../features/map/mapSurfaces';
 import { CommuneVillages } from '../features/presence/CommuneVillages';
 import { RescueTeamDetail, RescueTeamList, RescueView } from '../features/tracking/RescueTeams';
 import { uncutRoadId } from '../domain/roads/roadSections';
 import { surveyConditionAreas } from '../domain/roads/surveyRoadConditions';
 import { LocalRoadCard } from '../features/route-film/LocalRoadCard';
-import { supportsBasemapTone } from '../features/imagery/basemapTone';
-import { analysisSourceInfo, type AnalysisSelection } from '../features/imagery/analysisImagery';
+import { analysisSourceInfo } from '../features/imagery/analysisImagery';
 import proj4 from 'proj4';
-import { useCommuneResponse } from './useCommuneResponse';
+import {
+  useCommuneResponse,
+  useWorkspaceActions,
+  useWorkspaceLayers,
+  useWorkspaceSelection,
+  useWorkspaceTools
+} from './controllers';
 import { DrillMission } from '../features/tracking/DrillMission';
 import { useRepositoryConnection } from '../repositories/RepositoryContext';
 import { useDrillSignals } from '../features/field-reports';
-import { mapCaseId, mapCaseReducer, noMapCase } from './mapCase';
 import { mapSelectionFrame } from './mapSelectionFrame';
 import { geometryPositions } from '../geo/vector/types';
 import { AssessmentTimeline } from '../features/incident/AssessmentTimeline';
 import './workspace-layout.css';
-import { visibleMapRecords } from '../features/map/visibleMapRecords';
 import { detailInset } from '../features/map/detailInset';
-import { representedHazard } from '../features/map/sourceRepresentation';
 import { useMapPreview } from '../features/map/useMapPreview';
 import { landslideAreaOf } from '../domain/landslides/landslideAreas';
-import type { ScenarioTarget } from '../features/geodata/scenarioOverlay';
 import type { ScenarioEdits } from '../features/access/useScenarioEdits';
-import { deriveIncidentWorkspace } from '../domain/response/deriveIncidentWorkspace';
-import { scenarioProperties } from '../domain/response/scenarioProperties';
 import { UiIcon } from '../shared/ui/UiIcon';
 import type { ScenarioRevision } from '../features/access/useScenarioRevision';
 import { journeyMarkers, useRoadJourney } from '../features/routes/useRoadJourney';
@@ -54,7 +53,7 @@ import {
 import type { RenameScenario } from '../features/access/ScenarioLabels';
 import type { DemoIdentity } from '../features/access/demoSession';
 import { submissionOf } from '../features/access/submissions';
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../styles.css';
 import '../styles/tokens.css';
 import '../styles/workspace.css';
@@ -75,44 +74,38 @@ import { PanelResizeHandle } from '../shared/ui/PanelResizeHandle';
 import { useNotice } from '../shared/hooks/useNotice';
 import { NoticeToast } from '../shared/ui/NoticeToast';
 import { WorkspaceDialogs } from './WorkspaceDialogs';
-import { AppHeader } from '../components/dear/AppHeader';
-import { WorkspaceNav } from '../components/dear/WorkspaceNav';
-import { MapControls } from '../components/dear/MapControls';
-import { MapAttribution } from '../components/dear/MapAttribution';
-import { ProfileDrawer } from '../components/dear/ProfileDrawer';
-import { useTerrainOverlays } from '../features/terrain/useTerrainOverlays';
-import { useAnalysisImagery } from '../features/imagery/useAnalysisImagery';
+import { AppHeader } from '../features/incident/AppHeader';
+import { WorkspaceNav } from '../features/incident/WorkspaceNav';
+import { MapControls } from '../features/map/MapControls';
+import { MapAttribution } from '../features/map/MapAttribution';
+import { ProfileDrawer } from '../features/terrain/ProfileDrawer';
 import { usePreparedPhotos } from '../features/fieldPhotos/preparedPhotos';
 import { FlyoverBar } from '../features/flyover/FlyoverBar';
 import { buildFlyoverInput } from '../features/flyover/flyoverInput';
-import type { FlyoverState } from '../terrain/flyover/flyoverController';
-import { LayersDialog } from '../components/dear/LayersDialog';
+import { LayersDialog } from '../features/map/LayersDialog';
 
-import type { ViewControls, OverlayHit, BasemapState, MapContextRequest } from '../features/map/mapContracts';
-import { ContextMenu, type ContextMenuItem, type ContextMenuRequest } from '../shared/ui/ContextMenu';
+import type { ViewControls, OverlayHit, MapContextRequest } from '../features/map/mapContracts';
+import { ContextMenu, type ContextMenuItem } from '../shared/ui/ContextMenu';
 import { roadProjected, crsDefinition } from '../geo/projection';
-import { measurementPoint, useMeasurementSession } from '../features/measurement';
-import { useDrawSession } from '../features/drawing';
+import { measurementPoint } from '../features/measurement';
 import { drawingMessages } from '../features/drawing/locales';
 import { Map2D } from '../features/map/Map2D';
 import { MapLocationPanel } from '../features/map/MapLocationPanel';
-import { readMapLocation, readTerrainLocation, type MapLocation } from '../features/map/mapLocation';
+import { readMapLocation, readTerrainLocation } from '../features/map/mapLocation';
 import type { useTerrainWorkspace } from '../features/terrain/useTerrainWorkspace';
 import type { IncidentPacket } from '../data/incidentPacket';
 import type { useWorkspacePreferences } from './useWorkspacePreferences';
 import { Map3DBoundary } from '../features/map/Map3DBoundary';
 import { useRouteTerrainAnalysis } from '../features/routes/useRouteTerrainAnalysis';
-import { selectAccessRoute } from '../domain/response/routeReview';
 import { useModalFocus } from '../shared/hooks/useModalFocus';
 import { useIncidentWorkspace } from '../features/incident/useIncidentWorkspace';
 import { effectiveRevision } from '../features/incident/workspaceRevision';
 import { RevisionNotice } from '../features/incident/RevisionNotice';
 import { workState } from '../domain/response/responseWork';
 import type { ComparisonPair } from '../features/comparison/comparison';
-import { defaultLayerAppearance } from '../features/map/layerAppearance';
 import { MapSearch } from '../features/search/MapSearch';
 import { searchWorkspace } from '../features/search/searchIndex';
-import { createDecisionSnapshot, type DecisionSnapshot } from '../features/briefing/decisionSnapshot';
+import type { DecisionSnapshot } from '../features/briefing/decisionSnapshot';
 
 import type { WorkspaceView } from '../types/dear';
 import { hasGrid, type TerrainPoint, type TerrainMetadata } from '../types/terrain';
@@ -127,26 +120,6 @@ const TerrainViewer = React.lazy(() =>
     default: module.TerrainViewer
   }))
 );
-const defaultLayers = {
-  gis: true,
-  aoi: false,
-  imagery: true,
-  context: true,
-  hillshade: true,
-  landslide: true,
-  flood: true,
-  roads: true,
-  localRoads: true,
-  devices: true,
-  households: true,
-  rescueCoverage: true,
-  status: true,
-  crossings: true,
-  communities: true,
-  staging: true,
-  hlz: false,
-  route: true
-};
 
 type Props = {
   revision: ScenarioRevision;
@@ -174,30 +147,166 @@ export function ResponseWorkspace({
   const { isDrill: drillEnabled } = useRepositoryConnection();
   const { locale, setLocale, theme, setTheme, fontChoice, setFontChoice } = preferences;
   const navigation = useWorkspaceNavigation();
-  const [cameraIntent, setCameraIntent] = useState<{ kind: 'selection' | 'route'; version: number }>({
-    kind: 'selection',
-    version: 0
-  });
+  const { view, selectedCommunityId, selectedRouteType, selectedObjectId } = navigation;
+  const tools = useWorkspaceTools(interaction);
+  const {
+    showProfile,
+    measurementOpen,
+    drawOpen,
+    locationOpen,
+    activeDialog,
+    mapMode,
+    setMapMode,
+    setActiveDialog,
+    focusDistance,
+    setFocusDistance,
+    resetTools,
+    handle3DUnavailable,
+    panelCollapsed,
+    setPanelCollapsed,
+    timelineExpanded,
+    setTimelineExpanded,
+    headerCollapsed,
+    setHeaderCollapsed,
+    mobileView,
+    setMobileView,
+    basemapState,
+    setBasemapState,
+    locationPoint,
+    setLocationPoint,
+    orbiting,
+    setOrbiting,
+    mapQuery,
+    setMapQuery,
+    flyoverState,
+    setFlyoverState,
+    mapMenu,
+    setMapMenu,
+    closeMapMenu,
+    measureSession,
+    dispatchMeasureSession,
+    drawSession,
+    dispatchDrawSession,
+    focusMapTool,
+    closeLocation,
+    closeProfile,
+    toggleProfile,
+    resetTerrainTools,
+    revealPanel,
+    otherMapTool
+  } = tools;
   const localGis = useGeometrySession({ prepared: runtime.fieldDataset });
   const signals = useDrillSignals(runtime.packet.datasetVersion, localGis.records, true);
   const gis = { ...localGis, records: signals.records };
-  const [gisScenarioRequest, setGisScenarioRequest] = useState<ScenarioTarget | null>(null);
-  const [mapCase, dispatchMapCase] = useReducer(mapCaseReducer, noMapCase, (initial) => {
-    const id = new URLSearchParams(location.search).get('gisPoint');
-    return id ? mapCaseReducer(initial, { type: 'show', kind: 'gis', id }) : initial;
+  const [decisionSnapshot, setDecisionSnapshot] = useState<DecisionSnapshot | null>(null);
+  const [comparisonPair, setComparisonPair] = useState<ComparisonPair | null>(null);
+  const reportApplied = revision.applied,
+    appliedAt = revision.at,
+    setReportApplied = onReportRevision;
+  const [workTaskId, setWorkTaskId] = useState<string | null>(null);
+  const [historical, setHistorical] = useState(false);
+  const updated = effectiveRevision({ applied: reportApplied, historical });
+  const surveyAreas = useMemo(() => surveyConditionAreas(gis.records), [gis.records]);
+  const incidentSnapshot = useIncidentWorkspace(
+    runtime.packet,
+    updated,
+    historical ? undefined : scenarioEdits?.edits,
+    appliedAt,
+    surveyAreas
+  );
+  const [alertRead, setAlertRead] = useState<boolean>(false);
+  const [evidenceModalId, setEvidenceModalId] = useState<string | null>(null);
+  const { notice, notify: showToast, dismiss: dismissToast } = useNotice();
+  const map2DViewport = useRef<{
+    center: [number, number];
+    zoom: number;
+  } | null>(null);
+  const viewControlRef = useRef<ViewControls | null>(null);
+
+  const selection = useWorkspaceSelection({
+    gisRecords: gis.records,
+    communities: incidentSnapshot.communities,
+    routes: incidentSnapshot.routes,
+    hazards: incidentSnapshot.hazards,
+    responseSites: incidentSnapshot.responseSites,
+    selectedCommunityId,
+    selectedRouteType,
+    selectedObjectId,
+    viewControlRef,
+    setMapMode,
+    setMobileView,
+    resetTools
   });
-  const gisCardId = mapCaseId(mapCase, 'gis'),
-    localAreaId = mapCaseId(mapCase, 'area'),
-    localRoadId = mapCaseId(mapCase, 'road'),
-    householdId = mapCaseId(mapCase, 'household'),
-    gisGroupIds = mapCase.group;
-  const closeMapCase = () => dispatchMapCase({ type: 'close' });
-  const [gisResponseView, setGisResponseView] = useState({
-    version: 0,
-    id: null as string | null
+  const {
+    cameraIntent,
+    setCameraIntent,
+    gisScenarioRequest,
+    setGisScenarioRequest,
+    dispatchMapCase,
+    gisCardId,
+    localAreaId,
+    localRoadId,
+    householdId,
+    gisGroupIds,
+    closeMapCase,
+    gisResponseView,
+    setGisResponseView,
+    gisCard,
+    gisGroup,
+    detailReturnTarget,
+    viewReadyVersion,
+    onViewReady,
+    clearPendingFocus,
+    focusMapOn,
+    selectedDeviceId,
+    selectedCommunity,
+    selectedRoutePair,
+    activeRoute,
+    mapHazards,
+    returnDetailFocus,
+    resolveLayer,
+    keepDisplayedGis
+  } = selection;
+
+  const layerState = useWorkspaceLayers({
+    offlineMode: runtime.offline,
+    localMap: runtime.localMap,
+    datasetVersion: runtime.packet.datasetVersion,
+    workspaceCrs: runtime.manifest?.crs ?? runtime.packet.crs,
+    manifest: runtime.manifest,
+    gisRecords: gis.records,
+    hazards: incidentSnapshot.hazards,
+    historical,
+    gisCardId
   });
-  const gisCard = gis.records.find((record) => record.id === gisCardId && record.visible);
-  const gisGroup = gis.records.filter((record) => record.visible && gisGroupIds.includes(record.id));
+  const {
+    layers,
+    setLayers,
+    layerAppearance,
+    setLayerAppearance,
+    layerSection,
+    setLayerSection,
+    coverageLayers,
+    toggleLayer,
+    toggleCoverageLayer,
+    terrainOverlays,
+    analysisImagery,
+    imageryControls,
+    analysisDisplay,
+    displayedGis,
+    resetLayers
+  } = layerState;
+
+  useEffect(() => {
+    keepDisplayedGis(displayedGis);
+  }, [displayedGis, gisCardId, keepDisplayedGis]);
+
+  const showMappedAreas = () =>
+    selection.showMappedAreas(
+      () => navigation.dispatch({ type: 'reset' }),
+      () => setLayers((previous) => ({ ...previous, landslide: true }))
+    );
+
   const inspectGisRecord = (id: string, keepGroup = false) => {
     journey.setOpen(false);
     const record = gis.records.find((item) => item.id === id),
@@ -252,7 +361,6 @@ export function ResponseWorkspace({
     resetTools();
     setActiveDialog(null);
   };
-  const { view, selectedCommunityId, selectedRouteType, selectedObjectId } = navigation;
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('gisPoint');
     if (id && gis.records.some((record) => record.id === id)) {
@@ -262,130 +370,8 @@ export function ResponseWorkspace({
       setMapMode('2d');
       setMobileView('info');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [mapQuery, setMapQuery] = useState('');
-  const [decisionSnapshot, setDecisionSnapshot] = useState<DecisionSnapshot | null>(null);
-  const [comparisonPair, setComparisonPair] = useState<ComparisonPair | null>(null);
-  const [layerAppearance, setLayerAppearance] = useState(defaultLayerAppearance);
-  const reportApplied = revision.applied,
-    appliedAt = revision.at,
-    setReportApplied = onReportRevision;
-  const [workTaskId, setWorkTaskId] = useState<string | null>(null);
-  const [historical, setHistorical] = useState(false);
-  const updated = effectiveRevision({ applied: reportApplied, historical });
-  const surveyAreas = useMemo(() => surveyConditionAreas(gis.records), [gis.records]);
-  const incidentSnapshot = useIncidentWorkspace(
-    runtime.packet,
-    updated,
-    historical ? undefined : scenarioEdits?.edits,
-    appliedAt,
-    surveyAreas
-  );
-  const [alertRead, setAlertRead] = useState<boolean>(false);
-  const {
-    showProfile,
-    measurementOpen,
-    drawOpen,
-    locationOpen,
-    activeDialog,
-    mapMode,
-    setMapMode,
-    setActiveDialog,
-    focusDistance,
-    setFocusDistance,
-    resetTools,
-    recover2D: handle3DUnavailable
-  } = interaction;
-  const [panelCollapsed, setPanelCollapsed] = useState(false);
-  const [timelineExpanded, setTimelineExpanded] = useState(false);
-  const [headerCollapsed, setHeaderCollapsed] = useState(false);
-  const { session: measureSession, dispatch: dispatchMeasureSession } = useMeasurementSession(mapMode, measurementOpen);
-  const { session: drawSession, dispatch: dispatchDrawSession } = useDrawSession(mapMode, drawOpen);
-  const [mobileView, setMobileView] = useState<'map' | 'info'>('map');
-  const [basemapState, setBasemapState] = useState<BasemapState>({
-    status: 'off',
-    style: 'satellite',
-    loaded: 0,
-    total: 0
-  });
-  const [locationPoint, setLocationPoint] = useState<MapLocation | null>(null);
-  const focusMapTool = (selector: string) => {
-    const button = document.querySelector<HTMLButtonElement>(selector);
-    (button?.getClientRects().length ? button : document.querySelector<HTMLButtonElement>('.map-tool-toggle'))?.focus();
-  };
-  const closeLocation = useCallback(() => {
-    interaction.dispatch({ type: 'close-tool', tool: 'location' });
-    focusMapTool('.map-location-trigger');
-  }, [interaction.dispatch]);
-  const [evidenceModalId, setEvidenceModalId] = useState<string | null>(null);
-  const { notice, notify: showToast, dismiss: dismissToast } = useNotice();
-  const terrainOverlays = useTerrainOverlays();
-  const [layers, setLayers] = useState<Record<string, boolean>>(() => ({
-    ...defaultLayers,
-    context: !runtime.offline || runtime.localMap
-  }));
-
-  const displayedGis = useMemo(
-    () =>
-      historical
-        ? []
-        : visibleMapRecords(gis.records, layers, runtime.packet.datasetVersion, incidentSnapshot.hazards, gisCardId),
-    [gis.records, layers, historical, runtime.packet.datasetVersion, incidentSnapshot.hazards, gisCardId]
-  );
-
-  useEffect(() => {
-    dispatchMapCase({ type: 'keep-gis', ids: new Set(displayedGis.map((record) => record.id)) });
-  }, [displayedGis, gisCardId]);
-
-  const map2DViewport = useRef<{
-    center: [number, number];
-    zoom: number;
-  } | null>(null);
-  const [orbiting, setOrbiting] = useState(false);
-  const viewControlRef = useRef<ViewControls | null>(null);
-  const pendingFocusRef = useRef<Array<{ x: number; y: number }> | null>(null);
-  const focusFrameRef = useRef(0);
-  const clearPendingFocus = () => {
-    cancelAnimationFrame(focusFrameRef.current);
-    focusFrameRef.current = 0;
-    pendingFocusRef.current = null;
-  };
-  const showMappedAreas = () => {
-    const points = gis.records
-      .filter((record) => record.visible && landslideAreaOf(record))
-      .flatMap((record) => geometryPositions(record.feature.geometry))
-      .map(([lon, lat]) => roadProjected(lat, lon));
-    if (!points.length) return;
-    clearPendingFocus();
-    resetTools();
-    navigation.dispatch({ type: 'reset' });
-    closeMapCase();
-    setMobileView('map');
-    setMapMode('2d');
-    setLayers((previous) => ({ ...previous, landslide: true }));
-    requestAnimationFrame(() => viewControlRef.current?.frameProjected?.(points));
-  };
-  const [viewReadyVersion, setViewReadyVersion] = useState(0);
-  const onViewReady = useCallback(() => setViewReadyVersion((version) => version + 1), []);
-  useEffect(() => {
-    if (!pendingFocusRef.current || !viewControlRef.current?.frameProjected) return;
-    cancelAnimationFrame(focusFrameRef.current);
-    focusFrameRef.current = requestAnimationFrame(() => {
-      focusFrameRef.current = 0;
-      const pending = pendingFocusRef.current;
-      if (!pending || !viewControlRef.current?.frameProjected) return;
-      pendingFocusRef.current = null;
-      const area = document.querySelector<HTMLElement>('.map-area');
-      viewControlRef.current.frameProjected(
-        pending,
-        matchMedia('(max-width: 600px)').matches ? { bottom: 400 } : area ? detailInset(area) : undefined
-      );
-    });
-    return () => {
-      cancelAnimationFrame(focusFrameRef.current);
-      focusFrameRef.current = 0;
-    };
-  }, [viewReadyVersion]);
   useEffect(() => {
     if (window.matchMedia('(max-width:900px)').matches && mobileView !== 'map') return;
     if (!gisCard || !models[0]?.metadata) return;
@@ -407,11 +393,10 @@ export function ResponseWorkspace({
       viewControlRef.current?.frameProjected?.(frame, map ? detailInset(map) : undefined);
     });
     return () => cancelAnimationFrame(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gisCardId, gisCard?.feature.geometry, mapMode, viewReadyVersion, mobileView, panelCollapsed]);
 
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const detailReturnTarget = useRef<HTMLElement | null>(null);
-  const profileReturnTarget = useRef<HTMLElement | null>(null);
   const detailLayout = useResponseDetailLayout(workspaceRef, showProfile);
   const modalKey = interaction.dialog === 'layers' ? null : interaction.dialog;
   useModalFocus(workspaceRef, modalKey, () => {
@@ -449,36 +434,28 @@ export function ResponseWorkspace({
     changeMode: handleUploadModeChange,
     changeGeographicMerge: handleGeographicMergeChange
   } = runtime;
-  // Undo restores the status the road would have without that edit (including a field report
-  // applied since), not the stored "from", which can be stale.
-  const revertRoadStatus = (edits: ScenarioEdits, id: string): boolean => {
-    const edit = edits.edits.find((item) => item.id === id);
-    if (edit?.change.kind !== 'status') return false;
-    const current = incidentSnapshot.roads.find((road) => road.id === edit.target.id)?.status;
-    const previous = deriveIncidentWorkspace(
-      packet,
-      updated,
-      edits.edits.filter((item) => item.id !== id),
-      appliedAt,
-      surveyAreas
-    ).roads.find((road) => road.id === edit.target.id)?.status;
-    if (!current || !previous || current === previous) return false;
-    return edits.record({
-      target: edit.target,
-      change: { kind: 'status', from: current, to: previous },
-      note: locale === 'vi' ? 'Hoàn tác thay đổi trước' : 'Undo previous change',
-      reverts: id
-    });
-  };
-  const { roads, hazards, evidence, routes, assessments, communities, incident, responseSites } = incidentSnapshot;
-  const selectedSourceHazard = gisCard ? representedHazard(gisCard, hazards)?.id : undefined;
-  const mapHazards = useMemo(
-    () =>
-      hazards
-        .filter((hazard) => hazard.id !== selectedSourceHazard)
-        .map((hazard) => ({ ...hazard, labelMode: hazard.labelMode ?? ('show' as const) })),
-    [hazards, selectedSourceHazard]
-  );
+
+  const actions = useWorkspaceActions({
+    packet,
+    snapshot: incidentSnapshot,
+    locale,
+    updated,
+    historical,
+    reportApplied,
+    appliedAt,
+    surveyAreas,
+    scenarioEdits,
+    defaultTerrain: defaultTerrainData,
+    manifest: scenarioManifest,
+    onReportRevision: setReportApplied,
+    setHistorical,
+    setActiveDialog,
+    setDecisionSnapshot,
+    resetTools,
+    showToast
+  });
+  const { revertRoadStatus, handleSimulateUpdate, openDecisionExport, verifyRoad, verifyHazard } = actions;
+  const { roads, hazards, routes, communities, incident, responseSites } = incidentSnapshot;
   useMapPreview(workspaceRef, (key) => {
     const [kind, ...rest] = key.split(':'),
       id = rest.join(':');
@@ -502,17 +479,6 @@ export function ResponseWorkspace({
     }
     return null;
   });
-  useEffect(() => {
-    if (offlineMode) setLayers((previous) => ({ ...previous, context: runtime.localMap }));
-  }, [offlineMode, runtime.localMap]);
-  const analysisImagery = useAnalysisImagery(scenarioManifest?.analysisImagery, scenarioManifest?.crs ?? packet.crs);
-  const imageryControls = {
-    ...analysisImagery,
-    setSelection: (selection: AnalysisSelection) => {
-      terrainOverlays.suspendSar();
-      analysisImagery.setSelection(selection);
-    }
-  };
   const fieldPhotos = usePreparedPhotos(scenarioManifest?.fieldPhotos);
   const commune = useCommuneResponse({
     packet,
@@ -660,13 +626,6 @@ export function ResponseWorkspace({
     roadJourney.setOpen(true);
     rescueApproaches.start(target);
   };
-  const selectedDeviceId = selectedObjectId?.startsWith('device:')
-    ? selectedObjectId.slice(7)
-    : selectedObjectId?.startsWith('team:')
-      ? selectedObjectId.slice(5)
-      : null;
-  const [layerSection, setLayerSection] = useState<'map' | 'rescue'>('map');
-  const [coverageLayers, setCoverageLayers] = useState(defaultCoverageLayers);
   const knownAlerts = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (historical) return;
@@ -755,23 +714,6 @@ export function ResponseWorkspace({
     };
   }, [localNetwork.context, localNetwork.network, householdViews, layers.landslide]);
   const localArea = localContext?.areas.find((area) => area.id === localAreaId);
-  // Whatever is chosen on the map comes into view; on phones its card covers the lower half, so keep it above.
-  const focusMapOn = (points: Array<{ x: number; y: number }>) => {
-    cancelAnimationFrame(focusFrameRef.current);
-    pendingFocusRef.current = points;
-    focusFrameRef.current = requestAnimationFrame(() => {
-      focusFrameRef.current = 0;
-      if (!viewControlRef.current?.frameProjected) return;
-      const pending = pendingFocusRef.current;
-      if (!pending) return;
-      pendingFocusRef.current = null;
-      const area = document.querySelector<HTMLElement>('.map-area');
-      viewControlRef.current.frameProjected(
-        pending,
-        matchMedia('(max-width: 600px)').matches ? { bottom: 400 } : area ? detailInset(area) : undefined
-      );
-    });
-  };
   const inspectLocalArea = (id: string) => {
     journey.setOpen(false);
     navigation.dispatch({ type: 'view', view: navigation.view, list: true });
@@ -828,24 +770,6 @@ export function ResponseWorkspace({
     localNetwork.context?.areas.find((area) => area.id === id)?.name[locale === 'vi' ? 0 : 1] ??
     gis.records.find((record) => record.id === id)?.name ??
     id;
-  const analysisDisplay = useMemo(
-    () => ({
-      rasters: analysisImagery.rasters,
-      opacity: analysisImagery.selection.opacity,
-      balanceBasemap:
-        analysisImagery.balanceBasemap &&
-        supportsBasemapTone(analysisImagery.layers) &&
-        analysisImagery.layers.some((layer) => layer.id === analysisImagery.selection.layer && layer.kind === 'optical')
-    }),
-    [
-      analysisImagery.rasters,
-      analysisImagery.selection.opacity,
-      analysisImagery.balanceBasemap,
-      analysisImagery.layers,
-      analysisImagery.selection.layer
-    ]
-  );
-  const [flyoverState, setFlyoverState] = useState<FlyoverState>({ status: 'idle', time: 0, duration: 0 });
   const flyoverInput = useMemo(
     () =>
       buildFlyoverInput({
@@ -872,10 +796,6 @@ export function ResponseWorkspace({
     ]
   );
 
-  const resetTerrainTools = useCallback(() => {
-    resetTools();
-    setLocationPoint(null);
-  }, [resetTools]);
   const clearUploadedModels = useCallback(() => {
     clearTerrain();
     resetTerrainTools();
@@ -891,23 +811,8 @@ export function ResponseWorkspace({
 
   const handlePick = useCallback(
     (point: TerrainPoint, metadata: TerrainMetadata) => setLocationPoint(readTerrainLocation(point, metadata)),
-    []
+    [setLocationPoint]
   );
-
-  // Selected Community & Route objects
-  const selectedCommunity = useMemo(
-    () => (selectedCommunityId ? communities.find((c) => c.id === selectedCommunityId) || null : null),
-    [selectedCommunityId, communities]
-  );
-
-  const selectedRoutePair = useMemo(
-    () => (selectedCommunityId ? routes.get(selectedCommunityId) || null : null),
-    [routes, selectedCommunityId]
-  );
-
-  const activeRoute = useMemo(() => {
-    return selectAccessRoute(selectedRoutePair, selectedRouteType);
-  }, [selectedRoutePair, selectedRouteType]);
 
   const activeDispatchRoute = useMemo(
     () =>
@@ -1127,7 +1032,6 @@ export function ResponseWorkspace({
   }, [journey.open, journey.fitSequence, journey.route, journey.stops, mapMode, viewReadyVersion, terrain3DBusy]);
   // One map tool at a time: opening the journey already resets the others, so the
   // others close the journey too. Its chosen points are kept for when it reopens.
-  const otherMapTool = measurementOpen || drawOpen || locationOpen;
   useEffect(() => {
     if (otherMapTool && journey.open) journey.setOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1185,32 +1089,12 @@ export function ResponseWorkspace({
     );
   }, [analysisTerrain, communities]);
 
-  const returnDetailFocus = () => {
-    requestAnimationFrame(() => {
-      const detail = document.querySelector<HTMLElement>('#response-details:not([hidden]) h1');
-      if (detail) {
-        detail.focus({ preventScroll: true });
-        return;
-      }
-      const previous = detailReturnTarget.current;
-      if (previous?.isConnected && previous.getClientRects().length) previous.focus({ preventScroll: true });
-      else
-        document
-          .querySelector<HTMLElement>('#response-panel button, .workspace-nav button[aria-current="page"]')
-          ?.focus({ preventScroll: true });
-    });
-  };
   const rememberDetailTrigger = () => {
     journey.setOpen(false);
     closeMapCase();
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest('#response-panel, .map-toolbar, .workspace-nav'))
       detailReturnTarget.current = active;
-  };
-  const revealPanel = () => {
-    setPanelCollapsed(false);
-    setMobileView('info');
-    resetTools();
   };
   const selectCommunity = (id: string, routeType?: 'candidate' | 'direct', sectionId?: string) => {
     rememberDetailTrigger();
@@ -1237,21 +1121,7 @@ export function ResponseWorkspace({
     }
     rememberDetailTrigger();
     setCameraIntent((previous) => ({ kind: 'selection', version: previous.version + 1 }));
-    const hazard = id.startsWith('hazard:') ? hazards.find((item) => `hazard:${item.id}` === id) : undefined;
-    const layer =
-      id.startsWith('device:') || id.startsWith('team:')
-        ? 'devices'
-        : hazard
-          ? hazard.kind === 'landslide'
-            ? 'landslide'
-            : hazard.kind === 'flood'
-              ? 'flood'
-              : 'crossings'
-          : id.startsWith('road:')
-            ? 'roads'
-            : id.startsWith('aoi:')
-              ? 'aoi'
-              : responseSites.find((item) => `poi:${item.id}` === id)?.kind;
+    const layer = resolveLayer(id);
     if (layer) setLayers((previous) => ({ ...previous, [layer]: true }));
     navigation.dispatch({ type: 'inspect-object', id });
     revealPanel();
@@ -1289,8 +1159,6 @@ export function ResponseWorkspace({
     else inspectObject(`${hit.type}:${hit.id}`);
   };
 
-  const [mapMenu, setMapMenu] = useState<ContextMenuRequest | null>(null);
-  const closeMapMenu = useCallback(() => setMapMenu(null), []);
   /** Right-click on the map: actions for the place or object under the pointer. */
   const openMapMenu = (request: MapContextRequest) => {
     const vi = locale === 'vi';
@@ -1403,15 +1271,6 @@ export function ResponseWorkspace({
 
   const reportRoad = roads.find((road) => road.id === packet.report.roadId);
   const pendingReport: [string, string] = reportRoad?.name ?? packet.report.hazard.name;
-  // Apply the reviewed field report as a new assessment.
-  const handleSimulateUpdate = useCallback(() => {
-    if (reportApplied && !historical) return;
-    resetTools();
-    setReportApplied(true);
-    setHistorical(false);
-    setActiveDialog(null);
-    showToast(['Đã cập nhật bản đồ', 'Map updated']);
-  }, [showToast, reportApplied, historical, resetTools, setReportApplied, setActiveDialog]);
 
   const changeView = (view: WorkspaceView) => {
     rememberDetailTrigger();
@@ -1423,49 +1282,13 @@ export function ResponseWorkspace({
     navigation.dispatch({ type: 'view', view, list: true });
     revealPanel();
   };
-  const closeProfile = () => {
-    interaction.dispatch({ type: 'close-tool', tool: 'profile' });
-    requestAnimationFrame(() => {
-      const previous = profileReturnTarget.current;
-      if (previous?.isConnected && previous.getClientRects().length) previous.focus({ preventScroll: true });
-      else document.querySelector<HTMLElement>('#response-details:not([hidden]) h1')?.focus({ preventScroll: true });
-    });
-  };
-  const toggleProfile = () => {
-    if (showProfile) {
-      closeProfile();
-      return;
-    }
-    profileReturnTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    interaction.dispatch({ type: 'toggle-tool', tool: 'profile' });
-    setMobileView('map');
-  };
 
   const mapResults = useMemo(
     () => searchWorkspace(mapQuery, { communities, roads, hazards, responseSites, aoi: packet.aoi }, locale),
     [mapQuery, communities, roads, hazards, responseSites, packet.aoi, locale]
   );
 
-  const openDecisionExport = () => {
-    if (!selectedCommunity) return;
-    setDecisionSnapshot(
-      createDecisionSnapshot({
-        packet,
-        updated,
-        community: selectedCommunity,
-        assessment: assessments.get(selectedCommunity.id)!,
-        route: activeRoute,
-        roads,
-        hazards,
-        evidence,
-        communities,
-        responseSites,
-        manualUpdatedAt: incidentSnapshot.manualUpdatedAt,
-        terrainAssets: defaultTerrainData ? scenarioManifest?.terrain : undefined
-      })
-    );
-    setActiveDialog('exportDecision');
-  };
+  const handleOpenDecisionExport = () => openDecisionExport(selectedCommunity, activeRoute);
 
   const mapCaseAvailable = !otherMapTool && !journey.open && !activeDialog && !guidanceTarget;
   const activateOverview = () => {
@@ -1555,8 +1378,6 @@ export function ResponseWorkspace({
     gisGroup.length
   ]);
 
-  if (drillEnabled && new URLSearchParams(location.search).get('workspace') === 'team')
-    return <DrillMission team locale={locale} mission={rescueDispatch} />;
   return (
     <div
       ref={workspaceRef}
@@ -1716,10 +1537,7 @@ export function ResponseWorkspace({
           setDecisionSnapshot(null);
           setMobileView('map');
           viewControlRef.current?.resetView();
-          setLayerAppearance(defaultLayerAppearance);
-          setLayers({ ...defaultLayers, context: !offlineMode || runtime.localMap });
-          analysisImagery.resetSelection();
-          terrainOverlays.suspendSar();
+          resetLayers();
           setComparisonPair(null);
           map2DViewport.current = null;
           if (!defaultTerrainData) reloadTerrain();
@@ -1993,7 +1811,7 @@ export function ResponseWorkspace({
             setEvidenceModalId(hazardId);
             setActiveDialog('evidence');
           }}
-          onExport={openDecisionExport}
+          onExport={handleOpenDecisionExport}
           visible={responseDetailVisible}
           onReturnFocus={returnDetailFocus}
         />
@@ -2578,7 +2396,7 @@ export function ResponseWorkspace({
                 rescueCoverage
                   ? {
                       layers: coverageLayers,
-                      toggle: (key) => setCoverageLayers((value) => ({ ...value, [key]: !value[key] }))
+                      toggle: toggleCoverageLayer
                     }
                   : undefined
               }
@@ -2612,14 +2430,8 @@ export function ResponseWorkspace({
                 historical ? 0 : gis.records.filter((record) => record.visible && landslideAreaOf(record)).length
               }
               onShowAreas={showMappedAreas}
-              onReset={() => {
-                setLayers({ ...defaultLayers, context: !offlineMode || runtime.localMap });
-                analysisImagery.resetSelection();
-                setCoverageLayers(defaultCoverageLayers);
-                terrainOverlays.suspendSar();
-                setLayerAppearance(defaultLayerAppearance);
-              }}
-              onToggleLayer={(layerId) => setLayers((prev) => ({ ...prev, [layerId]: !prev[layerId] }))}
+              onReset={resetLayers}
+              onToggleLayer={toggleLayer}
               onClose={() => setActiveDialog(null)}
             />
           )}
@@ -2695,37 +2507,8 @@ export function ResponseWorkspace({
         workEntries={work.entries}
         workStorageError={work.error}
         onRecordWork={work.record}
-        onVerifyRoad={
-          !historical && scenarioEdits?.canEdit
-            ? (roadId, status, note) => {
-                const road = incidentSnapshot.roads.find((item) => item.id === roadId);
-                return (
-                  !!road &&
-                  scenarioEdits.record({
-                    target: { type: 'road', id: road.id, name: road.name[0] },
-                    change: { kind: 'status', from: road.status, to: status },
-                    note
-                  })
-                );
-              }
-            : undefined
-        }
-        onVerifyHazard={
-          !historical && scenarioEdits?.canEdit
-            ? (hazardId, confirmed, note) => {
-                // "Not found" is recorded in the work log only; the hazard keeps its suspected status.
-                if (!confirmed) return true;
-                const hazard = incidentSnapshot.hazards.find((item) => item.id === hazardId);
-                if (!hazard) return false;
-                const from = scenarioProperties(hazard);
-                return scenarioEdits.record({
-                  target: { type: 'hazard', id: hazard.id, name: hazard.name[0] },
-                  change: { kind: 'properties', from, to: { ...from, observation: 'reported' } },
-                  note
-                });
-              }
-            : undefined
-        }
+        onVerifyRoad={verifyRoad}
+        onVerifyHazard={verifyHazard}
         appliedAt={appliedAt}
         comparisonPair={comparisonPair}
         onComparisonPair={setComparisonPair}

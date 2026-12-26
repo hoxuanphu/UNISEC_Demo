@@ -248,4 +248,18 @@ describe('IndexedDB GIS migration and atomic publication', () => {
       'r-other'
     ]);
   });
+
+  it('reconciles out-of-band legacy localStorage writes on reload instead of dropping them', async () => {
+    const legacy = store();
+    const r1 = sampleRecord('r1', 'Initial');
+    legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [r1], scenarios: {} }));
+    const db = createMemoryDearDatabase();
+    expect((await migrateLegacyGis({ db, storage: legacy })).status).toBe('migrated');
+
+    const rExternal = sampleRecord('ext-1', 'Written by legacy tab');
+    legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [rExternal, r1], scenarios: {} }));
+    const reconciled = await migrateLegacyGis({ db, storage: legacy });
+    expect(reconciled.status).toBe('migrated');
+    expect((await readPublishedGisAsync({ db, storage: legacy })).records.map((r) => r.id)).toEqual(['ext-1', 'r1']);
+  });
 });

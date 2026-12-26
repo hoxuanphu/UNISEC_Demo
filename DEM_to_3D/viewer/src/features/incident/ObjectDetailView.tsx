@@ -1,10 +1,10 @@
 import { localeTag, translator } from '../../shared/i18n/translate';
-import { FieldPhotoStrip } from '../../features/fieldPhotos/FieldPhotoStrip';
-import type { PreparedPhotoPoint } from '../../features/fieldPhotos/preparedPhotos';
+import { FieldPhotoStrip } from '../fieldPhotos/FieldPhotoStrip';
+import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
 import { communitiesForHazard, roadHazardIds, roadsForHazard } from '../../domain/roads/roadHazards';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
-import { areaLabel } from '../../features/landslides/areaLabels';
+import { areaLabel } from '../landslides/areaLabels';
 import { editsFor, type ScenarioEdit } from '../../domain/response/scenarioEdits';
 import React, { useId, useRef, useState } from 'react';
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
@@ -19,29 +19,24 @@ import type {
   ScenarioRoutePair,
   ResponseSite
 } from '../../types/dear';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { StatusText } from '../../shared/ui/StatusText';
 import { areaM2, withinArea } from '../../geo/areaGeometry';
-import { SourceTimes } from '../../features/incident/EvidenceMetadata';
-import { evidencePresentation } from '../../features/incident/evidencePresentation';
+import { SourceTimes } from './EvidenceMetadata';
+import { evidencePresentation } from './evidencePresentation';
 import {
   formatRoadLength,
   roadStatusIcon,
   roadStatusLabels,
   roadStatusShortLabels,
   roadStatusTone
-} from '../../features/routes/roadStatus';
+} from '../routes/roadStatus';
 import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
-import { observationTime } from '../../features/incident/sourceTime';
+import { observationTime } from './sourceTime';
 import { CommunityImpactRow, KeyFacts, peopleText, type KeyFact } from './DetailFacts';
 import { workStatusText, type WorkStatus } from '../../domain/response/responseWork';
-import {
-  hazardObservationText,
-  roadEvidence,
-  findingAddsDetail,
-  findingStatesArea
-} from '../../features/incident/findingPresentation';
-import '../../features/geodata/scenario-card.css';
+import { hazardObservationText, roadEvidence, findingAddsDetail, findingStatesArea } from './findingPresentation';
+import '../geodata/scenario-card.css';
 import './hazard-detail.css';
 
 type Props = {

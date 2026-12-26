@@ -1,11 +1,11 @@
 import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Community, DetailTab, Hazard, IncidentEvidence, Locale, ScenarioRoute } from '../../types/dear';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { StatusText } from '../../shared/ui/StatusText';
-import { AccessPanel } from '../../features/routes/AccessPanel';
+import { AccessPanel } from '../routes/AccessPanel';
 import type { CommunitySignal, ResponseAssessment } from '../../domain/response/responseAssessment';
-import { CommunityEvidence } from '../../features/incident/CommunityEvidence';
+import { CommunityEvidence } from './CommunityEvidence';
 
 type Props = {
   community: Community;

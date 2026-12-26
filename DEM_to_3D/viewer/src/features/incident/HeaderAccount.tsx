@@ -2,7 +2,7 @@ import { translator } from '../../shared/i18n/translate';
 import { useId, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { useDismissiblePopover } from '../../shared/hooks/useDismissiblePopover';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 
 export function HeaderAccount({
   locale,

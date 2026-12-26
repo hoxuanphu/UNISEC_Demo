@@ -1,11 +1,11 @@
 import { localeTag, translator } from '../../shared/i18n/translate';
 import { roadHazardIds } from '../../domain/roads/roadHazards';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import React from 'react';
 import type { Hazard, ImpactTab, Locale, RoadFilter, RoadSegment } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
-import { normalizeSearch } from '../../features/search/searchIndex';
-import { formatRoadLength, roadStatusLabels } from '../../features/routes/roadStatus';
+import { normalizeSearch } from '../search/searchIndex';
+import { formatRoadLength, roadStatusLabels } from '../routes/roadStatus';
 
 type Props = {
   roads: RoadSegment[];

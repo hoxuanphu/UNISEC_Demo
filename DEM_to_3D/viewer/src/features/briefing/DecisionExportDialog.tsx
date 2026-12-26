@@ -2,7 +2,7 @@ import { translator } from '../../shared/i18n/translate';
 import { useEffect, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import { hasGrid, type MapTerrain } from '../../types/terrain';
-import { UiIcon } from '../../components/dear/UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { downloadBlob, snapshotFilename, type DecisionSnapshot } from './decisionSnapshot';
 import { renderDecisionMap } from './renderDecisionMap';
 import { decisionGeoJSON } from './decisionGeoJSON';

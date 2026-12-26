@@ -1,21 +1,21 @@
 import { translator } from '../../shared/i18n/translate';
-import type { CoverageLayers } from '../../features/presence/rescueCoverage';
-import { LandslideFillControl } from '../../features/landslides/LandslideFillControl';
-import { useLandslideAppearance } from '../../features/landslides/useLandslideAppearance';
-import { defaultLandslideFillOpacity } from '../../features/landslides/landslideAppearance';
-import { supportsBasemapTone } from '../../features/imagery/basemapTone';
-import { SarRasterControl, TerrainOverlayControls } from '../../features/terrain/TerrainOverlayControls';
-import { AnalysisImageryControl } from '../../features/imagery/AnalysisImageryControl';
-import type { AnalysisImageryState } from '../../features/imagery/useAnalysisImagery';
-import type { useTerrainOverlays } from '../../features/terrain/useTerrainOverlays';
-import { MapLayerSample } from '../../features/map/MapLayerSample';
-import { PointRenderingControl } from '../../features/map/PointRenderingControl';
+import type { CoverageLayers } from '../presence/rescueCoverage';
+import { LandslideFillControl } from '../landslides/LandslideFillControl';
+import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
+import { defaultLandslideFillOpacity } from '../landslides/landslideAppearance';
+import { supportsBasemapTone } from '../imagery/basemapTone';
+import { SarRasterControl, TerrainOverlayControls } from '../terrain/TerrainOverlayControls';
+import { AnalysisImageryControl } from '../imagery/AnalysisImageryControl';
+import type { AnalysisImageryState } from '../imagery/useAnalysisImagery';
+import type { useTerrainOverlays } from '../terrain/useTerrainOverlays';
+import { MapLayerSample } from './MapLayerSample';
+import { PointRenderingControl } from './PointRenderingControl';
 import { useEffect, useRef } from 'react';
 import type { Locale } from '../../types/dear';
-import { UiIcon } from './UiIcon';
-import { clampOpacity, type LayerAppearance } from '../../features/map/layerAppearance';
+import { UiIcon } from '../../shared/ui/UiIcon';
+import { clampOpacity, type LayerAppearance } from './layerAppearance';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
-import '../../features/map/layers-panel.css';
+import './layers-panel.css';
 
 type Props = {
   initialSection?: 'map' | 'rescue';

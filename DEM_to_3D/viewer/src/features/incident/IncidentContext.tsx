@@ -2,7 +2,7 @@ import { localeTag, translator } from '../../shared/i18n/translate';
 import { useId, useRef, useState } from 'react';
 import type { IncidentModel, Locale } from '../../types/dear';
 import { useDismissiblePopover } from '../../shared/hooks/useDismissiblePopover';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 
 type Props = {
   locale: Locale;

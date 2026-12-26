@@ -1,7 +1,7 @@
 import { translator } from '../../shared/i18n/translate';
 import type { IncidentModel, Locale, RoadSegment } from '../../types/dear';
 import type { IncidentPacket } from '../../data/incidentPacket';
-import { localClock } from '../../features/incident/sourceTime';
+import { localClock } from './sourceTime';
 import { UiIcon } from '../../shared/ui/UiIcon';
 
 export type RescueAlert = { id: string; name: string; at: string; kind: 'help' | 'proposal' };

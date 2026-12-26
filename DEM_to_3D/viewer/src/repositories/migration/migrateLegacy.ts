@@ -31,6 +31,7 @@ export type GisMetaRecord = {
   recordOrder: string[];
   installedSources: string[];
   sourceFingerprint?: string;
+  mirroredLegacyFingerprint?: string;
 };
 
 export type MigrationStateRecord = {
@@ -307,6 +308,48 @@ export async function migrateLegacyGis(
       return { meta, state };
     });
     if (existingMeta.meta?.activeStore === 'indexeddb' && existingMeta.state?.status === 'verified') {
+      let externalLegacy: GisSnapshot | null = null;
+      let externalFingerprint: string | null = null;
+      try {
+        externalLegacy = readLegacyGis(storage);
+        externalFingerprint = canonicalGisKey({
+          records: externalLegacy.records,
+          scenarios: externalLegacy.scenarios,
+          installedSources: externalLegacy.installedSources ?? []
+        });
+      } catch {
+        externalLegacy = null;
+      }
+      const knownMirrored = existingMeta.meta.mirroredLegacyFingerprint ?? existingMeta.meta.sourceFingerprint;
+      if (
+        externalLegacy &&
+        externalFingerprint &&
+        externalFingerprint !== existingMeta.meta.sourceFingerprint &&
+        externalFingerprint !== knownMirrored
+      ) {
+        const nextVersion = existingMeta.meta.version + 1;
+        await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
+          const ops: Array<Promise<unknown>> = [
+            writeRecordsToTx(tx, externalLegacy!.records),
+            tx.store('scenarioEdits').clear()
+          ];
+          for (const [datasetVersion, edits] of Object.entries(externalLegacy!.scenarios)) {
+            ops.push(tx.store('scenarioEdits').put({ datasetVersion, edits }));
+          }
+          const nextMeta: GisMetaRecord = {
+            ...existingMeta.meta!,
+            version: nextVersion,
+            recordOrder: externalLegacy!.records.map((r) => r.id),
+            installedSources: externalLegacy!.installedSources ?? existingMeta.meta!.installedSources,
+            sourceFingerprint: externalFingerprint!,
+            mirroredLegacyFingerprint: externalFingerprint!
+          };
+          ops.push(tx.store('gisMeta').put(nextMeta as unknown as Record<string, unknown>));
+          await Promise.all(ops);
+        });
+        broadcastGisSync(nextVersion);
+        return { status: 'migrated', recordCount: externalLegacy.records.length, version: nextVersion };
+      }
       return {
         status: 'already-migrated',
         recordCount: existingMeta.meta.recordOrder.length,
@@ -412,7 +455,8 @@ export async function migrateLegacyGis(
         migratedVersion: nextVersion,
         recordOrder: source.records.map((r) => r.id),
         installedSources: source.installedSources ?? [],
-        sourceFingerprint: fingerprint
+        sourceFingerprint: fingerprint,
+        mirroredLegacyFingerprint: fingerprint
       };
       const verified: MigrationStateRecord = {
         id: 'legacy-gis-v2',
@@ -512,14 +556,19 @@ export async function publishGisDraftAsync(options: {
         throw new Error('GIS_CONFLICT');
       }
       const nextVersion = (currentMeta?.version ?? 0) + 1;
+      const mergedScenarios = { ...snapshot.scenarios, [options.datasetVersion]: options.edits };
+      const installedSources = currentMeta?.installedSources ?? [];
       const nextMeta: GisMetaRecord = {
         id: 'gis',
         activeStore: 'indexeddb',
         version: nextVersion,
         migratedVersion: currentMeta?.migratedVersion ?? 1,
         recordOrder: options.records.map((r) => r.id),
-        installedSources: currentMeta?.installedSources ?? [],
-        sourceFingerprint: currentMeta?.sourceFingerprint
+        installedSources,
+        sourceFingerprint: currentMeta?.sourceFingerprint,
+        mirroredLegacyFingerprint: mirrorLegacy
+          ? canonicalGisKey({ records: options.records, scenarios: mergedScenarios, installedSources })
+          : currentMeta?.mirroredLegacyFingerprint
       };
       await Promise.all([
         writeRecordsToTx(tx, options.records),
@@ -530,7 +579,7 @@ export async function publishGisDraftAsync(options: {
         schema: 'dear-gis/v2' as const,
         version: nextVersion,
         records: options.records,
-        scenarios: { ...snapshot.scenarios, [options.datasetVersion]: options.edits },
+        scenarios: mergedScenarios,
         ...(nextMeta.installedSources.length ? { installedSources: nextMeta.installedSources } : {})
       };
     });
@@ -575,14 +624,18 @@ export async function syncPublishedRecordsToIdb(options: {
         ops.push(tx.store('scenarioEdits').put({ datasetVersion, edits }));
       }
     }
+    const installedSources = options.installedSources ?? currentMeta?.installedSources ?? [];
     const nextMeta: GisMetaRecord = {
       id: 'gis',
       activeStore: 'indexeddb',
       version: nextVersion,
       migratedVersion: currentMeta?.migratedVersion ?? 1,
       recordOrder: options.records.map((r) => r.id),
-      installedSources: options.installedSources ?? currentMeta?.installedSources ?? [],
-      sourceFingerprint: currentMeta?.sourceFingerprint
+      installedSources,
+      sourceFingerprint: currentMeta?.sourceFingerprint,
+      mirroredLegacyFingerprint: options.scenarios
+        ? canonicalGisKey({ records: options.records, scenarios: options.scenarios, installedSources })
+        : currentMeta?.mirroredLegacyFingerprint
     };
     ops.push(tx.store('gisMeta').put(nextMeta as unknown as Record<string, unknown>));
     await Promise.all(ops);

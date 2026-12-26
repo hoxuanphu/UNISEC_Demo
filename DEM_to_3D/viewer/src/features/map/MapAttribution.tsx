@@ -1,11 +1,11 @@
 import { translator } from '../../shared/i18n/translate';
-import { localMapSource } from '../../features/map/localMapSource';
-import { imagerySource, defaultImagerySource } from '../../features/map/imagerySource';
-import type { BasemapState } from '../../features/map/mapContracts';
+import { localMapSource } from './localMapSource';
+import { imagerySource, defaultImagerySource } from './imagerySource';
+import type { BasemapState } from './mapContracts';
 import type { Locale } from '../../types/dear';
 import { useRef, useState } from 'react';
 import { useDismissiblePopover } from '../../shared/hooks/useDismissiblePopover';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 
 export function MapAttribution({
   locale,

@@ -25,7 +25,7 @@ import { CitizenMovementControl } from './CitizenMovementControl';
 import { useRouteSimulation } from '../routes/useRouteSimulation';
 import { useLocalNetwork } from '../routes/networkContext';
 import { northernComparisonRoute } from '../../domain/roads/localRoadConditions';
-import { HeaderAccount } from '../../components/dear/HeaderAccount';
+import { HeaderAccount } from '../incident/HeaderAccount';
 import { CitizenMapSummary } from './CitizenMapSummary';
 import { CitizenNavigation } from './CitizenNavigation';
 import { difficultRoadLabel } from '../routes/localRoadLabels';
@@ -76,7 +76,7 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import { fieldReport, helpRequest, routeProposal } from './residentReports';
 import { submissionOf, canEditSubmission, submissionKey, type Submission } from './submissions';
 import { LanguageSwitch } from '../../shared/ui/LanguageSwitch';
-import { MapAttribution } from '../../components/dear/MapAttribution';
+import { MapAttribution } from '../map/MapAttribution';
 import { UserGuide } from '../help/UserGuide';
 import './citizen.css';
 

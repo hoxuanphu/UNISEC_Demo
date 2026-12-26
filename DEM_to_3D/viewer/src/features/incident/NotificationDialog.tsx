@@ -2,8 +2,8 @@ import { translator } from '../../shared/i18n/translate';
 import React from 'react';
 import type { Locale, RoadSegment } from '../../types/dear';
 import type { IncidentPacket } from '../../data/incidentPacket';
-import { EvidenceMetadata } from '../../features/incident/EvidenceMetadata';
-import { UiIcon } from './UiIcon';
+import { EvidenceMetadata } from './EvidenceMetadata';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { StatusText } from '../../shared/ui/StatusText';
 
 type Props = {

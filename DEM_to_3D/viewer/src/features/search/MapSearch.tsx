@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../types/dear';
 import type { ReactNode } from 'react';
 import type { SearchResult } from './searchIndex';
-import { UiIcon } from '../../components/dear/UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import { MapSymbol } from '../../shared/ui/MapSymbol';
 
 const resultIcon = (result: SearchResult): JSX.Element => {

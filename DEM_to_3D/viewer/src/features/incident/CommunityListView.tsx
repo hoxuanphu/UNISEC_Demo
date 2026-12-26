@@ -1,9 +1,9 @@
 import { translator } from '../../shared/i18n/translate';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 import React from 'react';
 import type { Community, CommunityFilter, Locale } from '../../types/dear';
 import { StatusText } from '../../shared/ui/StatusText';
-import { normalizeSearch } from '../../features/search/searchIndex';
+import { normalizeSearch } from '../search/searchIndex';
 import { communityAccessText } from '../../domain/response/accessAssessment';
 import type { ScenarioRoutePair } from '../../types/dear';
 

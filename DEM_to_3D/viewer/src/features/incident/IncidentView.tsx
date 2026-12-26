@@ -5,15 +5,15 @@ import { UiIcon } from '../../shared/ui/UiIcon';
 import type { ResponseAssessment } from '../../domain/response/responseAssessment';
 import type { ScenarioRoutePair } from '../../types/dear';
 import { roadHazardIds } from '../../domain/roads/roadHazards';
-import { PhotoThumb } from '../../features/fieldPhotos/PhotoThumb';
-import type { PreparedPhotoPoint } from '../../features/fieldPhotos/preparedPhotos';
-import '../../features/incident/incident-panel.css';
+import { PhotoThumb } from '../fieldPhotos/PhotoThumb';
+import type { PreparedPhotoPoint } from '../fieldPhotos/preparedPhotos';
+import './incident-panel.css';
 import {
   householdsOfConcern,
   householdStatusText,
   householdStatusTone,
   type HouseholdView
-} from '../../features/presence/householdStatus';
+} from '../presence/householdStatus';
 import { workState, type ResponseWork, type WorkEntry } from '../../domain/response/responseWork';
 
 type Props = {

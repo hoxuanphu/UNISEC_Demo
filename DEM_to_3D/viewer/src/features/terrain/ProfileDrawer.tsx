@@ -1,10 +1,10 @@
 import { translator } from '../../shared/i18n/translate';
 import { useEffect, useMemo, useState } from 'react';
 import type { Locale } from '../../types/dear';
-import { ProfileChart } from '../ProfileChart';
+import { ProfileChart } from '../../components/ProfileChart';
 import type { SurfaceProfile } from '../../terrain/profile';
 import { nearestProfileSample, profileGrade, profileMetrics } from '../../terrain/profileMetrics';
-import { UiIcon } from './UiIcon';
+import { UiIcon } from '../../shared/ui/UiIcon';
 
 type Props = {
   locale: Locale;

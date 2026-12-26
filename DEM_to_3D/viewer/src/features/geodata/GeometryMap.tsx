@@ -41,7 +41,7 @@ import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import { geometryPositions, type GeometryRecord, type VectorGeometry } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
-import { MapAttribution } from '../../components/dear/MapAttribution';
+import { MapAttribution } from '../map/MapAttribution';
 import type { BasemapState } from '../map/mapContracts';
 import { observationOf } from '../observations/model';
 import { observationMarker } from '../observations/mapMarker';
