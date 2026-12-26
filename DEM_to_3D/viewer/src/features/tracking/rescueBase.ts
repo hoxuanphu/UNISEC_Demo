@@ -1,10 +1,10 @@
+import type { RescueBase } from '../../contracts/dispatch';
 import type { ResponseSite, RoadSegment } from '../../types/dear';
 import type { LocalNetwork } from '../../data/localNetwork';
 import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import { isRoadCutOff } from '../../domain/roads/roadConditions';
 
-type Point = { x: number; y: number };
-export type RescueBase = { id: string; name: [vi: string, en: string]; projected: Point };
+export type { RescueBase };
 /** A staging site this close to an open commune road is one of the commune's assembly points. */
 const ON_NETWORK_M = 300;
 

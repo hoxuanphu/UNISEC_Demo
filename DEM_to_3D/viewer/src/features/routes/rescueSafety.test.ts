@@ -6,12 +6,14 @@ import { validateMetadata } from '../../terrain/validation';
 import source from '../../../public/terrain/che_tao_v2_tex.terrain.json';
 import { rescueBases, rescueScope } from '../tracking/rescueBase';
 import { dispatchPosition, dispatchOrderRoute, restoreDispatch } from '../tracking/dispatchOrders';
+import { SIMULATION_RESCUE_THRESHOLDS } from '../../contracts/dispatch';
+import { validateDispatchSafety } from '../../domain/rescue/rescueSafety';
 import {
   assembleRescueOptions,
   buildPrimaryRescueSpecs,
   collectRescueJobs,
   createRescueDispatchOrder
-} from './rescueApproachRoutes';
+} from '../../domain/rescue/rescueApproach';
 const p = (x: number) => ({ x, y: 100 });
 const base = { id: 's1', name: ['A', 'A'] as [string, string], projected: p(20) };
 const target = { id: 'household:test', name: ['B', 'B'] as [string, string], point: p(180) };
@@ -140,5 +142,59 @@ describe('rescue safety', () => {
     expect(
       rescueBases([{ ...base, kind: 'staging', assessment: 'assessed', observedAt: '', source: ['', ''] }], [])
     ).toEqual([base]);
+  });
+  it('refuses a start point inside an exclusion barrier and rechecks start/end barriers on restore', () => {
+    const startBarrier = landslidePointBarriers([p(20)]);
+    expect(householdPath({ start: p(20), end: p(180), tiles: flat, barriers: startBarrier })).toBeNull();
+    const order = createRescueDispatchOrder(plan([]), target, 1)!;
+    expect(validateDispatchSafety(order, [], [base], startBarrier)).toBeNull();
+    expect(validateDispatchSafety(order, [], [base], landslidePointBarriers([p(180)]))).toBeNull();
+  });
+  it('forbids vehicle mode from entering any foot terrain leg', () => {
+    const roads = [road('A', 20, 80), road('B', 120, 180)];
+    const footOption = plan(roads);
+    expect(footOption.safe).toBe(true);
+    expect(footOption.terrainLegs).toHaveLength(1);
+    expect(footOption.terrainLegs[0].from).toBeGreaterThan(0);
+    expect(footOption.terrainLegs[0].to).toBeLessThan(footOption.route.points.length - 1);
+
+    const specs = buildPrimaryRescueSpecs(roads, [base], target, []);
+    const vehicleSpec = specs.find((s) => s.mode === 'vehicle')!;
+    const vehicleJobs = collectRescueJobs([vehicleSpec], flat);
+    const vehicleOpt = assembleRescueOptions(
+      [vehicleSpec],
+      vehicleJobs,
+      vehicleJobs.map((j) => householdPath(j.search)),
+      roads
+    )[0];
+    expect(vehicleOpt.terrainLengthM).toBeGreaterThan(0);
+    expect(vehicleOpt.safe).toBe(false);
+    expect(createRescueDispatchOrder(vehicleOpt, target, 1)).toBeNull();
+
+    const footOrder = createRescueDispatchOrder(footOption, target, 1)!;
+    expect(validateDispatchSafety({ ...footOrder, mode: 'vehicle' }, roads, [base])).toBeNull();
+  });
+  it('preserves valid v1 road orders and requires replanning for legacy orders lacking terrain evidence', () => {
+    const roads = [road('main', 20, 180)];
+    const v1RoadOrder = {
+      schema: 1 as const,
+      id: 'v1-road',
+      at: 1000,
+      target,
+      teamId: 'CH-05',
+      baseId: base.id,
+      points: [p(20), p(180)],
+      roadIds: ['main'],
+      gapM: 0
+    };
+    expect(validateDispatchSafety(v1RoadOrder, roads, [base])).toEqual(v1RoadOrder);
+    expect(
+      validateDispatchSafety({ ...v1RoadOrder, approachPoints: [p(180), { x: 190, y: 100 }] }, roads, [base])
+    ).toBeNull();
+    expect(validateDispatchSafety({ ...v1RoadOrder, roadIds: [], terrainOnly: true }, roads, [base])).toBeNull();
+    expect(SIMULATION_RESCUE_THRESHOLDS).toEqual({
+      reportedLandslideBufferM: 55,
+      maxSafeDemSlopeDeg: 30
+    });
   });
 });

@@ -1,4 +1,5 @@
 import type { RoadSegment, ScenarioRoute } from '../../types/dear';
+import { SIMULATION_RESCUE_THRESHOLDS } from '../../contracts/dispatch';
 import { withinArea } from '../../geo/areaGeometry';
 import { projectedPathLength } from '../../geo/pathGeometry';
 import { JOURNEY_ACCESS_LIMIT_M, type JourneySelection } from './journeyAnalysis';
@@ -14,7 +15,8 @@ export type HybridBarrier = { ring: Point[]; holes?: Point[][] };
 
 export type ReportedLandslidePoint = { x: number; y: number; radiusM?: number };
 
-export const REPORTED_LANDSLIDE_BUFFER_M = 55;
+/** Simulation-only exclusion buffer around reported landslide coordinates. */
+export const REPORTED_LANDSLIDE_BUFFER_M = SIMULATION_RESCUE_THRESHOLDS.reportedLandslideBufferM;
 
 /** Create octagonal exclusion barriers around reported landslide point coordinates. */
 export function landslidePointBarriers(

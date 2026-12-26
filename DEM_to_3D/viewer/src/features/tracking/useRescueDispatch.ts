@@ -8,6 +8,7 @@ import { browserRecordStore, type SaveResult } from '../../shared/storage/record
 import type { RescueBase } from './rescueBase';
 import type { DevicePosition, LocationFeed } from './deviceFeed';
 import { dispatchBusy, dispatchPosition, restoreDispatch, type DispatchOrder } from './dispatchOrders';
+import { applyDispatchPhase, recallDispatchOrder } from '../../domain/rescue/dispatchLifecycle';
 
 const emptySubscribe = () => () => {};
 /** The current rescue order of one road network, shared by coordinator and resident windows. */
@@ -42,7 +43,7 @@ export function useRescueDispatch(
     const listeners = new Set<() => void>();
     let snapshot: DevicePosition[] = [];
     const update = () => {
-      const point = dispatchPosition(order, roads, Date.now());
+      const point = dispatchPosition(order, roads, Date.now(), barriers);
       snapshot = point ? [point] : [];
       listeners.forEach((listener) => listener());
     };
@@ -57,7 +58,7 @@ export function useRescueDispatch(
       },
       update
     };
-  }, [scope, order, roads, online]);
+  }, [scope, order, roads, barriers, online]);
   useEffect(() => {
     if (!feed) return;
     const timer = window.setInterval(() => {
@@ -78,53 +79,27 @@ export function useRescueDispatch(
       barriers
     );
     if (!checked || JSON.stringify(checked).length >= 1_000_000) return 'no-route';
-    const saved = await store.update((latest) => (dispatchBusy(latest, roads, Date.now()) ? null : checked));
-    if (saved === 'refused') return dispatchBusy(store.snapshot().value, roads, Date.now()) ? 'busy' : 'no-route';
+    const saved = await store.update((latest) => (dispatchBusy(latest, roads, Date.now(), barriers) ? null : checked));
+    if (saved === 'refused')
+      return dispatchBusy(store.snapshot().value, roads, Date.now(), barriers) ? 'busy' : 'no-route';
     return saved === 'saved' && store.snapshot().value?.id === next.id ? 'ok' : 'storage-error';
   };
   const respond = (phase: NonNullable<DispatchOrder['phase']>, choiceId?: string) =>
     store.update((latest) => {
-      if (!latest || latest.id !== order?.id || latest.recalledAt || latest.phase !== order.phase) return null;
       const now = Date.now();
-      if (latest.phase === 'pending' && (phase === 'declined' || phase === 'accepted')) {
-        const choice =
-          phase === 'declined' || !choiceId || choiceId === latest.id
-            ? latest
-            : latest.alternatives?.find((item) => item.id === choiceId);
-        if (!choice) return null;
-        return restoreDispatch(
-          {
-            ...choice,
-            id: latest.id,
-            target: latest.target,
-            alternatives: undefined,
-            choiceId: choice.id,
-            phase,
-            phaseAt: now,
-            at: now
-          },
-          roads,
-          bases,
-          barriers
-        );
-      }
-      if (latest.phase === 'accepted' && phase === 'contact' && dispatchPosition(latest, roads, now)?.remainingM === 0)
-        return { ...latest, phase, phaseAt: now };
-      if (latest.phase === 'contact' && phase === 'handover') return { ...latest, phase, phaseAt: now };
-      return null;
+      return applyDispatchPhase(latest, order?.id, order?.phase, phase, now, roads, bases, barriers, {
+        choiceId,
+        arrived: latest ? dispatchPosition(latest, roads, now, barriers)?.remainingM === 0 : false
+      });
     });
   /** Refused when another window has replaced the order shown here. */
   const recall = async (): Promise<SaveResult> =>
     order && !order.recalledAt
-      ? store.update((latest) =>
-          latest?.id === order.id && !latest.recalledAt && latest.phase === order.phase
-            ? { ...latest, recalledAt: Date.now() }
-            : null
-        )
+      ? store.update((latest) => recallDispatchOrder(latest, order.id, order.phase, Date.now()))
       : 'refused';
   // Reread on every feed tick, so a recalled team becomes available as soon as it is back.
   const busy = useSyncExternalStore(feed?.subscribe ?? emptySubscribe, () =>
-    scope ? dispatchBusy(order, roads, Date.now()) : false
+    scope ? dispatchBusy(order, roads, Date.now(), barriers) : false
   );
   const closeInvalid = () => (store.snapshot().error ? store.clear() : Promise.resolve('refused' as const));
   return {

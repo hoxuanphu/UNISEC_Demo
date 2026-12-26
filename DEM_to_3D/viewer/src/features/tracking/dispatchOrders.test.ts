@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadSegment } from '../../types/dear';
 import { planDispatch, restoreDispatch, dispatchPosition, dispatchOrderRoute, dispatchBusy } from './dispatchOrders';
+import {
+  applyDispatchPhase,
+  isDispatchOccupied,
+  isReturnRouteClear,
+  recallDispatchOrder
+} from '../../domain/rescue/dispatchLifecycle';
 import { routeRoadDisplay } from '../../terrain/routeRoadDisplay';
 import { isTeamOnMission, teamStatus, teamTask } from './RescueTeams';
 import { deviceStatusText } from './trackingOverlay';
@@ -25,6 +31,46 @@ const road = (id: string, x = 0, y = 0): RoadSegment => ({
 const base = { id: 'base', name: ['Tập kết', 'Base'] as [string, string], projected: { x: 0, y: 0 } };
 const target = { id: 'GPS-AP01', name: ['A Phủ', 'A Phủ'] as [string, string], point: { x: 900, y: 0 } };
 describe('rescue dispatch', () => {
+  it('keeps a team occupied after handover and when its position is unknown during recall', () => {
+    const roads = [road('r')];
+    const order = { ...planDispatch(roads, [base], target, 1000)!, phase: 'handover' as const };
+    expect(dispatchBusy(order, roads, 120000)).toBe(true);
+    expect(dispatchBusy({ ...order, recalledAt: 120001 }, [], 220000)).toBe(true);
+    expect(isDispatchOccupied(order, true)).toBe(true);
+    expect(isDispatchOccupied({ ...order, recalledAt: 120001 }, false)).toBe(true);
+    expect(isDispatchOccupied({ ...order, recalledAt: 120001 }, true)).toBe(false);
+  });
+  it('keeps the team occupied and blocks arrival when a road on the return leg is cut during recall', () => {
+    const roads = [road('r1', 0), road('r2', 1000)];
+    const order = planDispatch(roads, [base], { ...target, point: { x: 1800, y: 0 } }, 1000)!;
+    const recalled = { ...order, recalledAt: 100_000 };
+    const blockedReturn = [roads[0], { ...roads[1], status: 'blocked' as const }];
+    expect(isReturnRouteClear(recalled, roads)).toBe(true);
+    expect(isReturnRouteClear(recalled, blockedReturn)).toBe(false);
+    // Even long after recall, an open base road cannot mask a blocked return leg.
+    expect(dispatchPosition(recalled, blockedReturn, 500_000)).toBeNull();
+    expect(dispatchBusy(recalled, blockedReturn, 500_000)).toBe(true);
+  });
+  it('enforces lifecycle phase transitions through contact and handover and rejects stale updates', () => {
+    const roads = [road('r')];
+    const pending = { ...planDispatch(roads, [base], target, 1000)!, phase: 'pending' as const, phaseAt: 1000 };
+    const accepted = applyDispatchPhase(pending, pending.id, 'pending', 'accepted', 2000, roads, [base], [])!;
+    expect(accepted.phase).toBe('accepted');
+    expect(applyDispatchPhase(accepted, accepted.id, 'accepted', 'handover', 3000, roads, [base], [])).toBeNull();
+    expect(
+      applyDispatchPhase(accepted, accepted.id, 'accepted', 'contact', 3000, roads, [base], [], { arrived: false })
+    ).toBeNull();
+    const contact = applyDispatchPhase(accepted, accepted.id, 'accepted', 'contact', 5000, roads, [base], [], {
+      arrived: true
+    })!;
+    expect(contact.phase).toBe('contact');
+    const handover = applyDispatchPhase(contact, contact.id, 'contact', 'handover', 6000, roads, [base], [])!;
+    expect(handover.phase).toBe('handover');
+    expect(recallDispatchOrder(handover, handover.id, 'contact', 7000)).toBeNull();
+    const recalled = recallDispatchOrder(handover, handover.id, 'handover', 7000)!;
+    expect(recalled.recalledAt).toBe(7000);
+    expect(applyDispatchPhase(recalled, recalled.id, 'handover', 'contact', 8000, roads, [base], [])).toBeNull();
+  });
   it('holds an unacknowledged drill order at base and keeps a rejected order out of the feed', () => {
     const roads = [road('r')],
       order = planDispatch(roads, [base], target, 1000)!;
