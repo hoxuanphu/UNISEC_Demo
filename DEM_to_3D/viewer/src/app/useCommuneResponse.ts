@@ -54,7 +54,8 @@ export function useCommuneResponse({
   reportApplied
 }: Input) {
   const work = useResponseWork(packet.datasetVersion);
-  const localNetwork = useLocalNetwork(manifest?.roadNetwork?.url, gisRecords);
+  const workspaceCrs = manifest?.crs ?? packet.crs;
+  const localNetwork = useLocalNetwork(manifest?.roadNetwork?.url, gisRecords, workspaceCrs);
   const network = localNetwork.network;
   const { roads, responseSites, incident, surveyLinks } = snapshot;
   // Condition signs sit where a mapped extent touches the road, on the main road and the commune roads alike.
@@ -71,7 +72,11 @@ export function useCommuneResponse({
   const guidance = useResidentGuidance(network, residentDeviceId, bases);
 
   // People the resident app still places at field huts, and whether any road out remains.
-  const presence = useResidentPresence(manifest?.residentPresence);
+  const presenceBounds = useMemo(
+    () => ({ crs: workspaceCrs, aoiPoints: packet.aoi.points }),
+    [workspaceCrs, packet.aoi.points]
+  );
+  const presence = useResidentPresence(manifest?.residentPresence, presenceBounds);
   const barriers = useMemo(
     () =>
       approachBarriers(

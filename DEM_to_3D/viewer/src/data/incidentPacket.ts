@@ -13,13 +13,14 @@ import type {
 import type { CommunitySignal } from '../domain/response/responseAssessment';
 import { projectedPathLength } from '../geo/pathGeometry';
 import { areaM2 } from '../geo/areaGeometry';
+import { isSupportedProjectedCrs } from '../geo/projection/projector';
 
 export type IncidentPacket = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   datasetVersion: string;
   dataKind: 'synthetic' | 'historical' | 'operational';
   reviewStatus: 'draft' | 'reviewed' | 'published';
-  crs: 'EPSG:32648';
+  crs: string;
   incident: IncidentModel;
   communities: Array<Omit<Community, 'prio'>>;
   roads: RoadSegment[];
@@ -47,6 +48,8 @@ export function validateIncidentPacket(value: unknown): IncidentPacket {
     const errors = (validate.errors ?? []).map(({ instancePath, message }) => `data${instancePath} ${message}`);
     throw new Error(`Invalid incident packet: ${errors.join(', ')}`);
   }
+  check(isSupportedProjectedCrs(value.crs), `unsupported crs: ${value.crs}`);
+  check(value.schemaVersion !== 1 || value.crs === 'EPSG:32648', 'v1 packet requires EPSG:32648');
   const communities = unique(value.communities, 'community'),
     hazards = unique(value.hazards, 'hazard');
   unique(value.roads, 'road');

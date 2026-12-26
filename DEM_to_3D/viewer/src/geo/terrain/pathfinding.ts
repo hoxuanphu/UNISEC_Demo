@@ -3,6 +3,7 @@ import type { TerrainTile } from '../../contracts/terrain';
 import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
 import { withinArea } from '../areaGeometry';
 import { roadAreaContact } from '../geometry/areaContact';
+import { isSupportedProjectedCrs } from '../projection/projector';
 
 export type { FootPath };
 type Point = { x: number; y: number };
@@ -120,7 +121,8 @@ export function householdPath({
   const safeSlopeDeg =
     Number.isFinite(maxSafeSlopeDeg) && maxSafeSlopeDeg > 0 ? maxSafeSlopeDeg : DEFAULT_SAFE_DEM_SLOPE_DEG;
   const frames = tiles.map((t) => t.metadata);
-  if (frames.some((m) => !m.analysis_supported || m.crs.authority.toUpperCase() !== 'EPSG' || m.crs.code !== 32648))
+  const tileCrs = frames.map((m) => `${m.crs.authority.toUpperCase()}:${m.crs.code}`);
+  if (frames.some((m, i) => !m.analysis_supported || !isSupportedProjectedCrs(tileCrs[i]) || tileCrs[i] !== tileCrs[0]))
     return null;
   const elevation = (p: Point) => sampleElevation(tiles, p.x, p.y);
   if (elevation(start) === undefined || elevation(end) === undefined) return null;

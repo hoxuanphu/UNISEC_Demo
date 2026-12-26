@@ -44,8 +44,13 @@ describe('Chế Tạo prepared dataset', () => {
     expect(manifest.terrain.glb.url.endsWith(terrainMetadata.mesh.file)).toBe(true);
   });
 
-  it('rejects malformed manifests before opening terrain assets', () => {
-    expect(() => validateScenarioManifest({ ...manifest, schemaVersion: 2 })).toThrow('version');
+  it('rejects malformed manifests and supports v2 manifests with EPSG:32649', () => {
+    expect(() => validateScenarioManifest({ ...manifest, schemaVersion: 3 })).toThrow('version');
+    expect(() => validateScenarioManifest({ ...manifest, schemaVersion: 1, crs: 'EPSG:32649' })).toThrow('crs');
+    expect(() => validateScenarioManifest({ ...manifest, schemaVersion: 2, crs: 'EPSG:4326' })).toThrow('crs');
+    const v2 = validateScenarioManifest({ ...manifest, schemaVersion: 2, crs: 'EPSG:32649' });
+    expect(v2.schemaVersion).toBe(2);
+    expect(v2.crs).toBe('EPSG:32649');
     expect(() =>
       validateScenarioManifest({
         ...manifest,

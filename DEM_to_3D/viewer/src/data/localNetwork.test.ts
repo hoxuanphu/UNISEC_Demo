@@ -95,4 +95,11 @@ describe('prepared Chế Tạo demo network', () => {
     expect(result.kind).toBe('endpoint-unavailable');
     expect(result.route).toBeNull();
   });
+  it('supports schema v2 networks in EPSG:32649 and rejects CRS mismatch against manifest', () => {
+    const v2 = { ...structuredClone(data), schemaVersion: 2 as const, crs: 'EPSG:32649' };
+    expect(validateLocalNetwork(v2, 'EPSG:32649').crs).toBe('EPSG:32649');
+    expect(() => validateLocalNetwork(v2, 'EPSG:32648')).toThrow(/CRS|network/i);
+    expect(() => validateLocalNetwork({ ...v2, crs: 'EPSG:4326' })).toThrow();
+    expect(() => validateLocalNetwork(data, 'EPSG:32649')).toThrow(/CRS|network/i);
+  });
 });

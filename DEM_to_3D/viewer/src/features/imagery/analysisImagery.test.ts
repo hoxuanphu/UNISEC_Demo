@@ -153,4 +153,12 @@ describe('prepared analysis imagery', () => {
     for (const value of [inverted, foreign, unsafe, brokenMosaic])
       expect(() => validateImageryCatalog(value, url)).toThrow(/Invalid imagery catalog/);
   });
+
+  it('validates imagery overlay CRS against the workspace CRS including EPSG:32649', () => {
+    const utm49 = JSON.parse(JSON.stringify(catalog).replaceAll('EPSG:32648', 'EPSG:32649'));
+    expect(validateImageryCatalog(utm49, url, 'EPSG:32649')).toHaveLength(layers.length);
+    expect(() => validateImageryCatalog(utm49, url, 'EPSG:32648')).toThrow(/terrain\.crs/);
+    expect(() => validateImageryCatalog(catalog, url, 'EPSG:32649')).toThrow(/terrain\.crs/);
+    expect(() => validateImageryCatalog(catalog, url, 'EPSG:4326')).toThrow(/crs/i);
+  });
 });

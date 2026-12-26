@@ -1,3 +1,4 @@
+import { isSupportedProjectedCrs } from '../geo/projection/projector';
 import type { RoadSegment } from '../types/dear';
 export type NetworkPlace = {
   id: string;
@@ -20,8 +21,8 @@ export type LocalRoadAreaLink = {
   distanceM: number;
 };
 export type LocalNetwork = {
-  schemaVersion: 1;
-  crs: 'EPSG:32648';
+  schemaVersion: 1 | 2;
+  crs: string;
   dataKind: 'schematic-demo';
   source: {
     file: string;
@@ -54,15 +55,23 @@ export type LocalNetwork = {
     coordinates: number[][];
   }>;
 };
-/** Metres in UTM zone 48N, which rejects swapped axes and degrees. */
+/** Projected UTM metric bounds, which reject swapped axes and degrees across all UTM zones. */
 const point = (p: { x: number; y: number }) =>
-  p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 100000 && p.x < 900000 && p.y > 900000 && p.y < 2700000;
-export function validateLocalNetwork(value: unknown): LocalNetwork {
+  p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 100000 && p.x < 900000 && p.y >= 0 && p.y < 10000000;
+export function validateLocalNetwork(value: unknown, expectedCrs?: string): LocalNetwork {
   const d = value as LocalNetwork;
   if (
     !d ||
-    d.schemaVersion !== 1 ||
-    d.crs !== 'EPSG:32648' ||
+    (d.schemaVersion !== 1 && d.schemaVersion !== 2) ||
+    !isSupportedProjectedCrs(d.crs) ||
+    (d.schemaVersion === 1 && d.crs !== 'EPSG:32648')
+  ) {
+    throw new Error('Invalid commune road network');
+  }
+  if (expectedCrs !== undefined && d.crs !== expectedCrs) {
+    throw new Error(`Local network CRS (${d.crs}) does not match manifest (${expectedCrs})`);
+  }
+  if (
     d.dataKind !== 'schematic-demo' ||
     !d.source ||
     !/^[a-f0-9]{64}$/.test(d.source.sha256) ||
@@ -93,7 +102,7 @@ export function validateLocalNetwork(value: unknown): LocalNetwork {
         ['water', 'landslide'].includes(a.kind) &&
         a.coordinates.length >= 3 &&
         a.coordinates.every(
-          (p) => p.length === 2 && p.every(Number.isFinite) && p[0] > 102 && p[0] < 110 && p[1] > 8 && p[1] < 24
+          (p) => p.length === 2 && p.every(Number.isFinite) && p[0] >= -180 && p[0] <= 180 && p[1] >= -90 && p[1] <= 90
         )
     )
   )

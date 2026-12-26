@@ -1,22 +1,23 @@
 ﻿import pointOnFeature from '@turf/point-on-feature';
 import { useEffect, useMemo, useState } from 'react';
 import type { MapContextGeometry } from '../map/contextGeometry';
-import { roadProjected } from '../../geo/projection';
+import { createProjector } from '../../geo/projection/projector';
 import { validateLocalNetwork, type LocalNetwork } from '../../data/localNetwork';
 import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
 import { readResponse } from '../../shared/http/readResponse';
 import type { GeometryRecord } from '../../geo/vector/types';
 
 export function networkContext(network: LocalNetwork): MapContextGeometry {
+  const projector = createProjector(network.crs);
   return {
     areas: network.areas.map((area, index) => {
-      const points = area.coordinates.map(([lon, lat]) => roadProjected(lat, lon));
+      const points = area.coordinates.map(([lon, lat]) => projector.toProjected(lat, lon));
       const [longitude, latitude] = pointOnFeature({
         type: 'Feature',
         geometry: { type: 'Polygon', coordinates: [area.coordinates] },
         properties: {}
       }).geometry.coordinates;
-      const center = roadProjected(latitude, longitude);
+      const center = projector.toProjected(latitude, longitude);
       const number = String(network.areas.slice(0, index + 1).filter((a) => a.kind === area.kind).length).padStart(
         2,
         '0'
@@ -36,13 +37,13 @@ export function networkContext(network: LocalNetwork): MapContextGeometry {
     }),
     closures: network.closures.map(({ id, longitude, latitude }) => ({
       id,
-      point: roadProjected(latitude, longitude)
+      point: projector.toProjected(latitude, longitude)
     }))
   };
 }
 
 /** Optional read-only context cannot make the incident dataset fail to open. */
-export function useLocalNetwork(url: string | undefined, mappedRecords?: GeometryRecord[]) {
+export function useLocalNetwork(url: string | undefined, mappedRecords?: GeometryRecord[], expectedCrs?: string) {
   const [sourceNetwork, setNetwork] = useState<LocalNetwork | null>(null);
   const [error, setError] = useState(false),
     [attempt, setAttempt] = useState(0);
@@ -54,13 +55,13 @@ export function useLocalNetwork(url: string | undefined, mappedRecords?: Geometr
     const controller = new AbortController();
     setError(false);
     void readResponse(url, controller.signal)
-      .then(async (response) => validateLocalNetwork(await response.json()))
+      .then(async (response) => validateLocalNetwork(await response.json(), expectedCrs))
       .then(setNetwork)
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, [url, attempt]);
+  }, [url, expectedCrs, attempt]);
   const network = useMemo(
     () => (sourceNetwork ? withLocalRoadConditions(sourceNetwork, mappedRecords) : null),
     [sourceNetwork, mappedRecords]

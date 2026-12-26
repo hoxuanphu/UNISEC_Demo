@@ -35,10 +35,16 @@ export function RouteFilmWorkspace({
     [viewerAttempt, setViewerAttempt] = useState(0);
   const onUnavailable = useCallback(() => setUnavailable(true), []);
   const runtime = useTerrainWorkspace({ mapMode: '3d', on3DUnavailable: onUnavailable });
-  const local = useLocalNetwork(runtime.manifest?.roadNetwork?.url, runtime.fieldDataset?.records);
+  const workspaceCrs = runtime.manifest?.crs ?? runtime.packet?.crs;
+  const local = useLocalNetwork(runtime.manifest?.roadNetwork?.url, runtime.fieldDataset?.records, workspaceCrs);
   const journey = useRoadJourney(local.network?.roads ?? noRoads, 250);
   const photos = usePreparedPhotos(runtime.manifest?.fieldPhotos);
-  const presence = useResidentPresence(runtime.manifest?.residentPresence);
+  const presence = useResidentPresence(
+    runtime.manifest?.residentPresence,
+    workspaceCrs && runtime.packet?.aoi?.points
+      ? { crs: workspaceCrs, aoiPoints: runtime.packet.aoi.points }
+      : undefined
+  );
   const [selectedArea, setSelectedArea] = useState<string | null>(() =>
     new URLSearchParams(location.search).get('area')
   );

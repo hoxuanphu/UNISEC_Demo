@@ -504,7 +504,7 @@ export function ResponseWorkspace({
   useEffect(() => {
     if (offlineMode) setLayers((previous) => ({ ...previous, context: runtime.localMap }));
   }, [offlineMode, runtime.localMap]);
-  const analysisImagery = useAnalysisImagery(scenarioManifest?.analysisImagery);
+  const analysisImagery = useAnalysisImagery(scenarioManifest?.analysisImagery, scenarioManifest?.crs ?? packet.crs);
   const imageryControls = {
     ...analysisImagery,
     setSelection: (selection: AnalysisSelection) => {

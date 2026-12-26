@@ -34,6 +34,8 @@ def create_server(directory=DEFAULT_DIST, host='127.0.0.1', port=5212, offline=F
     release=directory.parent/'release.json'
     package_id=hashlib.sha256(release.read_bytes()).hexdigest() if release.is_file() else None
     schema = (directory / 'scenarios/incident-v1.schema.json').read_bytes()
+    v2_schema_path = directory / 'scenarios/incident-v2.schema.json'
+    schema_v2 = v2_schema_path.read_bytes() if v2_schema_path.is_file() else None
     endpoint = f"/api/v1/incidents/{manifest['incidentId']}/workspace"
 
     if drill and (offline or host not in ('localhost','127.0.0.1')):
@@ -112,7 +114,15 @@ def create_server(directory=DEFAULT_DIST, host='127.0.0.1', port=5212, offline=F
 
         def do_GET(self):
             path = urlsplit(self.path).path
-            payload = packet if path == endpoint else schema if path == '/api/v1/schema/incident-v1' else None
+            payload = (
+                packet
+                if path == endpoint
+                else schema
+                if path == '/api/v1/schema/incident-v1'
+                else schema_v2
+                if path == '/api/v1/schema/incident-v2'
+                else None
+            )
             if drill and path == '/api/drill/public':
                 with lock:
                     payload = json.dumps(public_summary()).encode()

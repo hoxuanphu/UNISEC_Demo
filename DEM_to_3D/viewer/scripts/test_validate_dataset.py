@@ -166,6 +166,42 @@ class PreparedDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'size mismatch'):
             self.run_validator()
 
+    def test_v2_manifest_supports_epsg_32649_and_rejects_cross_asset_crs_mismatch(self):
+        meta_bytes = json.dumps({
+            'crs': {'authority': 'EPSG', 'code': 32649},
+            'mesh': {'file': 'terrain.glb'},
+            'grid': {'file': 'terrain.grid.bin'}
+        }).encode()
+        (self.canonical / 'terrain.terrain.json').write_bytes(meta_bytes)
+        self.manifest['schemaVersion'] = 2
+        self.manifest['crs'] = 'EPSG:32649'
+        self.manifest['terrain']['metadata'].update(
+            byteLength=len(meta_bytes), sha256=hashlib.sha256(meta_bytes).hexdigest()
+        )
+        folder = self.public / 'scenarios' / 'utm49'
+        folder.mkdir(parents=True, exist_ok=True)
+        packet_bytes = json.dumps({'schemaVersion': 2, 'crs': 'EPSG:32649', 'incident': {'id': 'fixture'}}).encode()
+        (folder / 'incident.json').write_bytes(packet_bytes)
+        self.manifest['workspace'] = {
+            'url': '/scenarios/utm49/incident.json',
+            'byteLength': len(packet_bytes),
+            'sha256': hashlib.sha256(packet_bytes).hexdigest()
+        }
+        net_bytes = json.dumps({'schemaVersion': 2, 'crs': 'EPSG:32649'}).encode()
+        (folder / 'local-network.json').write_bytes(net_bytes)
+        self.manifest['roadNetwork'] = {
+            'url': '/scenarios/utm49/local-network.json',
+            'byteLength': len(net_bytes),
+            'sha256': hashlib.sha256(net_bytes).hexdigest()
+        }
+        self.run_validator(prepare=True)
+
+        bad_net = json.dumps({'schemaVersion': 1, 'crs': 'EPSG:32648'}).encode()
+        (folder / 'local-network.json').write_bytes(bad_net)
+        self.manifest['roadNetwork'].update(byteLength=len(bad_net), sha256=hashlib.sha256(bad_net).hexdigest())
+        with self.assertRaisesRegex(SystemExit, 'CRS'):
+            self.run_validator()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,3 +1,4 @@
+import { isSupportedProjectedCrs } from '../geo/projection/projector';
 import { readResponse } from '../shared/http/readResponse';
 
 export type ScenarioAsset = {
@@ -15,7 +16,7 @@ export type TerrainAssets = {
 };
 
 export type ScenarioManifest = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   datasetVersion: string;
   dataKind: 'synthetic' | 'historical' | 'operational';
   reviewStatus: 'draft' | 'reviewed' | 'published';
@@ -91,7 +92,9 @@ function requireTerrain(value: Record<string, unknown>, field: string): TerrainA
 }
 
 export function validateScenarioManifest(value: unknown): ScenarioManifest {
-  if (!isRecord(value) || value.schemaVersion !== 1) throw new Error('Unsupported scenario manifest version');
+  if (!isRecord(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2))
+    throw new Error('Unsupported scenario manifest version');
+  const schemaVersion = value.schemaVersion;
   const datasetVersion = requireString(value.datasetVersion, 'datasetVersion');
   const incidentId = requireString(value.incidentId, 'incidentId');
   const snapshotAt = requireString(value.snapshotAt, 'snapshotAt');
@@ -101,7 +104,9 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     !Number.isFinite(Date.parse(snapshotAt))
   )
     throw new Error('Invalid manifest: snapshotAt');
-  if (!/^EPSG:\d+$/.test(crs)) throw new Error('Invalid manifest: crs');
+  if (!isSupportedProjectedCrs(crs) || (schemaVersion === 1 && crs !== 'EPSG:32648')) {
+    throw new Error('Invalid manifest: crs');
+  }
   if (value.dataKind !== 'synthetic' && value.dataKind !== 'historical' && value.dataKind !== 'operational') {
     throw new Error('Invalid manifest: dataKind');
   }
@@ -130,7 +135,7 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
   ].map((asset) => asset.url);
   if (new Set(terrainUrls).size !== terrainUrls.length) throw new Error('Invalid manifest: duplicate terrain URLs');
   return {
-    schemaVersion: 1,
+    schemaVersion,
     datasetVersion,
     dataKind: value.dataKind,
     reviewStatus: value.reviewStatus,

@@ -1,5 +1,6 @@
 import type { ScenarioAsset } from '../../data/scenarioManifest';
 import { verifiedAssetBytes } from '../../data/ScenarioRepository';
+import { dataCrs, isSupportedProjectedCrs } from '../../geo/projection';
 
 /** Display renderings of prepared EO scenes. They support interpretation; they are not analysis results. */
 type Bounds = [number, number, number, number];
@@ -65,7 +66,7 @@ function overview(value: unknown, base: string, field: string): Overview {
   return width > 0 ? { overview: { ...file, width } } : fail(`${field}.width`);
 }
 
-function raster(value: unknown, base: string, field: string): ImageryRaster {
+function raster(value: unknown, base: string, field: string, expectedCrs: string): ImageryRaster {
   if (!isRecord(value) || !isRecord(value.terrain) || !isRecord(value.web)) return fail(field);
   const bounds = value.terrain.bounds,
     latLng = value.web.latLngBounds;
@@ -82,7 +83,7 @@ function raster(value: unknown, base: string, field: string): ImageryRaster {
     pair.map((v, j) => finite(v, `${field}.web.latLngBounds.${i}.${j}`))
   );
   if (north <= south || east <= west || Math.abs(north) > 85 || Math.abs(east) > 180) fail(`${field}.web.latLngBounds`);
-  if (value.terrain.crs !== 'EPSG:32648') fail(`${field}.terrain.crs`);
+  if (value.terrain.crs !== expectedCrs) fail(`${field}.terrain.crs`);
   return {
     terrain: {
       ...asset(value.terrain, base, `${field}.terrain`),
@@ -101,7 +102,12 @@ function raster(value: unknown, base: string, field: string): ImageryRaster {
   };
 }
 
-export function validateImageryCatalog(value: unknown, catalogUrl: string): AnalysisLayer[] {
+export function validateImageryCatalog(
+  value: unknown,
+  catalogUrl: string,
+  expectedCrs: string = dataCrs
+): AnalysisLayer[] {
+  if (!isSupportedProjectedCrs(expectedCrs)) return fail('crs');
   const base = catalogUrl.slice(0, catalogUrl.lastIndexOf('/') + 1);
   if (!isRecord(value) || !Array.isArray(value.layers) || !value.layers.length) return fail('layers');
   const layers = value.layers.map((layer, index): AnalysisLayer => {
@@ -115,13 +121,13 @@ export function validateImageryCatalog(value: unknown, catalogUrl: string): Anal
         id,
         name,
         kind: 'optical',
-        ...(layer.mosaic === undefined ? {} : { mosaic: raster(layer.mosaic, base, `${id}.mosaic`) }),
+        ...(layer.mosaic === undefined ? {} : { mosaic: raster(layer.mosaic, base, `${id}.mosaic`, expectedCrs) }),
         parts: (layer.parts as unknown[]).map((part, p) => {
           if (!isRecord(part)) return fail(`${id}.parts.${p}`);
           const acquired = text(part.acquired, `${id}.parts.${p}.acquired`);
           if (!Number.isFinite(Date.parse(acquired))) fail(`${id}.parts.${p}.acquired`);
           return {
-            ...raster(part, base, `${id}.parts.${p}`),
+            ...raster(part, base, `${id}.parts.${p}`, expectedCrs),
             id: text(part.id, `${id}.parts.${p}.id`),
             acquired,
             source: text(part.source, `${id}.parts.${p}.source`),
@@ -142,15 +148,15 @@ export function validateImageryCatalog(value: unknown, catalogUrl: string): Anal
       };
       const acquired = text(layer.acquired, `${id}.acquired`);
       if (!Number.isFinite(Date.parse(acquired))) fail(`${id}.acquired`);
-      const modes: SarLayer['modes'] = { vv: raster(layer.modes.vv, base, `${id}.modes.vv`) };
+      const modes: SarLayer['modes'] = { vv: raster(layer.modes.vv, base, `${id}.modes.vv`, expectedCrs) };
       const rangesDb: SarLayer['rangesDb'] = { vv: range('vv') };
       if (layer.modes.vh !== undefined) {
-        modes.vh = raster(layer.modes.vh, base, `${id}.modes.vh`);
+        modes.vh = raster(layer.modes.vh, base, `${id}.modes.vh`, expectedCrs);
         rangesDb.vh = range('vh');
       }
       if (layer.modes.rgb !== undefined) {
         if (!modes.vh) fail(`${id}.modes.rgb requires VH`);
-        modes.rgb = raster(layer.modes.rgb, base, `${id}.modes.rgb`);
+        modes.rgb = raster(layer.modes.rgb, base, `${id}.modes.rgb`, expectedCrs);
         rangesDb.ratio = range('ratio');
       }
       return {
@@ -173,9 +179,17 @@ export function validateImageryCatalog(value: unknown, catalogUrl: string): Anal
   return layers;
 }
 
-export async function loadImageryCatalog(asset: ScenarioAsset, signal: AbortSignal): Promise<AnalysisLayer[]> {
+export async function loadImageryCatalog(
+  asset: ScenarioAsset,
+  signal: AbortSignal,
+  expectedCrs: string = dataCrs
+): Promise<AnalysisLayer[]> {
   const bytes = await verifiedAssetBytes(asset, signal);
-  return validateImageryCatalog(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), asset.url);
+  return validateImageryCatalog(
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+    asset.url,
+    expectedCrs
+  );
 }
 
 /** The rasters drawn for a selection. Optical layers prefer the seamless display mosaic, retaining all scene provenance; SAR draws its chosen mode. */

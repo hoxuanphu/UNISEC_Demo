@@ -11,7 +11,7 @@ import {
 } from './analysisImagery';
 
 /** Prepared EO catalog plus the viewer's current choice; shared by the response map and GIS editing. */
-export function useAnalysisImagery(asset: ScenarioAsset | undefined) {
+export function useAnalysisImagery(asset: ScenarioAsset | undefined, expectedCrs?: string) {
   const [balanceBasemap, setBalanceBasemap] = useState(true);
   const [catalogState, setCatalogState] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
   const [attempt, setAttempt] = useState(0);
@@ -33,7 +33,7 @@ export function useAnalysisImagery(asset: ScenarioAsset | undefined) {
     }
     setCatalogState('loading');
     const run = new AbortController();
-    loadImageryCatalog(asset, run.signal).then(
+    loadImageryCatalog(asset, run.signal, expectedCrs).then(
       (catalog) => {
         if (run.signal.aborted) return;
         setLayers(catalog);
@@ -48,7 +48,7 @@ export function useAnalysisImagery(asset: ScenarioAsset | undefined) {
       }
     );
     return () => run.abort();
-  }, [asset?.url, asset?.sha256, attempt]);
+  }, [asset, expectedCrs, attempt]);
   const rasters = useMemo(() => selectedRasters(layers, selection), [layers, selection.layer, selection.sarMode]);
   const resetSelection = () => {
     chosen.current = false;

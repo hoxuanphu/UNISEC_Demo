@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { verifiedAssetBytes } from '../../data/ScenarioRepository';
 import type { ScenarioAsset } from '../../data/scenarioManifest';
+import { createProjector, type ProjectedPoint } from '../../geo/projection/projector';
 
-/** People the resident app last located at one group of field huts. Simulated for the Chế Tạo demo. */
+/** People the resident app last located at one group of field huts. Simulated for the demo. */
 export type PresenceCluster = {
   id: string;
   name: [vi: string, en: string];
@@ -28,13 +29,55 @@ export type ResidentPresence = {
   clusters: PresenceCluster[];
 };
 
+export type PresenceAoiBounds = {
+  crs: string;
+  aoiPoints: readonly ProjectedPoint[];
+  /** Catchment margin around the incident AOI in projected metres (default 5 km). */
+  marginM?: number;
+};
+
+const DEFAULT_AOI_MARGIN_M = 5000;
 const text = (value: unknown, max = 200) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every((item) => text(item));
 const count = (value: unknown, max: number) =>
   Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
 
-export function validateResidentPresence(value: unknown): ResidentPresence {
+function makeLocationCheck(bounds?: PresenceAoiBounds): (latitude: number, longitude: number) => boolean {
+  const validGeo = (latitude: number, longitude: number) =>
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180;
+  if (!bounds || !bounds.aoiPoints.length) return validGeo;
+  const projector = createProjector(bounds.crs);
+  const margin = bounds.marginM ?? DEFAULT_AOI_MARGIN_M;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const p of bounds.aoiPoints) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return (latitude: number, longitude: number) => {
+    if (!validGeo(latitude, longitude)) return false;
+    const projected = projector.toProjected(latitude, longitude);
+    return (
+      projected.x >= minX - margin &&
+      projected.x <= maxX + margin &&
+      projected.y >= minY - margin &&
+      projected.y <= maxY + margin
+    );
+  };
+}
+
+export function validateResidentPresence(value: unknown, bounds?: PresenceAoiBounds): ResidentPresence {
   const d = value as ResidentPresence;
+  const inBounds = makeLocationCheck(bounds);
   if (
     !d ||
     d.schemaVersion !== 1 ||
@@ -48,12 +91,7 @@ export function validateResidentPresence(value: unknown): ResidentPresence {
         text(c.id, 64) &&
         pair(c.name) &&
         (c.need === undefined || pair(c.need)) &&
-        Number.isFinite(c.longitude) &&
-        c.longitude > 104 &&
-        c.longitude < 104.12 &&
-        Number.isFinite(c.latitude) &&
-        c.latitude > 21.65 &&
-        c.latitude < 21.79 &&
+        inBounds(c.latitude, c.longitude) &&
         count(c.households, 500) &&
         count(c.people, 5000) &&
         count(c.devices, 5000) &&
@@ -68,14 +106,7 @@ export function validateResidentPresence(value: unknown): ResidentPresence {
           (Array.isArray(c.reportedCuts) &&
             c.reportedCuts.length <= 20 &&
             c.reportedCuts.every(
-              (r) =>
-                Number.isFinite(r.longitude) &&
-                r.longitude > 104 &&
-                r.longitude < 104.12 &&
-                Number.isFinite(r.latitude) &&
-                r.latitude > 21.65 &&
-                r.latitude < 21.79 &&
-                Number.isFinite(Date.parse(r.reportedAt))
+              (r) => inBounds(r.latitude, r.longitude) && Number.isFinite(Date.parse(r.reportedAt))
             )))
     )
   )
@@ -84,21 +115,25 @@ export function validateResidentPresence(value: unknown): ResidentPresence {
 }
 
 /** Optional: without it the workspace simply shows no household alerts. */
-export function useResidentPresence(asset?: ScenarioAsset): ResidentPresence | null {
+export function useResidentPresence(asset?: ScenarioAsset, bounds?: PresenceAoiBounds): ResidentPresence | null {
   const [presence, setPresence] = useState<ResidentPresence | null>(null);
+  const crs = bounds?.crs;
+  const aoiPoints = bounds?.aoiPoints;
+  const marginM = bounds?.marginM;
   useEffect(() => {
     setPresence(null);
     if (!asset) return;
     const controller = new AbortController();
+    const aoiBounds = crs && aoiPoints ? { crs, aoiPoints, marginM } : undefined;
     void verifiedAssetBytes(asset, controller.signal)
       .then((bytes) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
       .then((value) => {
-        if (!controller.signal.aborted) setPresence(validateResidentPresence(value));
+        if (!controller.signal.aborted) setPresence(validateResidentPresence(value, aoiBounds));
       })
       .catch(() => {
         if (!controller.signal.aborted) setPresence(null);
       });
     return () => controller.abort();
-  }, [asset?.url, asset?.sha256, asset?.byteLength]);
+  }, [asset, crs, aoiPoints, marginM]);
   return presence;
 }

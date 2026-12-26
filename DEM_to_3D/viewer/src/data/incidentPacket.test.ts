@@ -127,4 +127,33 @@ describe('incident data boundary', () => {
     fetch.mockImplementation(async () => Response.json({ ...packet(), hazards: [] }));
     await expect(repository.load()).rejects.toThrow('unknown hazard');
   });
+  it('supports schema v2 packets with EPSG:32649 over prepared and API repositories while keeping v1 pinned to EPSG:32648', async () => {
+    const v1WrongCrs = { ...packet(), crs: 'EPSG:32649' };
+    expect(() => validateIncidentPacket(v1WrongCrs)).toThrow();
+
+    const v2 = { ...packet(), schemaVersion: 2 as const, crs: 'EPSG:32649' };
+    const validated = validateIncidentPacket(v2);
+    expect(validated.schemaVersion).toBe(2);
+    expect(validated.crs).toBe('EPSG:32649');
+
+    const v2Unsupported = { ...v2, crs: 'EPSG:4326' };
+    expect(() => validateIncidentPacket(v2Unsupported)).toThrow(/crs/i);
+
+    const bytes = new TextEncoder().encode(JSON.stringify(v2));
+    const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(bytes))
+    );
+    const prepared = await preparedRepository({
+      url: '/v2/incident.json',
+      byteLength: bytes.byteLength,
+      sha256
+    }).load();
+    expect(prepared.crs).toBe('EPSG:32649');
+    const api = await apiRepository('http://localhost:8000', v2.incident.id).load();
+    expect(api.crs).toBe('EPSG:32649');
+  });
 });

@@ -120,7 +120,7 @@ export function CitizenWorkspace({
   const mapPlaceId = mapSelection?.kind === 'place' ? mapSelection.id : null;
   const fieldPhotos = usePreparedPhotos(manifest?.fieldPhotos);
   const [layerOptions, setLayerOptions] = useState({ landslide: true, status: true, communities: true, imagery: true });
-  const analysisImagery = useAnalysisImagery(manifest?.analysisImagery);
+  const analysisImagery = useAnalysisImagery(manifest?.analysisImagery, manifest?.crs ?? packet.crs);
   // The Planet scene is brighter and greener than the basemap; tone the basemap to it, as the coordinator map does.
   const analysisDisplay = useMemo(
     () => ({

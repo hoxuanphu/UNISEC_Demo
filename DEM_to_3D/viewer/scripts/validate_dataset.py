@@ -57,15 +57,16 @@ def embedded_image(path: Path) -> bytes:
 
 def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
     if manifest_path is None:
-        bundled_schema = PUBLIC.parent / 'src' / 'data' / 'incident-v1.schema.json'
-        public_schema = PUBLIC / 'scenarios' / 'incident-v1.schema.json'
-        if not bundled_schema.is_file() or not public_schema.is_file() or bundled_schema.read_bytes() != public_schema.read_bytes():
-            fail('bundled and public incident schemas differ')
+        for schema_name in ('incident-v1.schema.json', 'incident-v2.schema.json'):
+            bundled_schema = PUBLIC.parent / 'src' / 'data' / schema_name
+            public_schema = PUBLIC / 'scenarios' / schema_name
+            if not bundled_schema.is_file() or not public_schema.is_file() or bundled_schema.read_bytes() != public_schema.read_bytes():
+                fail(f'bundled and public {schema_name} differ')
     selected = manifest_path if manifest_path is not None else workspace_manifest_path(PUBLIC)[0]
     manifest = json.loads(selected.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
         fail("manifest must be an object")
-    if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
+    if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] not in (1, 2):
         fail("unsupported manifest version")
     if manifest.get("dataKind") not in {"synthetic", "historical", "operational"}:
         fail("invalid data kind")
@@ -142,7 +143,10 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
         additional_asset(manifest['residentPresence'], 'residentPresence', r'/scenarios/[A-Za-z0-9._/-]+/resident-presence\.json')
 
     if manifest.get('roadNetwork') is not None:
-        additional_asset(manifest['roadNetwork'], 'roadNetwork', r'/scenarios/[A-Za-z0-9._/-]+/local-network\.json')
+        net_path = additional_asset(manifest['roadNetwork'], 'roadNetwork', r'/scenarios/[A-Za-z0-9._/-]+/local-network\.json')
+        net_data = json.loads(net_path.read_text(encoding='utf-8'))
+        if net_data.get('crs') != manifest['crs']:
+            fail('roadNetwork CRS mismatch')
 
     if manifest.get('fieldPhotos') is not None:
         catalog_path = additional_asset(manifest['fieldPhotos'], 'fieldPhotos', r'/scenarios/[A-Za-z0-9._/-]+/photos\.json')
@@ -172,6 +176,8 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
                 item = raster.get(view)
                 if not isinstance(item, dict):
                     fail('invalid analysis imagery file')
+                if view == 'terrain' and 'crs' in item and item['crs'] != manifest['crs']:
+                    fail('analysisImagery CRS mismatch')
                 for file in (item, item['overview']) if 'overview' in item else (item,):
                     if not isinstance(file, dict) or not re.fullmatch(r'[a-z0-9.-]+\.webp', str(file.get('url', ''))):
                         fail('invalid analysis imagery file')
@@ -234,6 +240,9 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
         packet_path = PUBLIC / packet['url'].lstrip('/')
         if error := check_asset(packet_path, packet):
             fail(error)
+        packet_data = json.loads(packet_path.read_text(encoding='utf-8'))
+        if 'crs' in packet_data and packet_data['crs'] != manifest['crs']:
+            fail('workspace CRS mismatch')
         assets['workspace'] = packet_path
 
     # Validate metadata from the canonical source before writing generated files.
@@ -241,6 +250,10 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
     metadata = json.loads(metadata_source.read_text(encoding="utf-8"))
     if manifest["crs"] != f"{metadata['crs']['authority']}:{metadata['crs']['code']}":
         fail("terrain CRS mismatch")
+    if not re.fullmatch(r"EPSG:(326(0[1-9]|[1-5][0-9]|60)|327(0[1-9]|[1-5][0-9]|60))", manifest["crs"]):
+        fail("unsupported CRS")
+    if manifest["schemaVersion"] == 1 and manifest["crs"] != "EPSG:32648":
+        fail("v1 manifest requires EPSG:32648")
     if metadata["mesh"]["file"] != assets["glb"].name:
         fail("mesh reference mismatch")
     if metadata["grid"]["file"] != assets["grid"].name:
