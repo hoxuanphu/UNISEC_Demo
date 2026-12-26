@@ -2,7 +2,12 @@ import { areaResponsePriority } from '../domain/landslides/responsePriority';
 import type { GeometryRecord } from '../geo/vector/types';
 import { routeProposalOf } from '../features/tracking/residentGuidance';
 import { GuidanceDialog } from '../features/tracking/GuidanceDialog';
-import { planDispatch, type DispatchTarget } from '../features/tracking/dispatchOrders';
+import {
+  dispatchOrderRoute,
+  dispatchTeamId,
+  planDispatch,
+  type DispatchTarget
+} from '../features/tracking/dispatchOrders';
 import { MapOverview } from '../features/map/MapOverview';
 import { ResidentDeviceList, ResidentDeviceDetail } from '../features/tracking/ResidentDevices';
 import { LocalAreaCard } from '../features/route-film/LocalAreaCard';
@@ -605,9 +610,12 @@ export function ResponseWorkspace({
       return;
     }
     const result = await rescueDispatch.dispatch(target);
-    if (result === 'ok' && (await guidance.issue(target, null, identity.name)) !== 'saved') {
-      showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
-      return;
+    if (result === 'ok') {
+      setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
+      if ((await guidance.issue(target, null, identity.name)) !== 'saved') {
+        showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
+        return;
+      }
     }
     showToast(
       result === 'ok'
@@ -625,6 +633,7 @@ export function ResponseWorkspace({
     const order = createRescueDispatchOrder(option, target, Date.now());
     const result = await rescueDispatch.dispatchCustom(order);
     if (result === 'ok') {
+      setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
       rescueApproaches.clear();
       roadJourney.setOpen(false);
       if ((await guidance.issue(target, null, identity.name)) !== 'saved') {
@@ -906,6 +915,14 @@ export function ResponseWorkspace({
     return selectAccessRoute(selectedRoutePair, selectedRouteType);
   }, [selectedRoutePair, selectedRouteType]);
 
+  const activeDispatchRoute = useMemo(
+    () =>
+      !historical && rescueDispatch.busy && rescueDispatch.order
+        ? dispatchOrderRoute(rescueDispatch.order, journeyRoads)
+        : null,
+    [historical, rescueDispatch.busy, rescueDispatch.order, journeyRoads]
+  );
+
   const mapTerrain = useMemo(
     () =>
       models[0]?.metadata && models[0]?.grid && models[0]?.gridBuffer
@@ -1120,6 +1137,11 @@ export function ResponseWorkspace({
     if (otherMapTool && journey.open) journey.setOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherMapTool]);
+  const displayedRoute = journey.open
+    ? journey.route
+    : view === 'priority' && selectedCommunityId && selectedDeviceId !== dispatchTeamId
+      ? activeRoute
+      : (activeDispatchRoute ?? activeRoute);
   const profileTarget = useMemo(() => {
     if (journey.open && journey.route) return journey.route;
     if (gisCard && savedRouteOf(gisCard)) {
@@ -1131,10 +1153,23 @@ export function ResponseWorkspace({
           points
         };
     }
-    return selectedObjectId?.startsWith('road:')
-      ? (roads.find((road) => `road:${road.id}` === selectedObjectId) ?? null)
-      : (activeRoute?.segs.find((road) => road.id === navigation.routeSectionId) ?? activeRoute);
-  }, [selectedObjectId, roads, activeRoute, navigation.routeSectionId, journey.open, journey.route, gisCard]);
+    if (selectedObjectId?.startsWith('road:'))
+      return roads.find((road) => `road:${road.id}` === selectedObjectId) ?? null;
+    const communityTarget = activeRoute?.segs.find((road) => road.id === navigation.routeSectionId) ?? activeRoute;
+    return selectedDeviceId === dispatchTeamId
+      ? (activeDispatchRoute ?? communityTarget)
+      : (communityTarget ?? activeDispatchRoute);
+  }, [
+    selectedObjectId,
+    selectedDeviceId,
+    roads,
+    activeRoute,
+    activeDispatchRoute,
+    navigation.routeSectionId,
+    journey.open,
+    journey.route,
+    gisCard
+  ]);
   const { analysisTerrain, routeProfile, focusPoint } = useRouteTerrainAnalysis(
     analysisModels,
     scenarioTerrainCompatible ? profileTarget : null,
@@ -2027,7 +2062,7 @@ export function ResponseWorkspace({
                         roads,
                         contextRoads: localNetwork.network?.roads,
                         roadAreaLinks,
-                        selectedRoute: journey.open ? journey.route : activeRoute,
+                        selectedRoute: displayedRoute,
                         selectedCommunityId: gisCard || view !== 'priority' ? null : selectedCommunityId,
                         selectedObjectId: localRoad ? `road:${localRoad.id}` : gisCard ? null : selectedObjectId,
                         layers,
@@ -2089,7 +2124,7 @@ export function ResponseWorkspace({
                             roads: roads,
                             contextRoads: localNetwork.network?.roads,
                             roadAreaLinks,
-                            selectedRoute: journey.open ? journey.route : activeRoute,
+                            selectedRoute: displayedRoute,
                             selectedCommunityId: gisCard || view !== 'priority' ? null : selectedCommunityId,
                             selectedObjectId: localRoad ? `road:${localRoad.id}` : gisCard ? null : selectedObjectId,
                             layers: layers,
@@ -2349,7 +2384,7 @@ export function ResponseWorkspace({
             layersOpen={activeDialog === 'layers'}
             layers={scenarioTerrainCompatible ? layers : {}}
             hazards={scenarioTerrainCompatible ? hazards : []}
-            hasSelectedRoute={scenarioTerrainCompatible && Boolean(activeRoute)}
+            hasSelectedRoute={scenarioTerrainCompatible && Boolean(displayedRoute)}
             hasHLZData={scenarioTerrainCompatible && responseSites.some((site) => site.kind === 'hlz')}
             measuring={measurementOpen}
             drawing={drawOpen}
@@ -2527,7 +2562,7 @@ export function ResponseWorkspace({
               onAppearance={setLayerAppearance}
               hasFloodData={hazards.some((hazard) => hazard.kind === 'flood')}
               hasHLZData={responseSites.some((site) => site.kind === 'hlz')}
-              hasSelectedRoute={Boolean(activeRoute)}
+              hasSelectedRoute={Boolean(displayedRoute)}
               hasIncidentLayers={scenarioTerrainCompatible}
               areaCount={
                 historical ? 0 : gis.records.filter((record) => record.visible && landslideAreaOf(record)).length

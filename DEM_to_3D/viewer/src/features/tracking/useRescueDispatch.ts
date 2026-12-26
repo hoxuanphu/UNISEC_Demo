@@ -1,5 +1,5 @@
 import { storageKeys } from '../../shared/storage/storageKeys';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { LocalNetwork } from '../../data/localNetwork';
 import type { RoadSegment } from '../../types/dear';
 import { useRecord } from '../../shared/hooks/useRecord';
@@ -7,6 +7,7 @@ import { browserRecordStore, type SaveResult } from '../../shared/storage/record
 import type { RescueBase } from './rescueBase';
 import type { DevicePosition, LocationFeed } from './deviceFeed';
 import {
+  dispatchBusy,
   dispatchPosition,
   planDispatch,
   restoreDispatch,
@@ -15,6 +16,7 @@ import {
 } from './dispatchOrders';
 
 const noRoads: RoadSegment[] = [];
+const emptySubscribe = () => () => {};
 /** The current rescue order of one road network, shared by coordinator and resident windows. */
 export const dispatchStore = (networkId: string, roads: RoadSegment[], bases: readonly RescueBase[]) =>
   browserRecordStore<DispatchOrder | null>({
@@ -65,7 +67,7 @@ export function useRescueDispatch(network: LocalNetwork | null, bases: readonly 
     if (!network) return 'no-route';
     let result = 'ok' as 'ok' | 'busy' | 'no-route';
     const saved = await store.update((latest) => {
-      if (latest && (!latest.recalledAt || dispatchPosition(latest, network.roads, Date.now())?.state !== 'arrived')) {
+      if (dispatchBusy(latest, network.roads, Date.now())) {
         result = 'busy';
         return null;
       }
@@ -79,7 +81,7 @@ export function useRescueDispatch(network: LocalNetwork | null, bases: readonly 
     if (!network) return 'storage-error';
     let result = 'ok' as 'ok' | 'busy';
     const saved = await store.update((latest) => {
-      if (latest && (!latest.recalledAt || dispatchPosition(latest, network.roads, Date.now())?.state !== 'arrived')) {
+      if (dispatchBusy(latest, network.roads, Date.now())) {
         result = 'busy';
         return null;
       }
@@ -92,8 +94,9 @@ export function useRescueDispatch(network: LocalNetwork | null, bases: readonly 
     order && !order.recalledAt
       ? store.update((latest) => (latest?.id === order.id ? { ...latest, recalledAt: Date.now() } : null))
       : 'refused';
-  const busy = Boolean(
-    network && order && (!order.recalledAt || dispatchPosition(order, network.roads, Date.now())?.state !== 'arrived')
+  // Reread on every feed tick, so a recalled team becomes available as soon as it is back.
+  const busy = useSyncExternalStore(feed?.subscribe ?? emptySubscribe, () =>
+    network ? dispatchBusy(order, network.roads, Date.now()) : false
   );
   return { recall, order, busy, feed: feed as LocationFeed | null, dispatch, dispatchCustom };
 }

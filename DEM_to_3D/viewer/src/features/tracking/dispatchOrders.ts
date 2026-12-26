@@ -1,11 +1,12 @@
 import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
 import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
-import { isRoadCutOff } from '../../domain/roads/roadConditions';
+import { isRoadCutOff, routeStatus } from '../../domain/roads/roadConditions';
 import { journeyRoadIds } from '../../domain/roads/roadSections';
 import { measure, deviceSpeeds, deviceTimeLapse, type DevicePosition } from './deviceFeed';
 import { walkMetresPerSecond } from '../../domain/roads/travelSpeed';
+import { projectedPathLength } from '../../geo/pathGeometry';
 import { simulationPoint } from '../routes/routeSimulation';
-import type { RoadSegment } from '../../types/dear';
+import type { RoadSegment, ScenarioRoute } from '../../types/dear';
 import type { RescueBase } from './rescueBase';
 type Point = { x: number; y: number };
 export type DispatchTarget = { id: string; name: [string, string]; point: Point };
@@ -219,5 +220,72 @@ export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now
     targetName: order.target.name,
     missionId: 'dispatch:' + order.id,
     source: 'scenario'
+  };
+}
+
+/** The team takes no new order until it has been recalled and is back at its assembly point. */
+export function dispatchBusy(order: DispatchOrder | null, roads: RoadSegment[], now: number): boolean {
+  if (!order) return false;
+  if (!order.recalledAt) return true;
+  const position = dispatchPosition(order, roads, now);
+  return position !== null && position.state !== 'arrived';
+}
+
+/** The mapped-road leg cut into one section per road, each keeping that road's current condition. */
+function dispatchRoadSections(order: DispatchOrder, roads: RoadSegment[]): RoadSegment[] {
+  const used = roads.filter((road) => order.roadIds.includes(road.id));
+  const runs: Array<{ road: RoadSegment; points: Point[] }> = [];
+  let current: (typeof runs)[number] | null = null;
+  for (let i = 1; i < order.points.length; i++) {
+    const a = order.points[i - 1],
+      b = order.points[i];
+    if (gap(a, b) < 1e-6) continue;
+    const anchor = nearestRoadAnchor(used, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 3);
+    const road = used.find((item) => item.id === anchor?.roadId);
+    if (!road) current = null;
+    else if (current?.road.id === road.id) current.points.push(b);
+    else {
+      current = { road, points: [a, b] };
+      runs.push(current);
+    }
+  }
+  return runs.map(({ road, points }, index) => ({
+    ...road,
+    id: `dispatch-road:${order.id}:${index}`,
+    sourceRoadId: road.id,
+    len: projectedPathLength(points) / 1000,
+    points
+  }));
+}
+
+/** Build a ScenarioRoute for an active dispatch order so 2D and 3D maps keep showing
+ * both the mapped-road leg and terrain-following continuation while the team moves. */
+export function dispatchOrderRoute(order: DispatchOrder, roads: RoadSegment[]): ScenarioRoute | null {
+  const segs = order.terrainOnly ? [] : dispatchRoadSections(order, roads);
+  const terrain = order.terrainOnly ? order.points : order.approachPoints;
+  const approaches: NonNullable<ScenarioRoute['approaches']> =
+    terrain && terrain.length >= 2
+      ? [
+          {
+            side: 'terrain',
+            // The order keeps the path only; its grade and climb are not stored.
+            path: { points: terrain, lengthM: projectedPathLength(terrain), maxGrade: 0, ascentM: 0, descentM: 0 }
+          }
+        ]
+      : [];
+  const points = [...order.points, ...(order.terrainOnly ? [] : (order.approachPoints ?? []))].filter(
+    (point, i, all) => !i || gap(all[i - 1], point) >= 1e-6
+  );
+  if (points.length < 2 || (!segs.length && !approaches.length)) return null;
+  return {
+    id: `dispatch-route:${order.id}`,
+    communityId: '',
+    type: 'candidate',
+    name: order.routeLabel ?? ['Tuyến đội cứu hộ 05', 'Rescue team 05 route'],
+    points,
+    segs,
+    status: routeStatus({ status: 'open', segs }),
+    lengthKm: projectedPathLength(points) / 1000,
+    ...(approaches.length ? { approaches } : {})
   };
 }

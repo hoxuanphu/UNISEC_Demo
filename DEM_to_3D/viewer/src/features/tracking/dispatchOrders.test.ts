@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadSegment } from '../../types/dear';
-import { planDispatch, restoreDispatch, dispatchPosition } from './dispatchOrders';
+import { planDispatch, restoreDispatch, dispatchPosition, dispatchOrderRoute, dispatchBusy } from './dispatchOrders';
+import { routeRoadDisplay } from '../../terrain/routeRoadDisplay';
 import { createDeviceFeed, buildDevicePlans, deviceTimeLapse } from './deviceFeed';
 import localData from '../../../public/scenarios/che-tao/local-network.json';
 import incidentData from '../../../public/scenarios/che-tao/v0.3/incident.json';
@@ -101,5 +102,72 @@ describe('rescue dispatch', () => {
       feed.getSnapshot().filter((device) => device.role === 'resident' && !device.missionId && !device.closureRoadId)
         .length
     ).toBeLessThanOrEqual(2);
+  });
+  it('builds a displayable ScenarioRoute for road, hybrid road+terrain, and terrain-only dispatch orders', () => {
+    const roads = [road('local-r')];
+    const roadOrder = planDispatch(roads, [base], target, 1000)!;
+    const roadRoute = dispatchOrderRoute(roadOrder, roads)!;
+    expect(roadRoute).not.toBeNull();
+    expect(roadRoute.segs).toHaveLength(1);
+    expect(roadRoute.segs[0].sourceRoadId).toBe('local-r');
+    expect(roadRoute.approaches).toBeUndefined();
+    expect(routeRoadDisplay(roads, roadRoute, true).some((item) => item.routeSelected)).toBe(true);
+
+    const hybridOrder = {
+      ...roadOrder,
+      approachPoints: [
+        { x: 900, y: 0 },
+        { x: 950, y: 40 },
+        { x: 1000, y: 80 }
+      ],
+      routeLabel: ['Phương án 1', 'Option 1'] as [string, string]
+    };
+    const hybridRoute = dispatchOrderRoute(hybridOrder, roads)!;
+    expect(hybridRoute.segs).toHaveLength(1);
+    expect(hybridRoute.approaches).toHaveLength(1);
+    expect(hybridRoute.approaches![0].path?.points).toEqual(hybridOrder.approachPoints);
+    expect(hybridRoute.points.at(-1)).toEqual({ x: 1000, y: 80 });
+    expect(hybridRoute.name).toEqual(['Phương án 1', 'Option 1']);
+
+    const terrainOrder = {
+      ...roadOrder,
+      roadIds: [],
+      terrainOnly: true,
+      points: [
+        { x: 0, y: 0 },
+        { x: 300, y: 200 },
+        { x: 600, y: 300 }
+      ]
+    };
+    const terrainRoute = dispatchOrderRoute(terrainOrder, roads)!;
+    expect(terrainRoute.segs).toHaveLength(0);
+    expect(terrainRoute.approaches).toHaveLength(1);
+    expect(terrainRoute.approaches![0].path?.points).toEqual(terrainOrder.points);
+    expect(terrainRoute.status).toBe('open');
+  });
+  it('keeps the condition and identity of every road on a dispatch route', () => {
+    const roads: RoadSegment[] = [road('local-a'), { ...road('local-b', 1000), status: 'uncertain' }];
+    const order = planDispatch(roads, [base], { ...target, point: { x: 1900, y: 0 } }, 1000)!;
+    const route = dispatchOrderRoute(order, roads)!;
+    expect(route.segs.map((seg) => [seg.sourceRoadId, seg.status])).toEqual([
+      ['local-a', 'open'],
+      ['local-b', 'uncertain']
+    ]);
+    expect(route.segs[0].points.at(-1)).toEqual(route.segs[1].points[0]);
+    expect(route.status).toBe('uncertain');
+    expect(routeRoadDisplay(roads, route, true).flatMap((item) => (item.routeSelected ? [item.sourceId] : []))).toEqual(
+      ['local-a', 'local-b']
+    );
+    expect(dispatchOrderRoute(order, [roads[0], { ...roads[1], status: 'blocked' }])!.status).toBe('blocked');
+    expect(dispatchOrderRoute(order, [])).toBeNull();
+  });
+  it('frees the team only after a recall has brought it back', () => {
+    const roads = [road('local-r')],
+      order = planDispatch(roads, [base], target, 1000)!,
+      recalled = { ...order, recalledAt: 6000 };
+    expect(dispatchBusy(null, roads, 6000)).toBe(false);
+    expect(dispatchBusy(order, roads, 1_000_000)).toBe(true);
+    expect(dispatchBusy(recalled, roads, 6500)).toBe(true);
+    expect(dispatchBusy(recalled, roads, 1_000_000)).toBe(false);
   });
 });
