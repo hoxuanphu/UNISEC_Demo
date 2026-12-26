@@ -17,10 +17,11 @@ import { createRescueTrail } from '../features/presence/rescueCoverage';
 import { useResidentPresence } from '../features/presence/residentPresence';
 import { submissionOf } from '../features/access/submissions';
 import { useLocalNetwork } from '../features/routes/networkContext';
-import { rescueBases } from '../features/tracking/rescueBase';
+import { rescueScope } from '../features/tracking/rescueBase';
 import { mergeLocationFeeds, residentDeviceId } from '../features/tracking/residentLocation';
 import { useDeviceFeed } from '../features/tracking/useDeviceFeed';
 import { useRescueDispatch } from '../features/tracking/useRescueDispatch';
+import { approachBarriers, collectReportedLandslidePoints } from '../features/routes/useHouseholdApproach';
 import { useResidentGuidance } from '../features/tracking/useResidentGuidance';
 import { useResidentLocation } from '../features/tracking/useResidentLocation';
 import type { GeometryRecord } from '../geo/vector/types';
@@ -63,15 +64,30 @@ export function useCommuneResponse({
   );
   const journeyRoads = useMemo(() => [...roads, ...(network?.roads ?? [])], [roads, network]);
   // Teams muster at the scenario's assembly points on the commune roads.
-  const bases = useMemo(() => (network ? rescueBases(responseSites, network.roads) : []), [network, responseSites]);
+  const { key: scope, bases } = useMemo(
+    () => rescueScope(responseSites, network, !!manifest?.roadNetwork, packet.datasetVersion),
+    [responseSites, network, manifest?.roadNetwork, packet.datasetVersion]
+  );
   const guidance = useResidentGuidance(network, residentDeviceId, bases);
-  const rescueDispatch = useRescueDispatch(network, bases);
 
   // People the resident app still places at field huts, and whether any road out remains.
   const presence = useResidentPresence(manifest?.residentPresence);
+  const barriers = useMemo(
+    () =>
+      approachBarriers(
+        network,
+        gisRecords,
+        collectReportedLandslidePoints(snapshot.hazards, gisRecords, presence?.clusters)
+      ),
+    [network, gisRecords, snapshot.hazards, presence]
+  );
+  const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
   const households = useMemo(
-    () => (!historical && network && presence ? assessHouseholdAccess(network, presence.clusters) : []),
-    [historical, network, presence]
+    () =>
+      !historical && scope && presence
+        ? assessHouseholdAccess(network ?? { places: [], roads: [] }, presence.clusters)
+        : [],
+    [historical, scope, network, presence]
   );
   // Teams sent to the isolated huts move in the same feed as the other rescue and resident dots.
   const householdTeams = useMemo(
@@ -84,15 +100,23 @@ export function useCommuneResponse({
     () => postEventCoverage(imageryLayers, incident.triggeredAt, incident.asOf),
     [imageryLayers, incident.triggeredAt, incident.asOf]
   );
-  const householdTeamIds = useMemo(() => {
+  const dispatchedHouseholdIds = useMemo(() => {
     const order = rescueDispatch.order;
-    return new Set([
-      ...householdTeams.map((team) => team.householdId),
-      ...(order && !order.recalledAt && order.target.id.startsWith(householdPrefix)
+    return new Set(
+      rescueDispatch.online &&
+        rescueDispatch.busy &&
+        order &&
+        order.phase !== 'pending' &&
+        !order.recalledAt &&
+        order.target.id.startsWith(householdPrefix)
         ? [order.target.id.slice(householdPrefix.length)]
-        : [])
-    ]);
-  }, [householdTeams, rescueDispatch.order]);
+        : []
+    );
+  }, [rescueDispatch.busy, rescueDispatch.order, rescueDispatch.online]);
+  const householdTeamIds = useMemo(
+    () => new Set([...householdTeams.map((team) => team.householdId), ...dispatchedHouseholdIds]),
+    [householdTeams, dispatchedHouseholdIds]
+  );
 
   // Published landslide areas drawn on this road network; their road links can raise checks.
   const areaLinks = useMemo(
@@ -116,11 +140,13 @@ export function useCommuneResponse({
   );
   // People at field huts are relief or verification work alongside the evidence checks.
   const workTasks = useMemo(() => {
-    const unassisted = historical ? [] : householdStatuses(households, imageryCoverage, householdTeamIds, new Set());
+    const unassisted = historical
+      ? []
+      : householdStatuses(households, imageryCoverage, householdTeamIds, new Set(), dispatchedHouseholdIds);
     return [...householdWork(unassisted), ...evidenceWork].sort(
       (a, b) => a.priority - b.priority || a.id.localeCompare(b.id)
     );
-  }, [households, imageryCoverage, householdTeamIds, evidenceWork, historical]);
+  }, [households, imageryCoverage, householdTeamIds, dispatchedHouseholdIds, evidenceWork, historical]);
   const householdViews = useMemo(() => {
     if (historical) return [];
     const assisted = new Set(
@@ -128,8 +154,8 @@ export function useCommuneResponse({
         .filter((task) => task.id.startsWith(householdPrefix) && workState(task, work.entries).status === 'done')
         .map((task) => task.id.slice(householdPrefix.length))
     );
-    return householdStatuses(households, imageryCoverage, householdTeamIds, assisted);
-  }, [historical, households, imageryCoverage, householdTeamIds, workTasks, work.entries]);
+    return householdStatuses(households, imageryCoverage, householdTeamIds, assisted, dispatchedHouseholdIds);
+  }, [historical, households, imageryCoverage, householdTeamIds, dispatchedHouseholdIds, workTasks, work.entries]);
   // Villages as reached from the commune's first assembly point, with the huts around each.
   const villages = useMemo(
     () => (network ? communeVillages(network, householdViews, bases[0]) : []),

@@ -743,6 +743,22 @@
   background: var(--hover);
 }
 
+.rescue-invalid {
+  position: fixed;
+  z-index: 1600;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #8b281d;
+  color: white;
+  padding: 10px 16px;
+  width: min(92vw, 550px);
+  border-radius: 6px;
+}
+.journey-rescue-dispatch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .journey-rescue-plan {
   display: grid;
   gap: 8px;

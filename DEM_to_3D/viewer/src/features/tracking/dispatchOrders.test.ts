@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { RoadSegment } from '../../types/dear';
 import { planDispatch, restoreDispatch, dispatchPosition, dispatchOrderRoute, dispatchBusy } from './dispatchOrders';
 import { routeRoadDisplay } from '../../terrain/routeRoadDisplay';
+import { isTeamOnMission, teamStatus, teamTask } from './RescueTeams';
+import { deviceStatusText } from './trackingOverlay';
 import { createDeviceFeed, buildDevicePlans, deviceTimeLapse } from './deviceFeed';
 import localData from '../../../public/scenarios/che-tao/local-network.json';
 import incidentData from '../../../public/scenarios/che-tao/v0.3/incident.json';
@@ -23,6 +25,15 @@ const road = (id: string, x = 0, y = 0): RoadSegment => ({
 const base = { id: 'base', name: ['Tập kết', 'Base'] as [string, string], projected: { x: 0, y: 0 } };
 const target = { id: 'GPS-AP01', name: ['A Phủ', 'A Phủ'] as [string, string], point: { x: 900, y: 0 } };
 describe('rescue dispatch', () => {
+  it('holds an unacknowledged drill order at base and keeps a rejected order out of the feed', () => {
+    const roads = [road('r')],
+      order = planDispatch(roads, [base], target, 1000)!;
+    const pending = { ...order, phase: 'pending' as const };
+    expect(dispatchPosition(pending, roads, 100000)?.point).toEqual(base.projected);
+    expect(teamStatus(dispatchPosition(pending, roads, 100000)!, 'en').text).toBe('Awaiting confirmation');
+    expect(dispatchPosition({ ...pending, phase: 'declined' }, roads, 100000)).toBeNull();
+    expect(dispatchBusy({ ...pending, phase: 'declined' }, roads, 100000)).toBe(false);
+  });
   it('drives an explicit order along the connected road and holds at the approach', () => {
     const roads = [road('local-r')],
       order = planDispatch(roads, [base], { ...target, id: 'household:h', point: { x: 900, y: 80 } }, 1000)!;
@@ -173,5 +184,64 @@ describe('rescue dispatch', () => {
     // Its road was cut mid-recall: the position is unknown, so the team is not treated as back.
     expect(dispatchPosition(recalled, [], 6500)).toBeNull();
     expect(dispatchBusy(recalled, [], 6500)).toBe(true);
+  });
+  it('reports live mission status, household task, road/terrain location, and remaining distance for a dispatched team', () => {
+    const roads = [road('local-r')];
+    const baseOrder = planDispatch(
+      roads,
+      [base],
+      { id: 'household:HH-02', name: ['Hộ Bản B', 'Village B huts'], point: { x: 900, y: 120 } },
+      1000
+    )!;
+    const hybridOrder = {
+      ...baseOrder,
+      approachPoints: [
+        { x: 900, y: 0 },
+        { x: 900, y: 120 }
+      ],
+      routeLabel: ['Phương án 1', 'Option 1'] as [string, string]
+    };
+
+    // Immediately after dispatch: counted as on mission with household task
+    const departing = dispatchPosition(hybridOrder, roads, 1500)!;
+    expect(departing.state).toBe('dispatching');
+    expect(isTeamOnMission(departing)).toBe(true);
+    expect(teamStatus(departing, 'vi').text).toBe('Đang có nhiệm vụ');
+    expect(teamTask(departing, 'vi')).toBe('Cứu hộ Hộ Bản B');
+    expect(departing.roadId).toBe('local-r');
+    expect(departing.onTerrain).toBe(false);
+    expect(departing.remainingM).toBeCloseTo(1020, 0);
+
+    // Moving on mapped road leg
+    const onRoad = dispatchPosition(hybridOrder, roads, 10000)!;
+    expect(onRoad.state).toBe('responding');
+    expect(onRoad.onTerrain).toBe(false);
+    expect(onRoad.roadId).toBe('local-r');
+    expect(onRoad.remainingM).toBeGreaterThan(120);
+    expect(onRoad.remainingM).toBeLessThan(1020);
+    expect(deviceStatusText(onRoad, 'vi')).toBe('Đang tới cứu hộ hộ dân');
+
+    // Moving on terrain-following leg (road duration is 900 / (7 * 8) = 16.07s, plus 2s briefing = 18.07s)
+    const onTerrain = dispatchPosition(hybridOrder, roads, 22000)!;
+    expect(onTerrain.state).toBe('responding');
+    expect(onTerrain.onTerrain).toBe(true);
+    expect(onTerrain.roadId).toBe('terrain');
+    expect(onTerrain.roadName[0]).toContain('Men theo địa hình');
+    expect(onTerrain.routeLabel).toEqual(['Phương án 1', 'Option 1']);
+    expect(deviceStatusText(onTerrain, 'vi')).toBe('Đang men theo địa hình tới cứu hộ');
+
+    // Arrived at isolated household
+    const atHuts = dispatchPosition(hybridOrder, roads, 100000)!;
+    expect(atHuts.state).toBe('assisting');
+    expect(atHuts.remainingM).toBeCloseTo(0, 1);
+    expect(teamStatus(atHuts, 'vi').text).toBe('Đang cứu hộ');
+    expect(deviceStatusText(atHuts, 'vi')).toBe('Đang cứu hộ tại hộ dân');
+
+    // Recalled and back at base
+    const back = dispatchPosition({ ...hybridOrder, recalledAt: 100000 }, roads, 300000)!;
+    expect(back.state).toBe('arrived');
+    expect(isTeamOnMission(back)).toBe(false);
+    expect(teamTask(back, 'vi')).toBe('Chưa có nhiệm vụ mới');
+    expect(deviceStatusText(back, 'en')).toBe('At the assembly point');
   });
 });

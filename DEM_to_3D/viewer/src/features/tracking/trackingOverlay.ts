@@ -4,16 +4,29 @@ import type { LocationFeed, DevicePosition } from './deviceFeed';
 import { groupDeviceDots } from './deviceDotGroups';
 type Pixel = { x: number; y: number; visible: boolean };
 /** What a device is doing, in words; shared by the map card and the household card. */
-export function deviceStatusText(device: Pick<DevicePosition, 'state' | 'role' | 'missionId'>, locale: Locale): string {
+export function deviceStatusText(
+  device: Pick<DevicePosition, 'state' | 'role' | 'missionId' | 'targetId' | 'onTerrain' | 'awaitingConfirmation'>,
+  locale: Locale
+): string {
   const t = translator(locale);
+  if (device.awaitingConfirmation) return t('Chờ đội xác nhận', 'Awaiting confirmation');
+  const householdTarget = Boolean(
+    device.missionId?.startsWith('household:') || device.targetId?.startsWith('household:')
+  );
   return device.state === 'waiting'
     ? device.role === 'rescue'
       ? t('Chờ phương án tiếp cận', 'Awaiting access')
       : t('Đang chờ cứu hộ', 'Waiting for rescue')
     : device.state === 'dispatching'
-      ? t('Chờ điều động', 'Awaiting dispatch')
+      ? device.missionId?.startsWith('dispatch:')
+        ? t('Đang xuất phát làm nhiệm vụ', 'Dispatching on mission')
+        : t('Chờ điều động', 'Awaiting dispatch')
       : device.state === 'responding'
-        ? t('Đang tới hỗ trợ', 'Responding')
+        ? device.onTerrain
+          ? t('Đang men theo địa hình tới cứu hộ', 'Approaching over terrain')
+          : householdTarget
+            ? t('Đang tới cứu hộ hộ dân', 'En route to rescue households')
+            : t('Đang tới hỗ trợ', 'Responding')
         : device.state === 'crossing'
           ? t('Đang đi bộ vượt vùng sạt', 'Crossing the slide on foot')
           : device.state === 'on-site'
@@ -21,7 +34,9 @@ export function deviceStatusText(device: Pick<DevicePosition, 'state' | 'role' |
             : device.state === 'evacuated'
               ? t('Đã đưa người dân ra tới xe', 'People brought out to the vehicle')
               : device.state === 'assisting'
-                ? t('Đang hỗ trợ tại điểm chặn', 'Providing assistance at closure')
+                ? householdTarget
+                  ? t('Đang cứu hộ tại hộ dân', 'Rescuing at the households')
+                  : t('Đang hỗ trợ tại điểm chặn', 'Providing assistance at closure')
                 : device.state === 'escorting'
                   ? device.role === 'rescue'
                     ? t('Đang đưa người dân về', 'Escorting residents back')
@@ -34,7 +49,9 @@ export function deviceStatusText(device: Pick<DevicePosition, 'state' | 'role' |
                       ? t('Đang tiếp cận đoạn chặn', 'Approaching a closure')
                       : device.state === 'stopped'
                         ? t('Đã dừng', 'Stopped')
-                        : t('Đang di chuyển', 'Moving');
+                        : device.role === 'rescue' && device.missionId
+                          ? t('Đang quay về điểm tập kết', 'Returning to assembly point')
+                          : t('Đang di chuyển', 'Moving');
 }
 /** Both map adapters share symbols, selection, keyboard handling and the same location snapshots. */
 export function createTrackingOverlay(

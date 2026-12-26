@@ -1,3 +1,6 @@
+import { crossesExclusion, rescueRoadEligible, roadExclusions } from '../../domain/roads/rescueExclusions';
+import type { HybridBarrier } from '../../domain/roads/hybridRoutePlan';
+import type { FootPath } from '../../types/dear';
 import { analyseRoadJourney } from '../../domain/roads/journeyAnalysis';
 import { nearestRoadAnchor } from '../../domain/roads/selectedRoadJourney';
 import { isRoadCutOff, routeStatus } from '../../domain/roads/roadConditions';
@@ -24,6 +27,14 @@ export type DispatchOrder = {
   approachPoints?: Point[];
   /** True when no connected road exists and `points` is a terrain-following path. */
   terrainOnly?: boolean;
+  /** Inclusive indices into the single ordered polyline, including interior terrain bridges. */
+  terrainLegs?: Array<Omit<FootPath, 'points'> & { from: number; to: number }>;
+  mode?: 'foot' | 'vehicle';
+  phase?: 'pending' | 'accepted' | 'declined' | 'contact' | 'handover';
+  phaseAt?: number;
+  /** Only the pending order carries routes for the same incident target. */
+  alternatives?: DispatchOrder[];
+  choiceId?: string;
   /** Display name of the chosen rescue approach option. */
   routeLabel?: [string, string];
   recalledAt?: number;
@@ -97,12 +108,15 @@ export function planDispatch(
 export function restoreDispatch(
   raw: unknown,
   roads: RoadSegment[],
-  bases: readonly RescueBase[]
+  bases: readonly RescueBase[],
+  barriers: readonly HybridBarrier[] = []
 ): DispatchOrder | null {
   const o = raw as DispatchOrder;
   if (
     !o ||
     o.schema !== 1 ||
+    (o.phase !== undefined && !['pending', 'accepted', 'declined', 'contact', 'handover'].includes(o.phase)) ||
+    (o.phaseAt !== undefined && !Number.isFinite(o.phaseAt)) ||
     o.teamId !== dispatchTeamId ||
     typeof o.id !== 'string' ||
     !Number.isFinite(o.at) ||
@@ -137,47 +151,121 @@ export function restoreDispatch(
     return null;
   const base = bases.find((base) => base.id === o.baseId);
   if (!base || gap(base.projected, o.points[0]) > 300) return null;
-  if (o.terrainOnly) return o;
-  const open = allowed(roads).filter((road) => o.roadIds.includes(road.id));
-  if (o.points.some((point) => !nearestRoadAnchor(open, point, 2))) return null;
-  for (let i = 1; i < o.points.length; i++) {
-    const a = o.points[i - 1],
-      b = o.points[i],
-      steps = Math.ceil(gap(a, b) / 50);
-    for (let j = 1; j < steps; j++)
-      if (!nearestRoadAnchor(open, { x: a.x + ((b.x - a.x) * j) / steps, y: a.y + ((b.y - a.y) * j) / steps }, 3))
+  const path = measure(o);
+  if (
+    !path ||
+    path.points.length !== o.points.length ||
+    crossesExclusion(o.points, barriers) ||
+    crossesExclusion(o.points, roadExclusions(roads))
+  )
+    return null;
+  // Old hybrid orders did not retain the original terrain sequence or its risk metrics.
+  if (o.approachPoints || (o.terrainOnly && !o.terrainLegs)) return null;
+  if (o.terrainLegs !== undefined) {
+    if (
+      !Array.isArray(o.terrainLegs) ||
+      o.terrainLegs.length >= o.points.length ||
+      !['foot', 'vehicle'].includes(o.mode ?? '') ||
+      gap(base.projected, o.points[0]) > 0.01 ||
+      gap(o.points.at(-1)!, o.target.point) > 0.01 ||
+      o.gapM !== 0
+    )
+      return null;
+    let last = 0;
+    for (const leg of o.terrainLegs) {
+      if (
+        !leg ||
+        o.mode !== 'foot' ||
+        !Number.isInteger(leg.from) ||
+        !Number.isInteger(leg.to) ||
+        leg.from < last ||
+        leg.to <= leg.from ||
+        leg.to >= o.points.length ||
+        leg.hazardLengthM !== 0 ||
+        ![leg.lengthM, leg.maxGrade, leg.ascentM, leg.descentM, leg.maxSlopeDeg].every(
+          (v) => Number.isFinite(v) && v! >= 0
+        ) ||
+        leg.maxSlopeDeg! > 30
+      )
         return null;
+      last = leg.to;
+    }
+  }
+  const open = roads.filter((r) => o.roadIds.includes(r.id) && rescueRoadEligible(r));
+  if (o.roadIds.some((id) => !open.some((r) => r.id === id))) return null;
+  let roadEdges = 0;
+  for (let i = 1; i < o.points.length; i++) {
+    if (terrainEdge(o, i)) continue;
+    roadEdges++;
+    const a = o.points[i - 1],
+      b = o.points[i];
+    const steps = Math.max(2, Math.ceil(gap(a, b) / 10));
+    if (steps > 10000) return null;
+    for (let j = 0; j <= steps; j++) {
+      if (!nearestRoadAnchor(open, { x: a.x + ((b.x - a.x) * j) / steps, y: a.y + ((b.y - a.y) * j) / steps }, 2))
+        return null;
+    }
+  }
+  if (Boolean(o.terrainOnly) !== (roadEdges === 0)) return null;
+  if (o.alternatives !== undefined) {
+    if (o.phase !== 'pending' || !Array.isArray(o.alternatives) || o.alternatives.length > 3) return null;
+    const seen = new Set([o.id]);
+    const alternatives: DispatchOrder[] = [];
+    for (const item of o.alternatives) {
+      if (
+        !item ||
+        item.alternatives !== undefined ||
+        item.phase !== undefined ||
+        item.recalledAt !== undefined ||
+        seen.has(item.id) ||
+        !item.terrainLegs
+      )
+        continue;
+      const candidate = restoreDispatch(item, roads, bases, barriers);
+      if (!candidate || candidate.target.id !== o.target.id || gap(candidate.target.point, o.target.point) > 0.01)
+        continue;
+      seen.add(candidate.id);
+      alternatives.push(candidate);
+    }
+    return { ...o, alternatives };
   }
   return o;
 }
+function terrainEdge(order: DispatchOrder, i: number) {
+  return order.terrainLegs?.some((leg) => leg.from < i && i <= leg.to) ?? Boolean(order.terrainOnly);
+}
 /** Signals continue while the team holds at the approach. Arrival does not certify evacuation. */
 export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now: number): DevicePosition | null {
-  const path = measure({ points: order.points });
-  if (!path) return null;
-  const approachPath = order.approachPoints ? measure({ points: order.approachPoints }) : null;
-  const speed = order.terrainOnly ? walkMetresPerSecond : deviceSpeeds.rescue;
-  const roadDurationS = path.total / (speed * deviceTimeLapse);
-  const footDurationS = approachPath ? approachPath.total / (walkMetresPerSecond * deviceTimeLapse) : 0;
-  const totalDurationS = roadDurationS + footDurationS;
-  const elapsedS = Math.max(0, ((order.recalledAt ?? now) - order.at) / 1000 - 2);
+  if (order.phase === 'declined') return null;
+  const vertices = order.approachPoints ? [...order.points, ...order.approachPoints.slice(1)] : order.points;
+  const path = measure({ points: vertices });
+  if (!path || path.points.length !== vertices.length) return null;
+  const onFoot = (i: number) => i >= order.points.length || terrainEdge(order, i);
+  const durations = path.stations.map((at, i) =>
+    i
+      ? (at - path.stations[i - 1]) /
+        ((onFoot(i) || order.mode === 'foot' ? walkMetresPerSecond : deviceSpeeds.rescue) * deviceTimeLapse)
+      : 0
+  );
+  const totalDurationS = durations.reduce((n, t) => n + t, 0);
+  const elapsedS = order.phase === 'pending' ? 0 : Math.max(0, ((order.recalledAt ?? now) - order.at) / 1000 - 2);
   const outboundS = Math.min(totalDurationS, elapsedS);
   const effectiveS = order.recalledAt
     ? Math.max(0, outboundS - Math.max(0, (now - order.recalledAt) / 1000))
     : outboundS;
-
-  let point: Point;
-  let stationM: number;
-  let onTerrain = Boolean(order.terrainOnly);
-  if (approachPath && effectiveS > roadDurationS) {
-    onTerrain = true;
-    const footM = Math.min(approachPath.total, (effectiveS - roadDurationS) * walkMetresPerSecond * deviceTimeLapse);
-    point = simulationPoint(approachPath, footM);
-    stationM = path.total + footM;
-  } else {
-    stationM = Math.min(path.total, effectiveS * speed * deviceTimeLapse);
-    point = simulationPoint(path, stationM);
+  let remainingS = effectiveS,
+    edge = 1;
+  while (edge < durations.length - 1 && remainingS > durations[edge]) {
+    remainingS -= durations[edge++];
   }
-
+  const onTerrain = onFoot(edge);
+  const stationM =
+    effectiveS >= totalDurationS
+      ? path.total
+      : path.stations[edge - 1] +
+        (path.stations[edge] - path.stations[edge - 1]) * Math.min(1, remainingS / durations[edge]);
+  const point = simulationPoint(path, stationM);
+  const approachPath = order.approachPoints || order.terrainLegs?.length;
   const road =
     !order.terrainOnly && !onTerrain
       ? (() => {
@@ -192,7 +280,11 @@ export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now
   if (!order.terrainOnly && !onTerrain && !road) return null;
 
   const arrivedAtTarget = !order.recalledAt && effectiveS >= totalDurationS;
-  const terrainLabel: [string, string] = order.routeLabel ?? ['Đoạn men theo địa hình', 'Terrain path'];
+  const totalM = path.total;
+  const remainingM = order.recalledAt ? Math.max(0, stationM) : Math.max(0, totalM - stationM);
+  const terrainLabel: [string, string] = order.routeLabel
+    ? [`Men theo địa hình (${order.routeLabel[0]})`, `Terrain path (${order.routeLabel[1]})`]
+    : ['Đoạn men theo địa hình', 'Terrain path'];
   return {
     id: dispatchTeamId,
     role: 'rescue',
@@ -204,28 +296,33 @@ export function dispatchPosition(order: DispatchOrder, roads: RoadSegment[], now
       ? stationM > 0
         ? 'moving'
         : 'arrived'
-      : now - order.at < 2000
+      : order.phase === 'pending' || now - order.at < 2000
         ? 'dispatching'
         : !arrivedAtTarget
           ? 'responding'
-          : !approachPath && !order.terrainOnly && (order.target.id.startsWith('household:') || order.gapM > 30)
+          : order.phase === 'accepted' ||
+              (!approachPath && !order.terrainOnly && (order.target.id.startsWith('household:') || order.gapM > 30))
             ? 'waiting'
             : 'assisting',
     approachGapM: approachPath || order.terrainOnly ? 0 : order.gapM,
-    roadId: road?.id ?? 'terrain',
+    roadId: onTerrain ? 'terrain' : (road?.id ?? 'terrain'),
     roadName: onTerrain ? terrainLabel : (road?.name ?? terrainLabel),
     roadStatus: onTerrain ? 'open' : (road?.status ?? 'open'),
     baseId: order.baseId,
     targetId: order.recalledAt ? undefined : order.target.id,
     targetName: order.target.name,
     missionId: 'dispatch:' + order.id,
-    source: 'scenario'
+    awaitingConfirmation: order.phase === 'pending' && !order.recalledAt,
+    source: 'scenario',
+    ...(order.routeLabel ? { routeLabel: order.routeLabel } : {}),
+    remainingM,
+    onTerrain
   };
 }
 
 /** The team takes no new order until it has been recalled and is back at its assembly point. */
 export function dispatchBusy(order: DispatchOrder | null, roads: RoadSegment[], now: number): boolean {
-  if (!order) return false;
+  if (!order || order.phase === 'declined') return false;
   if (!order.recalledAt) return true;
   // An unknown position (e.g. its road was cut mid-recall) is not proof the team is back.
   return dispatchPosition(order, roads, now)?.state !== 'arrived';
@@ -237,6 +334,10 @@ function dispatchRoadSections(order: DispatchOrder, roads: RoadSegment[]): RoadS
   const runs: Array<{ road: RoadSegment; points: Point[] }> = [];
   let current: (typeof runs)[number] | null = null;
   for (let i = 1; i < order.points.length; i++) {
+    if (terrainEdge(order, i)) {
+      current = null;
+      continue;
+    }
     const a = order.points[i - 1],
       b = order.points[i];
     if (gap(a, b) < 1e-6) continue;
@@ -263,8 +364,19 @@ function dispatchRoadSections(order: DispatchOrder, roads: RoadSegment[]): RoadS
 export function dispatchOrderRoute(order: DispatchOrder, roads: RoadSegment[]): ScenarioRoute | null {
   const segs = order.terrainOnly ? [] : dispatchRoadSections(order, roads);
   const terrain = order.terrainOnly ? order.points : order.approachPoints;
-  const approaches: NonNullable<ScenarioRoute['approaches']> =
-    terrain && terrain.length >= 2
+  const approaches: NonNullable<ScenarioRoute['approaches']> = order.terrainLegs
+    ? order.terrainLegs.map(({ from, to, ...metrics }) => ({
+        side:
+          from === 0
+            ? to === order.points.length - 1
+              ? 'terrain'
+              : 'start'
+            : to === order.points.length - 1
+              ? 'end'
+              : 'bridge',
+        path: { ...metrics, points: order.points.slice(from, to + 1) }
+      }))
+    : terrain && terrain.length >= 2
       ? [
           {
             side: 'terrain',

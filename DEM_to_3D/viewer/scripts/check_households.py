@@ -81,6 +81,8 @@ def run(url, chrome=None, captures=None, overview_only=False):
             assigned.click();expect(card).to_be_visible()
             expect(card.locator('.household-team strong')).to_contain_text('CH-')
             card.locator('.household-team').click();expect(card).to_have_count(0)
+            expect(page.locator('.rescue-team-detail')).to_be_visible()
+            page.locator('.workspace-nav').get_by_role('button',name='Incident' if locale=='en' else 'Sự kiện',exact=True).click()
             page.locator('.incident-household-row').first.click();expect(card).to_be_visible()
             card.get_by_role('button',name='Approach point' if locale=='en' else 'Điểm tiếp cận',exact=True).click()
             expect(page.locator('.road-journey-panel')).to_be_visible()

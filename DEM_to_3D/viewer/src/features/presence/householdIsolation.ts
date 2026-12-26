@@ -62,7 +62,10 @@ const cutKey = (item: HouseholdCut) =>
  * without crossing a landslide extent, a blocked section or a slide the residents
  * reported. A reading of the mapped network, not a field confirmation of passage.
  */
-export function assessHouseholdAccess(network: LocalNetwork, clusters: PresenceCluster[]): HouseholdAccess[] {
+export function assessHouseholdAccess(
+  network: Pick<LocalNetwork, 'roads' | 'places'>,
+  clusters: PresenceCluster[]
+): HouseholdAccess[] {
   const roads = network.roads.filter((road) => road.points.length >= 2);
   const edges = new Map<string, Array<{ road: RoadSegment; to: string }>>();
   for (const road of roads) {

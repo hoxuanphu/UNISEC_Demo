@@ -44,6 +44,13 @@ export type DevicePosition = {
   householdName?: [string, string];
   source?: 'scenario' | 'gps';
   approachGapM?: number;
+  awaitingConfirmation?: boolean;
+  /** Chosen route or approach description for the current rescue mission. */
+  routeLabel?: [string, string];
+  /** Remaining distance along the current leg in metres. */
+  remainingM?: number;
+  /** True while traversing an off-road terrain-following path. */
+  onTerrain?: boolean;
 };
 /** A team's job, in path metres: leave `homeM`, ride to `endM`, work there, come back.
  * An escorted resident walks up to `endM` from `startM` and is brought back to `safeM`. */
@@ -436,6 +443,16 @@ function locate(plan: DevicePlan, clock: number, updatedAt: number, repeat = tru
   }
   const point = simulationPoint(plan.path, stationM),
     road = roadAt(plan, stationM, point);
+  const remainingM =
+    plan.role === 'rescue' && plan.sortie
+      ? state === 'responding'
+        ? Math.max(0, plan.sortie.endM - stationM)
+        : state === 'escorting' && plan.sortie.escort
+          ? Math.max(0, Math.abs(stationM - plan.sortie.escort.safeM))
+          : state === 'moving'
+            ? Math.max(0, Math.abs(stationM - plan.sortie.homeM))
+            : 0
+      : undefined;
   return {
     id: plan.id,
     role: plan.role,
@@ -451,7 +468,8 @@ function locate(plan: DevicePlan, clock: number, updatedAt: number, repeat = tru
     closureRoadId: plan.closureRoadId,
     targetId: plan.targetId,
     targetName: plan.targetName,
-    baseId: plan.baseId
+    baseId: plan.baseId,
+    ...(remainingM !== undefined ? { remainingM } : {})
   };
 }
 /** A single scenario clock, independent of rendering and isolated from real GPS or report submission. */

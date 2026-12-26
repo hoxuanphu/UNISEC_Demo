@@ -8,6 +8,7 @@ import type { FootBarrier, FootPath, FootSearch } from '../../terrain/householdP
 import type { LocalNetwork } from '../../data/localNetwork';
 import { localConditionAreas } from '../../domain/roads/localRoadConditions';
 import { routeStatus } from '../../domain/roads/roadConditions';
+import { roadExclusions } from '../../domain/roads/rescueExclusions';
 import { cutSectionId, isCutSection, uncutRoadId } from '../../domain/roads/roadSections';
 import {
   landslidePointBarriers,
@@ -24,24 +25,26 @@ import type { useRoadJourney } from './useRoadJourney';
 export type TerrainApproachStatus = 'idle' | 'computing' | 'ready' | 'unavailable';
 
 const EMPTY_SET: ReadonlySet<number> = new Set();
+const noClusters: readonly PresenceCluster[] = [];
+const noHazards: readonly Hazard[] = [];
 
 /**
  * Collect all reported/suspected landslide coordinates from incident hazards,
  * resident/field GIS observations, and household reported cuts.
  */
 export function collectReportedLandslidePoints(
-  hazards: readonly Hazard[] = [],
+  hazards: readonly Hazard[] = noHazards,
   records: readonly GeometryRecord[] = [],
   clusters: ReadonlyArray<Pick<PresenceCluster, 'reportedCuts'>> = []
 ): ReportedLandslidePoint[] {
   const points: ReportedLandslidePoint[] = [];
   for (const hazard of hazards) {
-    if (hazard.kind === 'landslide') points.push({ x: hazard.projected.x, y: hazard.projected.y });
+    points.push({ x: hazard.projected.x, y: hazard.projected.y });
   }
   for (const record of records) {
     if (record.feature.geometry.type !== 'Point') continue;
     const obs = observationOf(record);
-    if (obs?.kind !== 'suspected-landslide') continue;
+    if (!obs || !['suspected-landslide', 'water', 'road-damage'].includes(obs.kind)) continue;
     const [lon, lat] = record.feature.geometry.coordinates;
     points.push(roadProjected(lat, lon));
   }
@@ -114,8 +117,8 @@ export function useHouseholdApproach(
   models: Parameters<typeof selectAnalysisTerrain>[0],
   network: LocalNetwork | null,
   records: GeometryRecord[],
-  hazards: readonly Hazard[] = [],
-  clusters: readonly PresenceCluster[] = []
+  hazards: readonly Hazard[] = noHazards,
+  clusters: readonly PresenceCluster[] = noClusters
 ): {
   route: ScenarioRoute | null;
   terrainStatus: TerrainApproachStatus;
@@ -125,23 +128,23 @@ export function useHouseholdApproach(
 } {
   const { open, selections, preference, avoidBlocked } = journey;
   const mode = normalizeTravelMode(preference);
-  const isRescueRouting = useMemo(
-    () => selections.some((s) => Boolean(s && (s.source.startsWith('household:') || s.source.startsWith('dispatch:')))),
-    [selections]
-  );
   const reportedLandslides = useMemo(
-    () => (isRescueRouting ? collectReportedLandslidePoints(hazards, records, clusters) : []),
-    [isRescueRouting, hazards, records, clusters]
+    () => collectReportedLandslidePoints(hazards, records, clusters),
+    [hazards, records, clusters]
   );
   const barriers = useMemo(
     () => (avoidBlocked ? approachBarriers(network, records, reportedLandslides) : []),
     [avoidBlocked, network, records, reportedLandslides]
   );
   const plan = useMemo(() => {
-    if (!open) return null;
+    if (!open || preference === 'conditions') return null;
     return planHybridJourney(roads, selections, mode, avoidBlocked, barriers, undefined, 35, reportedLandslides);
-  }, [open, roads, selections, mode, avoidBlocked, barriers, reportedLandslides]);
+  }, [open, preference, roads, selections, mode, avoidBlocked, barriers, reportedLandslides]);
 
+  const terrainBarriers = useMemo(
+    () => (open && avoidBlocked && preference !== 'conditions' ? [...barriers, ...roadExclusions(roads)] : barriers),
+    [open, preference, avoidBlocked, barriers, roads]
+  );
   const terrainAnalysis = useMemo(() => selectAnalysisTerrain(models), [models]);
   const gradeRef = mode === 'vehicle' ? 0.12 : 0.2;
 
@@ -161,7 +164,7 @@ export function useHouseholdApproach(
             start: piece.gap.from,
             end: piece.gap.to,
             tiles,
-            barriers,
+            barriers: terrainBarriers,
             maxSpanM: 30_000,
             gradeRef,
             safetyFirst: avoidBlocked
@@ -170,7 +173,7 @@ export function useHouseholdApproach(
       });
     }
     return list;
-  }, [open, plan, terrainAnalysis, barriers, gradeRef, avoidBlocked]);
+  }, [open, plan, terrainAnalysis, terrainBarriers, gradeRef, avoidBlocked]);
 
   const hasPlannedTerrain = useMemo(
     () => Boolean(plan?.legs.some((leg) => leg.pieces.some((piece) => piece.kind === 'terrain'))),
@@ -222,7 +225,7 @@ export function useHouseholdApproach(
                     start: leg.directFallback.from,
                     end: leg.directFallback.to,
                     tiles,
-                    barriers,
+                    barriers: terrainBarriers,
                     maxSpanM: 30_000,
                     gradeRef,
                     safetyFirst: avoidBlocked
@@ -249,9 +252,17 @@ export function useHouseholdApproach(
       cancelled = true;
       worker?.terminate();
     };
-  }, [requests, plan, terrainAnalysis, barriers, gradeRef, avoidBlocked]);
+  }, [requests, plan, terrainAnalysis, terrainBarriers, gradeRef, avoidBlocked]);
 
   return useMemo(() => {
+    if (open && preference === 'conditions')
+      return {
+        route: journey.route,
+        alternatives: journey.alternatives,
+        advised: journey.advised,
+        terrainStatus: 'idle' as const,
+        terrainCoveredStops: EMPTY_SET
+      };
     if (!open || !plan || plan.kind !== 'ready') {
       return {
         route: null,
@@ -265,7 +276,7 @@ export function useHouseholdApproach(
 
     // Pure intact road route (no terrain gaps needed): reuse road journey's route/alternatives directly.
     if (!hasPlannedTerrain) {
-      if (selections.length === 2 && journey.route) {
+      if (selections.length === 2 && journey.route && (!avoidBlocked || !reportedLandslides.length)) {
         return {
           route: journey.route,
           terrainStatus: 'idle' as TerrainApproachStatus,
@@ -337,7 +348,9 @@ export function useHouseholdApproach(
     open,
     plan,
     hasPlannedTerrain,
+    preference,
     selections.length,
+    reportedLandslides,
     journey.route,
     journey.alternatives,
     journey.advised,

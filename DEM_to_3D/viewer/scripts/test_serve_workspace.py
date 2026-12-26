@@ -41,6 +41,37 @@ class SnapshotApiTests(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close(); thread.join()
 
+    def test_drill_is_opt_in_and_refuses_stale_writes(self):
+        from urllib.request import Request
+        for enabled in [False, True]:
+            with create_server(self.root, port=0, drill=enabled) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    url=f'http://127.0.0.1:{server.server_port}/api/drill'
+                    if not enabled:
+                        with self.assertRaises(HTTPError) as missing:
+                            urlopen(url)
+                        self.assertEqual(missing.exception.code,404)
+                        continue
+                    initial=json.load(urlopen(url))
+                    def save(key):
+                        return urlopen(Request(url,data=json.dumps({'session':initial['session'],'revision':0,'key':key,'version':0,'value':'[]'}).encode(),headers={'Content-Type':'application/json'}))
+                    key='dear.rescue-order.v1:example'
+                    self.assertEqual(json.load(save(key))['records'][key]['version'],1)
+                    with self.assertRaises(HTTPError) as conflict:
+                        save(key)
+                    self.assertEqual(conflict.exception.code,409)
+                    with self.assertRaises(HTTPError) as stale:
+                        save('dear.rescue-order.v1:different')
+                    self.assertEqual(stale.exception.code,409)
+                    with self.assertRaises(HTTPError) as denied:
+                        save('dear.demo-session.v1')
+                    self.assertEqual(denied.exception.code,400)
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_second_server_cannot_silently_take_an_existing_port(self):
         with create_server(self.root, port=0) as first:
             with self.assertRaises(OSError):

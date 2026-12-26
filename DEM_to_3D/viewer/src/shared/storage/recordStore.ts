@@ -1,3 +1,4 @@
+import { drillEnabled, drillRecordStore } from './drillStore';
 /** `error`: the saved record could not be read or written; `value` is what this window works with. */
 export type Stored<T> = { value: T; error: boolean };
 
@@ -41,6 +42,11 @@ export function browserRecordStore<T>({
   storage = () => localStorage,
   events = () => window
 }: Options<T>): RecordStore<T> {
+  if (
+    drillEnabled &&
+    /^dear\.(rescue-order|resident-guidance|response-work|scenario-revision|signals)\.v1:.+/.test(key)
+  )
+    return drillRecordStore(key, empty, decode);
   const absent: Stored<T> = { value: empty, error: false },
     unreadable: Stored<T> = { value: empty, error: true };
   const listeners = new Set<() => void>();

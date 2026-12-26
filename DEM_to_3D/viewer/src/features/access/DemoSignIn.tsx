@@ -1,5 +1,6 @@
 import { LanguageSwitch } from '../../shared/ui/LanguageSwitch';
 import { accessMessages } from './locales';
+import { drillEnabled } from '../../shared/storage/drillStore';
 import { useState } from 'react';
 import type { Community, Locale } from '../../types/dear';
 import { managerName, type DemoRole } from './demoSession';
@@ -94,6 +95,16 @@ export function DemoSignIn({
             {m.enterApp}
           </button>
         </form>
+        {drillEnabled && (
+          <div className="drill-actions">
+            <a href={'?drill=1&workspace=public&lang=' + locale}>
+              {locale === 'vi' ? 'Cảnh báo cộng đồng' : 'Community alerts'}
+            </a>
+            <a href={'?drill=1&workspace=team&demoRole=manager&lang=' + locale}>
+              {locale === 'vi' ? 'Diễn tập · Đội cứu hộ 05' : 'Drill · Rescue team 05'}
+            </a>
+          </div>
+        )}
       </section>
     </main>
   );

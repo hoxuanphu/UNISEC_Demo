@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 
 def run(url,chrome,captures=None):
-    points=[('route-a','A trong ảnh',21.74276,104.05581),('route-b','B trong ảnh',21.72291,104.08018),('route-far','Điểm ngoài mạng đường',22.4,104.8)]
+    points=[('route-a','A trong ảnh',21.74276,104.05581),('route-b','B trong ảnh',21.72291,104.08018),('cut-a','A đoạn chặn',21.716227531208833,104.0360329130527),('cut-b','B đoạn chặn',21.71599726052182,104.03663893470295),('route-far','Điểm ngoài mạng đường',22.4,104.8)]
     records=[{'id':id,'name':name,'role':'reference','visible':True,'source':{'name':'Kiểm thử tuyến','format':'coordinate','importedAt':'2026-10-13T00:00:00Z'},'feature':{'type':'Feature','properties':{},'geometry':{'type':'Point','coordinates':[lon,lat]}}} for id,name,lat,lon in points]
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,executable_path=chrome)
@@ -22,11 +22,14 @@ def run(url,chrome,captures=None):
         start.select_option('gis:route-a');end.select_option('gis:route-b')
         expect(panel.get_by_label('Tránh đoạn bị chặn')).to_be_checked()
         expect(panel.locator('.journey-result')).to_be_visible()
-        expect(panel.locator('.journey-status')).to_contain_text('cần xác minh')
-        expect(panel).to_contain_text('Độ dài đoạn theo đường');expect(panel).to_contain_text('A tới đường (đường thẳng)')
-        expect(page.locator('.map-road-route-line')).to_have_count(3)
-        expect(page.locator('.map-road-route-line[stroke="#ef4444"]')).to_have_count(0)
-        expect(page.locator('.map-road-target[data-route-segment^="E13:part:"]')).to_have_count(1)
+        expect(panel.locator('.journey-foot')).to_contain_text('12 m sườn dốc nguy cơ',timeout=20000)
+        expect(panel.locator('.journey-save-form')).to_have_count(0)
+        panel.get_by_label('Cách đi',exact=True).select_option('conditions')
+        expect(panel.locator('.journey-condition.is-open')).to_contain_text('Chưa ghi nhận')
+        expect(panel).to_contain_text('3,09 km');expect(panel).to_contain_text('Điểm xuất phát tới đường')
+        expect(page.locator('.map-road-route-line')).to_have_count(1)
+        expect(page.locator('.map-road-route-line[data-road-condition="blocked"]')).to_have_count(0)
+        expect(page.locator('.map-road-target[data-route-segment^="local-17-0:part:"]')).to_have_count(1)
         expect(panel.get_by_role('alert')).to_have_count(0)
         panel.get_by_role('button',name='Xem điểm xuất phát, điểm đến và tuyến',exact=True).click()
         page.wait_for_timeout(150)
@@ -46,13 +49,24 @@ def run(url,chrome,captures=None):
         expect(panel.locator('.journey-pick').first).to_have_attribute('aria-pressed','false')
         expect(start).to_have_value('gis:route-a')
         expect(panel.locator('.journey-result')).to_be_visible()
+        page.wait_for_timeout(350)
         pins=page.locator('.journey-map-pin').evaluate_all('nodes=>nodes.map(n=>({class:n.className,x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y}))')
+        assert len(pins)==2
         panel.get_by_label('Tránh đoạn bị chặn').uncheck()
-        expect(panel.locator('.journey-status')).to_contain_text('bị chặn')
-        expect(page.locator('.map-road-route-line[stroke="#ef4444"]')).to_have_count(1)
+        page.wait_for_timeout(350)
         current=page.locator('.journey-map-pin').evaluate_all('nodes=>nodes.map(n=>({class:n.className,x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y}))')
         assert pins==current,(pins,current)
         panel.get_by_label('Tránh đoạn bị chặn').check()
+        # Current Chế Tạo v0.3 uses a separate closure on the commune network.
+        start.select_option('gis:cut-a');end.select_option('gis:cut-b')
+        expect(panel.locator('.journey-condition.is-uncertain')).to_be_visible()
+        expect(page.locator('.map-road-route-line[data-road-condition="blocked"]')).to_have_count(0)
+        page.wait_for_timeout(750)  # wait for the automatic fit after selecting the second pair
+        panel.get_by_label('Tránh đoạn bị chặn').uncheck()
+        expect(panel.locator('.journey-condition.is-blocked')).to_contain_text('bị chặn')
+        expect(page.locator('.map-road-route-line[data-road-condition="blocked"]')).to_have_count(1)
+        panel.get_by_label('Tránh đoạn bị chặn').check()
+        start.select_option('gis:route-a');end.select_option('gis:route-b')
         panel.get_by_role('button',name='Đổi điểm xuất phát và điểm đến',exact=True).click()
         expect(start).to_have_value('gis:route-b');expect(end).to_have_value('gis:route-a')
         expect(panel.locator('.journey-result')).to_be_visible()
@@ -71,7 +85,7 @@ def run(url,chrome,captures=None):
             if captures:page.screenshot(path=str(captures/f'journey-{width}.png'),animations='disabled')
             panel.get_by_role('button',name='Xem điểm xuất phát, điểm đến và tuyến',exact=True).click()
             expect(panel.locator('.road-journey-content')).to_be_hidden()
-            expect(page.locator('.map-road-route-line')).to_have_count(3)
+            expect(page.locator('.map-road-route-line')).to_have_count(1)
             if captures:page.screenshot(path=str(captures/f'journey-map-{width}.png'),animations='disabled')
             panel.get_by_role('button',name='Mở chi tiết tuyến đường',exact=True).click()
             expect(panel.locator('.road-journey-content')).to_be_visible()

@@ -7,7 +7,7 @@ import { deviceStatusText } from '../tracking/trackingOverlay';
 import { workStatusText, type WorkStatus } from '../../domain/response/responseWork';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import type { HouseholdCut } from './householdIsolation';
-import { householdStatusText, unverifiedText, type HouseholdView } from './householdStatus';
+import { householdCardStatusText, unverifiedText, type HouseholdView } from './householdStatus';
 import './isolated-households.css';
 
 export const householdClock = (iso: string, locale: Locale) =>
@@ -29,11 +29,15 @@ function TeamRow({
   locale: Locale;
   onShow: (point: { x: number; y: number }) => void;
 }) {
-  // Re-render on a change of state only, not on every position update.
-  useSyncExternalStore(feed.subscribe, () => feed.getSnapshot().find((device) => device.id === id)?.state ?? null);
+  // Re-render when state, road/terrain segment, or quantized location changes.
+  useSyncExternalStore(feed.subscribe, () => {
+    const d = feed.getSnapshot().find((device) => device.id === id);
+    return d ? `${d.state}:${d.roadId}:${d.roadName[0]}:${Math.round(d.point.x / 10)}:${Math.round(d.point.y / 10)}` : '';
+  });
   const device = feed.getSnapshot().find((item) => item.id === id);
   if (!device) return null;
   const vi = locale !== 'en';
+  const where = device.roadName[vi ? 0 : 1];
   return (
     <div>
       <dt>{vi ? 'Đội cứu hộ' : 'Rescue team'}</dt>
@@ -48,6 +52,11 @@ function TeamRow({
         >
           <strong title={device.name[vi ? 0 : 1]}>{device.id}</strong>
           <span>{deviceStatusText(device, locale)}</span>
+          {where && (
+            <span className="household-team-location">
+              {vi ? `Đang ở: ${where}` : `Now at: ${where}`}
+            </span>
+          )}
         </button>
       </dd>
     </div>
@@ -77,7 +86,12 @@ export function HouseholdCard({
   onDirections?: () => void;
   /** Nearest landing site, straight-line distance: the fallback when no road gets through. */
   helipad?: { name: [vi: string, en: string]; distanceKm: number };
-  team?: { feed: LocationFeed; id: string; onShow: (point: { x: number; y: number }) => void };
+  team?: {
+    feed: LocationFeed;
+    id: string;
+    routeLabel?: [string, string];
+    onShow: (point: { x: number; y: number }) => void;
+  };
 }) {
   const panel = useRef<HTMLElement>(null),
     floating = useFloatingPanel(panel, 'household-case', true, 'fit');
@@ -119,7 +133,7 @@ export function HouseholdCard({
         aria-label={t('Vị trí hồ sơ', 'Case position')}
       >
         <div>
-          <small data-status={item.status}>{t(...householdStatusText[item.status])}</small>
+          <small data-status={item.status}>{t(...householdCardStatusText[item.status])}</small>
           <h2>{cluster.name[vi ? 0 : 1]}</h2>
         </div>
         <button type="button" className="icon-button" aria-label={t('Đóng', 'Close')} onClick={onClose}>
@@ -182,7 +196,13 @@ export function HouseholdCard({
             </div>
             <div>
               <dt>{t('Tiếp cận', 'Access')}</dt>
-              <dd>{t('Chưa rõ lối từ đường tới hộ', 'Last approach unverified')}</dd>
+              <dd>
+                {item.status === 'rescuing'
+                  ? team?.routeLabel
+                    ? t(`Đã điều đội theo ${team.routeLabel[0]}`, `Team dispatched via ${team.routeLabel[1]}`)
+                    : t('Đội cứu hộ đang tiếp cận', 'Rescue team approaching')
+                  : t('Chưa rõ lối từ đường tới hộ', 'Last approach unverified')}
+              </dd>
             </div>
           </>
         ) : (

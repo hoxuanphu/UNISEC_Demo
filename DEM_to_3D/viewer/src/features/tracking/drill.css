@@ -1,0 +1,77 @@
+.drill-status {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  background: #10483e;
+  color: white;
+  padding: 5px 12px;
+  border-radius: 5px;
+  font-size: 12px;
+  pointer-events: none;
+  width: max-content;
+  max-width: 90vw;
+}
+.drill-choice {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.drill-choice select {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--ws-surface, #fff);
+  color: inherit;
+  border: 1px solid #8597a6;
+  padding: 9px;
+  border-radius: 6px;
+}
+.drill-outbox {
+  position: fixed;
+  z-index: 1202;
+  bottom: 45px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #492d00;
+  background: #fff3c2;
+  border: 1px solid #ac6900;
+  padding: 9px 14px;
+  border-radius: 6px;
+  max-width: 92vw;
+  width: max-content;
+}
+.drill-status[data-connected='false'] {
+  background: #852916;
+}
+.drill-team {
+  margin: auto;
+  max-width: 680px;
+  max-height: 100dvh;
+  overflow: auto;
+  background: var(--ws-surface, #fff);
+  color: var(--ws-text, #153047);
+  padding: 24px;
+}
+.drill-team h1 {
+  font-size: 23px;
+}
+.drill-team h2 {
+  font-size: 18px;
+}
+.drill-team a {
+  display: inline-block;
+  color: inherit;
+  margin-top: 20px;
+}
+.drill-map {
+  height: 38dvh;
+  min-height: 180px;
+  border-radius: 10px;
+  background: #ebf0f4;
+}
+.drill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

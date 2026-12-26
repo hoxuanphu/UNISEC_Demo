@@ -228,6 +228,9 @@
   width: 11px;
   height: 11px;
 }
+.legend-household[data-status='rescuing'] {
+  background: var(--location-rescue, #26a65b);
+}
 .legend-household[data-status='unverified'] {
   background: #c77700;
 }

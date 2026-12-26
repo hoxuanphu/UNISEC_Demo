@@ -1,5 +1,13 @@
 # Hành trình giữa hai điểm
 
+## Phát lệnh cứu hộ trong bản diễn tập
+
+Mọi yêu cầu giao CH-05 mở danh sách phương án trước khi ghi lệnh. Bộ lập tuyến thử đường hiện hữu, các điểm tập kết khác, lối đi bộ theo DEM và đường vòng. Có tối đa bốn lựa chọn, tùy dữ liệu. Không tạo cho đủ số lượng khi không có hành lang khả thi. Nơi tập kết đã đánh giá có thể làm điểm xuất phát khi mạng không có đoạn đường mở.
+
+Giao diện phân biệt tuyến để xem và tuyến có thể giao trong mô phỏng. Không giao tuyến chạm vùng loại trừ, đoạn bị chặn, nguy cơ hay chưa xác minh, lối địa hình cho xe hoặc chặng có dốc sườn DEM trên 30°. Tránh điểm sạt, nghi sạt, ngập và hư hại đường, kể cả khi đầu mút nằm trong vùng tránh. Vùng đệm tối thiểu 55 m và ngưỡng dốc là tham số mô phỏng. Không dùng các ngưỡng này làm chuẩn thực địa. Lối đi bộ từ DEM chưa chứng minh khả năng đi qua, mang cáng hay tiếp cận mùa lũ.
+
+Đường và chặng địa hình giữ nguyên thứ tự khi giao, tải lại và thu hồi. Khi một tin mới làm tuyến không hợp lệ, dừng mô phỏng và liên hệ đội. Chỉ kết thúc lệnh cũ sau khi xác nhận đội đã dừng. Lệnh địa hình phiên bản cũ thiếu thông tin kiểm tra cần lập lại. Xem [diễn tập](../operations/walkthrough.md).
+
 ## Quy tắc đang chạy
 
 A/B là hai vị trí được chọn. Giữ tọa độ gốc và mã nguồn; điểm nối vào đường là dữ liệu dẫn xuất. Khi bật **Tránh đoạn bị chặn**, cả bước tìm điểm nối và bước tính đường đều dùng các đoạn không bị chặn. Thay đổi lựa chọn này hoặc sửa hình học/trạng thái đường phải tính lại điểm nối và tuyến. Mặc định bật tránh chặn.
@@ -39,7 +47,7 @@ GIS Point giữ nguyên vị trí. Polygon/MultiPolygon/LineString dùng một *
 
 [QGIS network analysis](https://docs.qgis.org/3.44/en/docs/user_manual/processing_algs/qgis/networkanalysis.html) tách giới hạn khoảng cách điểm–mạng, topology tolerance, chiến lược ngắn nhất/nhanh nhất và hướng di chuyển. [Turf pointOnFeature](https://turfjs.org/docs/api/pointOnFeature) cung cấp điểm nằm trên đối tượng. Các giới hạn và chính sách riêng của demo phía trên là lựa chọn sản phẩm, không phải một tiêu chuẩn quốc tế mặc định.
 
-Case hồi quy chính: A `21.74276, 104.05581`, B `21.72291, 104.08018`. Mã cũ nối B vào E8 bị chặn, cách đầu E9 khoảng 19 m, rồi báo không có tuyến. Khi tránh chặn, bản sửa nối B vào E9 và tính tuyến qua phần E13, E14, E9: khoảng 4,95 km trên đường. Hai vị trí gốc và các đoạn nối thẳng ngoài đường vẫn giữ riêng. Dữ liệu nền là tình huống demo, không phải xác nhận hiện trạng thiên tai.
+Ca hồi quy A `21.74276, 104.05581`, B `21.72291, 104.08018` trên Chế Tạo v0.3 kiểm tra riêng phần DEM và chế độ **Đối chiếu mạng đường**. Phần đường trên mạng xã dài khoảng 3,09 km, hai khoảng nối giữ riêng. Đoạn chặn kiểm tra bằng cặp điểm trên local-18-0. Ca E13 và E9 dùng mạng mẫu riêng trong kiểm thử đơn vị.
 
 Kiểm thử thuần trong `journeyAnalysis.test.ts`, `selectedRoadJourney.test.ts`, `journeyPlaces.test.ts`, `routeRoadDisplay.test.ts`; kiểm thử trình duyệt trong `scripts/check_route_logic.py` và luồng người dân/điều phối hiện có.
 

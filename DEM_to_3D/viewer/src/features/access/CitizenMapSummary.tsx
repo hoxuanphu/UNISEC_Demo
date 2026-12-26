@@ -255,6 +255,14 @@ export function CitizenMapSummary({
             </strong>
           </div>
         </header>
+        {waiting?.helpSentAt && (
+          <p className="citizen-help-sent" role="status">
+            {t(
+              `Đã gửi yêu cầu cứu lúc ${clock(waiting.helpSentAt, locale)}`,
+              `Rescue request sent at ${clock(waiting.helpSentAt, locale)}`
+            )}
+          </p>
+        )}
         {route && !guidance.blocked && (
           <p>{route.lengthKm.toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })} km</p>
         )}

@@ -27,9 +27,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rescue-team-row .rescue-team-location {
+  color: var(--ws-muted);
+  font-size: 11px;
+}
 
 .rescue-team-detail .object-row strong {
   font-weight: 600;
+}
+.rescue-team-detail .object-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.rescue-team-coords {
+  font-variant-numeric: tabular-nums;
 }
 .rescue-base-symbol {
   display: grid;

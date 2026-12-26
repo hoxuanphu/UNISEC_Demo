@@ -69,7 +69,7 @@ export function coverageSpots({
       .filter((item) => item.status === 'rescued')
       .map((item) => ({ kind: 'reached' as const, point: item.projected, radiusM: REACH_M })),
     ...households
-      .filter((item) => item.status === 'cut-off' || item.status === 'team')
+      .filter((item) => item.status === 'cut-off' || item.status === 'rescuing' || item.status === 'team')
       .map((item) => ({
         kind: 'need' as const,
         accessPending: true,

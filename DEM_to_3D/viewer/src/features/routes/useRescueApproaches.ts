@@ -20,6 +20,8 @@ import {
 export type RescueApproachStatus = 'idle' | 'computing' | 'ready' | 'unavailable';
 
 const MIN_RESCUE_OPTIONS = 3;
+const noClusters: readonly PresenceCluster[] = [];
+const noHazards: readonly Hazard[] = [];
 
 export function useRescueApproaches(
   network: LocalNetwork | null,
@@ -27,8 +29,8 @@ export function useRescueApproaches(
   bases: readonly RescueBase[],
   models: Parameters<typeof selectAnalysisTerrain>[0],
   records: GeometryRecord[],
-  hazards: readonly Hazard[] = [],
-  clusters: readonly PresenceCluster[] = []
+  hazards: readonly Hazard[] = noHazards,
+  clusters: readonly PresenceCluster[] = noClusters
 ) {
   const [target, setTarget] = useState<DispatchTarget | null>(null);
   const [status, setStatus] = useState<RescueApproachStatus>('idle');
@@ -66,6 +68,8 @@ export function useRescueApproaches(
   useEffect(() => {
     if (!target || !requestVersion) return;
     const currentRun = ++runId.current;
+    setOptions([]);
+    setSelectedId(null);
     const tiles = terrain?.tiles ?? [];
     if (!bases.length || !tiles.length) {
       setOptions([]);
@@ -121,14 +125,21 @@ export function useRescueApproaches(
       (primarySolved) => {
         const primaryAssembled = assembleRescueOptions(primarySpecs, primaryJobs, primarySolved, roads);
         const primaryDistinct = selectDistinctRescueOptions(primaryAssembled, 4);
-        if (primaryDistinct.length >= MIN_RESCUE_OPTIONS) {
+        if (primaryDistinct.filter((option) => option.safe).length >= MIN_RESCUE_OPTIONS) {
           finish(primaryAssembled);
           return;
         }
         // Fewer than 3 distinct routes found: compute lateral terrain corridor alternatives around the primary line.
         const anchorOption = primaryDistinct[0];
         const anchorSpec = primarySpecs.find((s) => s.id === anchorOption?.id) ?? primarySpecs[0];
-        const seedPoints = anchorOption?.route.points ?? [anchorSpec.base.projected, target.point];
+        const seedPoints = anchorOption?.route.points ?? [
+          anchorSpec.base.projected,
+          {
+            x: (anchorSpec.base.projected.x + target.point.x) / 2,
+            y: (anchorSpec.base.projected.y + target.point.y) / 2
+          },
+          target.point
+        ];
         const lateralSpecs = buildLateralTerrainSpecs(anchorSpec, seedPoints, target);
         const lateralJobs = collectRescueJobs(lateralSpecs, tiles);
         executeJobs(

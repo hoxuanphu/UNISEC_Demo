@@ -43,6 +43,10 @@
 .commune-hut-row:is([data-status='cut-off'], [data-status='team']) small {
   color: var(--critical-ink, #b3261e);
 }
+.commune-hut-row[data-status='rescuing'] small {
+  color: var(--open-ink);
+  font-weight: 600;
+}
 .commune-hut-row[data-status='unverified'] small {
   color: var(--warning-ink, #8a5300);
 }
@@ -63,6 +67,9 @@
 /* The same colours as the hut discs on the map. */
 .commune-hut-row:is([data-status='cut-off'], [data-status='team']) .commune-hut-icon {
   background: #c62828;
+}
+.commune-hut-row[data-status='rescuing'] .commune-hut-icon {
+  background: var(--location-rescue, #26a65b);
 }
 .commune-hut-row[data-status='unverified'] .commune-hut-icon {
   background: #c77700;

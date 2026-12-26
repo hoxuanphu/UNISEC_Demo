@@ -7,6 +7,10 @@
   border: 0;
   cursor: pointer;
 }
+.household-alert.is-rescuing {
+  --hh: var(--location-rescue, #26a65b);
+  --hh-ink: var(--open-ink, #1b6b3a);
+}
 .household-alert.is-unverified {
   --hh: #c77700;
   --hh-ink: #8a5300;
@@ -182,6 +186,12 @@
   border-radius: 50%;
   background: var(--critical);
 }
+.household-card header small[data-status='rescuing'] {
+  color: var(--open-ink);
+}
+.household-card header small[data-status='rescuing']::before {
+  background: var(--location-rescue, #26a65b);
+}
 .household-card header small[data-status='unverified'] {
   color: var(--warning-ink);
 }
@@ -273,6 +283,10 @@
 }
 .household-team > span {
   color: var(--ws-muted);
+  font-size: 12px;
+}
+.household-team-location {
+  color: var(--ws-text);
   font-size: 12px;
 }
 .household-card-actions {

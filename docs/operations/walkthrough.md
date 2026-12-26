@@ -1,6 +1,23 @@
 # Luồng trình diễn DEAR
 
-Thời lượng: sáu phút. Dùng dữ liệu mô phỏng Chế Tạo.
+## Diễn tập đồng bộ bốn phiên
+
+Trong `DEM_to_3D/viewer` dùng Node 22 và Python của dự án. Chạy `npm run build` rồi `python scripts/serve_workspace.py --port 5212 --drill`. Mở bốn hồ sơ trình duyệt độc lập trên cùng máy.
+
+| Vai trò | Đường dẫn | Thao tác |
+|---|---|---|
+| Người dân | [Cảnh báo cộng đồng](http://127.0.0.1:5212/?drill=1&workspace=public&lang=vi) | Xem sơ đồ, tin nguy cơ chưa xác minh và tổng số báo cáo cầu cứu. Trang này chỉ lấy bản tổng hợp từ API diễn tập. |
+| Người gặp nạn | [Người dân](http://127.0.0.1:5212/?drill=1&lang=vi) | Chọn người dân, vào ứng dụng và cầu cứu. Kiểm tra xác nhận, hướng dẫn và trạng thái kết nối. |
+| Trực ban | [Điều phối](http://127.0.0.1:5212/?drill=1&demoRole=manager&lang=vi) | Mở thiết bị cầu cứu, chọn điều đội, so sánh các tuyến và gửi lệnh. Khi đội từ chối, rà soát lại trước khi điều tiếp. |
+| Đội 05 | [Bàn nhận lệnh](http://127.0.0.1:5212/?drill=1&workspace=team&demoRole=manager&lang=vi) | Xem tuyến trung tâm chọn hoặc chọn tuyến khác trong danh sách đủ điều kiện. Nhận hoặc từ chối lệnh. Khi tới nơi, xác nhận tiếp xúc rồi bàn giao. Trực ban thu hồi đội. |
+
+Chỉ dùng dữ liệu giả lập trên máy tin cậy. Chế độ này dùng một điện thoại kịch bản GPS-AP01 và một đội nhận lệnh CH-05. Các hồ sơ chia sẻ lệnh, hướng dẫn, báo cáo mới không kèm tệp, công việc và lần áp dụng tin qua bộ nhớ máy chủ. Phiên diễn tập kiểm tra thay đổi mỗi giây. Tắt máy chủ sẽ mất bản ghi chung. Những thay đổi GIS cục bộ, ảnh và tệp ghi âm vẫn nằm trong trình duyệt. Tránh sửa riêng dữ liệu địa hình hoặc mạng đường giữa các phiên.
+
+Sau lần kết nối đầu tiên, nếu mất mạng, một SOS có thể chờ trong trình duyệt theo tài khoản và bộ dữ liệu. Khi cùng phiên kết nối lại, ứng dụng gửi lại với cùng mã và chỉ báo đã gửi khi có phản hồi. Khi máy chủ khởi động lại, cần kiểm tra bản chờ cũ và tạo yêu cầu mới với vị trí hiện tại. Các lệnh điều đội không tự gửi lại.
+
+Vị trí đội do đồng hồ mô phỏng tính. Các vai trò là chế độ hiển thị, chưa có xác thực hay phân quyền máy chủ. Không mở dịch vụ này ra Internet. Chạy mặc định không có `--drill` vẫn giữ API dữ liệu chỉ đọc. Bản tĩnh và offline giữ điều phối mô phỏng trong cùng hồ sơ trình duyệt.
+
+## Trình diễn Chế Tạo trong sáu phút
 
 Mở đầu tiếng Việt: “Đây là tình huống mô phỏng để trình diễn cách đánh giá tác động, ưu tiên địa bàn và kiểm tra phương án tiếp cận.”
 

@@ -50,8 +50,7 @@ export const vi = {
   terrainPathUnavailable:
     'Chưa tìm được lối đi qua địa hình (điểm nằm ngoài vùng DEM, bị vùng cản chặn hoặc chặng vượt quá 30 km).',
   terrainPathTitle: 'Đường men theo địa hình',
-  terrainPathNote:
-    'Ưu tiên đường hiện hữu chưa bị chia cắt; đoạn màu xanh tự tạo men theo địa hình dốc thoải và ngắn nhất. Cần xác minh tại chỗ.',
+  terrainPathNote: 'Đoạn men theo địa hình được tính từ DEM. Chưa xác định mặt đường, cầu và khả năng qua suối.',
   vehicleSteepWarning:
     'Đoạn vượt địa hình có độ dốc lớn (> 18%), phương tiện khó di chuyển — cân nhắc chuyển đi bộ hoặc khảo sát tại chỗ.',
   routeNameLabel: 'Tên đường đi',
@@ -65,14 +64,13 @@ export const vi = {
   deleteSavedRoute: 'Xóa đường đi đã lưu',
   defaultTerrainRouteName: 'Tuyến đi bộ',
   defaultRoadRouteName: 'Tuyến phương tiện',
-  rescueAutoTitle: 'Đề xuất tuyến tiếp cận an toàn',
-  rescueAutoSubtitle:
-    'Ưu tiên tránh điểm sạt lở đã báo cáo và sườn dốc nguy cơ theo DEM (> 30°); chỉ chọn ngắn nhất khi tuyến an toàn ({n} phương án tới {target}):',
-  rescueAutoFinding: 'Đang tìm tuyến tiếp cận an toàn (tránh sạt lở & dốc nguy cơ DEM) tới {target}…',
-  rescueAutoUnavailable: 'Chưa tìm được phương án tiếp cận qua dữ liệu đường và địa hình hiện có.',
+  rescueAutoTitle: 'Phương án tiếp cận cứu hộ',
+  rescueAutoSubtitle: '{target} · {n} phương án. Ưu tiên tránh nguy cơ trước khi so sánh độ khó và quãng đường.',
+  rescueAutoFinding: 'Đang kiểm tra đường và địa hình tới {target}…',
+  rescueAutoUnavailable: 'Không có tuyến đủ điều kiện. Kiểm tra vùng tránh, điểm tập kết và dữ liệu DEM.',
   rescueOptionLabel: 'Phương án {n}',
-  rescueOptionSafe: 'An toàn',
-  rescueOptionHazard: 'Qua {d} vùng dốc nguy cơ',
+  rescueOptionSafe: 'Chưa phát hiện chặn',
+  rescueOptionHazard: '{d} có nguy cơ',
   rescueDispatchWithRoute: 'Giao đội cứu hộ theo tuyến này',
   rescueDismiss: 'Quay lại tìm đường thủ công'
 };

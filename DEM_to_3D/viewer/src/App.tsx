@@ -5,6 +5,8 @@ import type { ScenarioTargetType } from './domain/response/scenarioEdits';
 import { useScenarioEdits } from './features/access/useScenarioEdits';
 import { useDemoSession } from './features/access/demoSession';
 import { DemoSignIn } from './features/access/DemoSignIn';
+import { DrillPublic } from './features/tracking/DrillPublic';
+import { drillEnabled } from './shared/storage/drillStore';
 import { CitizenWorkspace } from './features/access/CitizenWorkspace';
 import { ResponseWorkspace } from './app/ResponseWorkspace';
 import { WorkspaceStartup } from './app/WorkspaceStartup';
@@ -21,6 +23,7 @@ const RouteFilmWorkspace = lazy(() =>
 export default function App(): JSX.Element {
   const preferences = useWorkspacePreferences();
   const query = new URLSearchParams(window.location.search);
+  if (drillEnabled && query.get('workspace') === 'public') return <DrillPublic locale={preferences.locale} />;
   if (query.get('workspace') === 'routes')
     return (
       <Suspense fallback={<p role="status">{preferences.locale === 'vi' ? 'Đang mở bản đồ…' : 'Opening map…'}</p>}>

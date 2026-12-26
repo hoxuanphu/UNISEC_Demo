@@ -2,12 +2,7 @@ import { areaResponsePriority } from '../domain/landslides/responsePriority';
 import type { GeometryRecord } from '../geo/vector/types';
 import { routeProposalOf } from '../features/tracking/residentGuidance';
 import { GuidanceDialog } from '../features/tracking/GuidanceDialog';
-import {
-  dispatchOrderRoute,
-  dispatchTeamId,
-  planDispatch,
-  type DispatchTarget
-} from '../features/tracking/dispatchOrders';
+import { dispatchOrderRoute, dispatchTeamId, type DispatchTarget } from '../features/tracking/dispatchOrders';
 import { MapOverview } from '../features/map/MapOverview';
 import { ResidentDeviceList, ResidentDeviceDetail } from '../features/tracking/ResidentDevices';
 import { LocalAreaCard } from '../features/route-film/LocalAreaCard';
@@ -23,6 +18,9 @@ import { supportsBasemapTone } from '../features/imagery/basemapTone';
 import { analysisSourceInfo, type AnalysisSelection } from '../features/imagery/analysisImagery';
 import proj4 from 'proj4';
 import { useCommuneResponse } from './useCommuneResponse';
+import { DrillMission } from '../features/tracking/DrillMission';
+import { drillEnabled } from '../shared/storage/drillStore';
+import { useDrillSignals } from '../features/tracking/useDrillSignals';
 import { mapCaseId, mapCaseReducer, noMapCase } from './mapCase';
 import { mapSelectionFrame } from './mapSelectionFrame';
 import { geometryPositions } from '../geo/vector/types';
@@ -179,7 +177,9 @@ export function ResponseWorkspace({
     kind: 'selection',
     version: 0
   });
-  const gis = useGeometrySession({ prepared: runtime.fieldDataset });
+  const localGis = useGeometrySession({ prepared: runtime.fieldDataset });
+  const signals = useDrillSignals(runtime.packet.datasetVersion, localGis.records, true);
+  const gis = { ...localGis, records: signals.records };
   const [gisScenarioRequest, setGisScenarioRequest] = useState<ScenarioTarget | null>(null);
   const [mapCase, dispatchMapCase] = useReducer(mapCaseReducer, noMapCase, (initial) => {
     const id = new URLSearchParams(location.search).get('gisPoint');
@@ -595,58 +595,46 @@ export function ResponseWorkspace({
       showToast(['Đội 05 đang có nhiệm vụ.', 'Team 05 already has a task.']);
       return;
     }
-    const planned = localNetwork.network ? planDispatch(localNetwork.network.roads, bases, target, Date.now()) : null;
-    // When no intact mapped road reaches the isolated household/target, automatically invoke
-    // Feature 3's hybrid routing tool to compute at least 3 candidate routes for the rescue team.
-    if (!planned || planned.gapM > 30 || target.id.startsWith('household:')) {
-      closeMapCase();
-      resetTools();
-      roadJourney.setOpen(true);
-      rescueApproaches.start(target);
-      showToast([
-        'Chưa có đường thẳng tới hộ dân — đang tự tìm ít nhất 3 đường cho đội cứu hộ.',
-        'No direct road to household — automatically finding at least 3 routes for the rescue team.'
-      ]);
-      return;
-    }
-    const result = await rescueDispatch.dispatch(target);
-    if (result === 'ok') {
-      setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
-      if ((await guidance.issue(target, null, identity.name)) !== 'saved') {
-        showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
-        return;
-      }
-    }
-    showToast(
-      result === 'ok'
-        ? ['Đã giao đội cứu hộ 05.', 'Rescue team 05 assigned.']
-        : result === 'busy'
-          ? ['Đội 05 đang có nhiệm vụ.', 'Team 05 already has a task.']
-          : result === 'storage-error'
-            ? ['Chưa lưu được lệnh điều đội.', 'Dispatch could not be saved.']
-            : ['Chưa có tuyến tiếp cận liên thông.', 'No connected approach route.']
-    );
+    inspectApproach(target);
   };
   const dispatchWithRescueOption = async (option: RescueApproachOption) => {
     const target = rescueApproaches.target;
-    if (!target) return;
-    const order = createRescueDispatchOrder(option, target, Date.now());
-    const result = await rescueDispatch.dispatchCustom(order);
+    if (!target || rescueApproaches.status !== 'ready' || !rescueApproaches.options.includes(option)) return;
+    const now = Date.now();
+    const order = createRescueDispatchOrder(option, target, now);
+    const alternatives = drillEnabled
+      ? rescueApproaches.options.flatMap((candidate) => {
+          if (candidate.id === option.id) return [];
+          const other = createRescueDispatchOrder(candidate, target, now);
+          return other ? [other] : [];
+        })
+      : [];
+    const result = await rescueDispatch.dispatchCustom(order, alternatives);
     if (result === 'ok') {
       setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
       rescueApproaches.clear();
       roadJourney.setOpen(false);
-      if ((await guidance.issue(target, null, identity.name)) !== 'saved') {
+      if (
+        !target.id.startsWith('household:') &&
+        !target.id.startsWith('report:') &&
+        (await guidance.issue(target, null, identity.name)) !== 'saved'
+      ) {
         showToast(['Đã giao đội; chưa gửi được hướng dẫn chờ.', 'Team assigned; wait instruction could not be sent.']);
         return;
       }
-      showToast([`Đã giao đội cứu hộ 05 theo ${option.title[0]}.`, `Rescue team 05 assigned via ${option.title[1]}.`]);
+      showToast(
+        drillEnabled
+          ? ['Đã gửi lệnh. Chờ đội 05 xác nhận.', 'Order sent. Waiting for team 05.']
+          : [`Đã giao đội cứu hộ 05 theo ${option.title[0]}.`, `Rescue team 05 assigned via ${option.title[1]}.`]
+      );
       return;
     }
     showToast(
       result === 'busy'
         ? ['Đội 05 đang có nhiệm vụ.', 'Team 05 already has a task.']
-        : ['Chưa lưu được lệnh điều đội.', 'Dispatch could not be saved.']
+        : result === 'no-route'
+          ? ['Tuyến không còn đủ điều kiện. Hãy tính lại.', 'Route no longer eligible. Recalculate.']
+          : ['Chưa lưu được lệnh điều đội.', 'Dispatch could not be saved.']
     );
   };
   const dispatchReport = (record: GeometryRecord) => {
@@ -654,13 +642,19 @@ export function ResponseWorkspace({
     if (geometry.type !== 'Point') return;
     const name = submissionOf(record)?.authorName ?? record.name;
     void dispatchTo({
-      id: `report:${record.id}`,
+      id: submissionOf(record)?.deviceId ?? `report:${record.id}`,
       name: [name, name],
       point: roadProjected(geometry.coordinates[1], geometry.coordinates[0])
     });
   };
   const inspectApproach = (target: DispatchTarget) => {
-    if (!localNetwork.network) return;
+    if (!localNetwork.network && scenarioManifest?.roadNetwork) {
+      showToast([
+        'Chưa tải được mạng đường của xã. Kiểm tra dữ liệu trước khi điều đội.',
+        'Commune network unavailable. Check the dataset before dispatch.'
+      ]);
+      return;
+    }
     closeMapCase();
     resetTools();
     roadJourney.setOpen(true);
@@ -742,7 +736,7 @@ export function ResponseWorkspace({
     if (!localNetwork.context) return undefined;
     const urgentAreas = new Set(
       householdViews
-        .filter((h) => h.status === 'cut-off' || h.status === 'team')
+        .filter((h) => h.status === 'cut-off' || h.status === 'rescuing' || h.status === 'team')
         .flatMap((h) => h.cutBy.flatMap((c) => (c.kind === 'area' ? [c.id] : [])))
     );
     return {
@@ -1022,6 +1016,7 @@ export function ResponseWorkspace({
       if (rescueApproaches.target) rescueApproaches.clear();
       roadJourney.close();
     },
+    preference: activeRescueOption?.mode ?? roadJourney.preference,
     markers: hybridMarkers,
     route: activeRescueOption ? activeRescueOption.route : hybrid.route,
     alternatives: activeRescueOption ? [] : hybrid.alternatives,
@@ -1476,7 +1471,6 @@ export function ResponseWorkspace({
   const activateOverview = () => {
     closeMapCase();
     navigation.dispatch({ type: 'view', view: navigation.view, list: true });
-    journey.setOpen(false);
     resetTools();
   };
   const responseDetailSelected =
@@ -1561,6 +1555,8 @@ export function ResponseWorkspace({
     gisGroup.length
   ]);
 
+  if (drillEnabled && new URLSearchParams(location.search).get('workspace') === 'team')
+    return <DrillMission team locale={locale} mission={rescueDispatch} />;
   return (
     <div
       ref={workspaceRef}
@@ -1583,6 +1579,7 @@ export function ResponseWorkspace({
       data-response-layout={detailLayout.mode}
       data-response-profile={showProfile && !!profileTarget}
     >
+      {drillEnabled && !historical && <DrillMission mission={rescueDispatch} locale={locale} />}
       {guidanceTarget && localNetwork.network && (
         <GuidanceDialog
           network={localNetwork.network}
@@ -1590,7 +1587,9 @@ export function ResponseWorkspace({
           target={guidanceTarget}
           locale={locale}
           activeTeam={
-            rescueDispatch.order?.target.id === guidanceTarget.id && !rescueDispatch.order.recalledAt
+            rescueDispatch.order?.target.id === guidanceTarget.id &&
+            rescueDispatch.order.phase !== 'declined' &&
+            !rescueDispatch.order.recalledAt
               ? rescueDispatch.order.teamId
               : null
           }
@@ -1603,6 +1602,7 @@ export function ResponseWorkspace({
             if (
               destination &&
               rescueDispatch.order?.target.id === guidanceTarget.id &&
+              rescueDispatch.order.phase !== 'declined' &&
               !rescueDispatch.order.recalledAt
             )
               return false;
@@ -1623,6 +1623,31 @@ export function ResponseWorkspace({
           }}
           onClose={() => setGuidanceTarget(null)}
         />
+      )}
+      {rescueDispatch.invalid && !historical && (
+        <div className="rescue-invalid" role="alert">
+          {locale === 'vi'
+            ? 'Tạm dừng điều đội. Lệnh cũ không đọc được hoặc tuyến đã thay đổi. Liên hệ đội để xác minh.'
+            : 'Dispatch suspended. Unreadable order or route change. Contact the team.'}
+          <button
+            type="button"
+            className="button"
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  locale === 'vi'
+                    ? 'Đã liên hệ và xác nhận đội dừng nhiệm vụ? Kết thúc lệnh cũ để lập lại phương án.'
+                    : 'Confirmed with the team that this mission has stopped? Close the old order to replan.'
+                )
+              )
+                return;
+              if ((await rescueDispatch.closeInvalid()) !== 'saved')
+                showToast(['Chưa kết thúc được lệnh cũ.', 'Old order could not be closed.']);
+            }}
+          >
+            {locale === 'vi' ? 'Kết thúc lệnh cũ' : 'Close previous order'}
+          </button>
+        </div>
       )}
       <AppHeader
         rescueAlerts={liveAlerts}
@@ -1865,9 +1890,12 @@ export function ResponseWorkspace({
                 onSelectBase={(id) => inspectObject('poi:' + id)}
                 onSelectTarget={(team) => {
                   if (team.missionId?.startsWith('household:')) inspectHousehold(team.missionId.slice(10));
+                  else if (team.targetId?.startsWith('household:')) inspectHousehold(team.targetId.slice(10));
+                  else if (team.targetId?.startsWith('report:')) showGisOnResponse(team.targetId.slice(7));
                   else {
                     const target = deviceFeed?.getSnapshot().find((device) => device.id === team.targetId);
                     if (target) focusMapOn([target.point]);
+                    else if (rescueDispatch.order?.teamId === team.id) focusMapOn([rescueDispatch.order.target.point]);
                   }
                 }}
               />
@@ -2219,9 +2247,25 @@ export function ResponseWorkspace({
                   : undefined;
               })()}
               team={(() => {
+                if (!deviceFeed) return undefined;
+                const activeOrder =
+                  rescueDispatch.busy &&
+                  rescueDispatch.order &&
+                  !rescueDispatch.order.recalledAt &&
+                  rescueDispatch.order.target.id === `household:${household.cluster.id}`
+                    ? rescueDispatch.order
+                    : null;
+                if (activeOrder) {
+                  return {
+                    feed: deviceFeed,
+                    id: activeOrder.teamId,
+                    routeLabel: activeOrder.routeLabel,
+                    onShow: () => selectTeam(activeOrder.teamId)
+                  };
+                }
                 const sent = householdTeams.find((entry) => entry.householdId === household.cluster.id);
-                return sent && deviceFeed
-                  ? { feed: deviceFeed, id: sent.plan.id, onShow: (point) => focusMapOn([point]) }
+                return sent
+                  ? { feed: deviceFeed, id: sent.plan.id, onShow: () => selectTeam(sent.plan.id) }
                   : undefined;
               })()}
             />

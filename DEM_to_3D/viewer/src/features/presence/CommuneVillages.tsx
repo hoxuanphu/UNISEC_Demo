@@ -38,7 +38,9 @@ export function CommuneVillages({
       </h2>
       <div className="incident-landslide-list">
         {villages.map((village) => {
-          const cutOff = village.huts.filter((item) => item.status === 'cut-off' || item.status === 'team'),
+          const cutOff = village.huts.filter(
+              (item) => item.status === 'cut-off' || item.status === 'rescuing' || item.status === 'team'
+            ),
             people = cutOff.reduce((sum, item) => sum + item.cluster.people, 0);
           return (
             <div className="commune-village" key={village.place.id}>

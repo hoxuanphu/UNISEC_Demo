@@ -88,7 +88,9 @@ export function IncidentView({
   const openTasks = tasks.filter((task) => task.kind !== 'report' && workState(task, entries).status !== 'done');
   const activeTasks = openTasks.filter((task) => workState(task, entries).status === 'active');
   const concern = historical ? [] : householdsOfConcern(households).filter((item) => item.status !== 'rescued');
-  const isolated = concern.filter((item) => item.status === 'cut-off' || item.status === 'team');
+  const isolated = concern.filter(
+    (item) => item.status === 'cut-off' || item.status === 'rescuing' || item.status === 'team'
+  );
   return (
     <>
       <div className="sidebar-top incident-overview-heading">

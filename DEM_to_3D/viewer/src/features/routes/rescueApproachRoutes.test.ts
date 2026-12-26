@@ -44,7 +44,32 @@ describe('automatic multi-route rescue planning via Feature 3', () => {
       const jobs = collectRescueJobs(specs, tiles);
       const solved = jobs.map((job) => householdPath(job.search));
       const assembled = assembleRescueOptions(specs, jobs, solved, network.roads);
-      const distinct = selectDistinctRescueOptions(assembled, 4);
+      const primary = selectDistinctRescueOptions(assembled, 4);
+      const seed = primary[0];
+      const lateral = buildLateralTerrainSpecs(
+        specs.find((s) => s.id === seed.id)!,
+        seed.route.points,
+        target
+      );
+      const extra = collectRescueJobs(lateral, tiles);
+      const distinct = selectDistinctRescueOptions(
+        [
+          ...assembled,
+          ...assembleRescueOptions(
+            lateral,
+            extra,
+            extra.map((job) => householdPath(job.search)),
+            network.roads
+          )
+        ],
+        4
+      );
+      expect(distinct.filter((option) => option.safe).length).toBeGreaterThanOrEqual(3);
+      for (const option of distinct) {
+        const order = createRescueDispatchOrder(option, target, 1000);
+        if (option.safe) expect(restoreDispatch(order, network.roads, bases, barriers)).not.toBeNull();
+        else expect(order).toBeNull();
+      }
 
       expect(distinct.length).toBeGreaterThanOrEqual(3);
       expect(distinct.map((opt) => opt.rank)).toEqual(distinct.map((_, i) => i + 1));
@@ -100,8 +125,8 @@ describe('automatic multi-route rescue planning via Feature 3', () => {
     expect(combined.length).toBeGreaterThanOrEqual(3);
 
     const terrainOrder = createRescueDispatchOrder(combined[0], target, 1000);
-    expect(terrainOrder.terrainOnly).toBe(true);
+    expect(terrainOrder?.terrainOnly).toBe(true);
     expect(restoreDispatch(terrainOrder, [], singleBase)).not.toBeNull();
-    expect(dispatchPosition(terrainOrder, [], 10_000_000)?.state).toBe('assisting');
+    expect(dispatchPosition(terrainOrder!, [], 10_000_000)?.state).toBe('assisting');
   });
 });

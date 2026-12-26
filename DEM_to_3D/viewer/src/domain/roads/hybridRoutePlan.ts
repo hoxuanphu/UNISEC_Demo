@@ -22,7 +22,8 @@ export function landslidePointBarriers(
   defaultRadiusM = REPORTED_LANDSLIDE_BUFFER_M
 ): HybridBarrier[] {
   return points.map((p) => {
-    const r = p.radiusM && p.radiusM > 0 ? p.radiusM : defaultRadiusM;
+    // The apothem, not the distance to each vertex, must cover the full buffer.
+    const r = (p.radiusM && p.radiusM > 0 ? p.radiusM : defaultRadiusM) / Math.cos(Math.PI / 8);
     const ring: Point[] = [];
     for (let i = 0; i < 8; i++) {
       const angle = (i * Math.PI) / 4;

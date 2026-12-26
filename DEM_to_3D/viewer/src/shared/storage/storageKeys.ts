@@ -20,6 +20,8 @@ export const storageKeys = {
   residentLocation: (networkId: string) => `dear.resident-location.v1:${networkId}`,
   // Shared records, to be kept by the backend.
   publishedGis: 'dear.gis.v2',
+  signals: (datasetVersion: string) => `dear.signals.v1:${datasetVersion}`,
+  pendingSOS: (version: string, owner: string) => `dear.pending-sos.v1:${version}:${owner}`,
   responseWork: (datasetVersion: string) => `dear.response-work.v1:${datasetVersion}`,
   scenarioRevision: (datasetVersion: string) => `dear.scenario-revision.v1:${datasetVersion}`,
   rescueOrder: (networkId: string) => `dear.rescue-order.v1:${networkId}`,

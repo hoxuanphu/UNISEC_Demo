@@ -131,8 +131,9 @@ export function householdPath({
   const slopeStep = Math.max(5, Math.min(30, resolution));
 
   const inside = (p: Point, b: FootBarrier) => withinArea(p, b.ring) && !b.holes?.some((h) => withinArea(p, h));
+  if (barriers.some((b) => b.ring.length >= 3 && (inside(start, b) || inside(end, b)))) return null;
   const obstacles = barriers
-    .filter((b) => b.ring.length >= 3 && !inside(start, b) && !inside(end, b))
+    .filter((b) => b.ring.length >= 3)
     .map((b) => ({
       ...b,
       left: Math.min(...b.ring.map((p) => p.x)),
@@ -141,18 +142,44 @@ export function householdPath({
       top: Math.max(...b.ring.map((p) => p.y))
     }));
 
+  // Index narrow road exclusions once. Large polygons stay in the global list.
+  const cell = (n: number) => Math.floor(n / 200);
+  const buckets = new Map<string, typeof obstacles>();
+  const wide: typeof obstacles = [];
+  for (const obstacle of obstacles) {
+    const x0 = cell(obstacle.left),
+      x1 = cell(obstacle.right),
+      y0 = cell(obstacle.bottom),
+      y1 = cell(obstacle.top);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
+      wide.push(obstacle);
+      continue;
+    }
+    for (let i = x0; i <= x1; i++)
+      for (let j = y0; j <= y1; j++) {
+        const key = i + ',' + j;
+        const list = buckets.get(key) ?? [];
+        list.push(obstacle);
+        buckets.set(key, list);
+      }
+  }
   const edge = (a: Point, b: Point) => {
-    if (
-      obstacles.some(
+    const intersects = (list: typeof obstacles) =>
+      list.some(
         (o) =>
           o.left <= Math.max(a.x, b.x) &&
           o.right >= Math.min(a.x, b.x) &&
           o.bottom <= Math.max(a.y, b.y) &&
           o.top >= Math.min(a.y, b.y) &&
           roadAreaContact([a, b], o.ring, o.holes)?.distanceM === 0
-      )
-    )
-      return null;
+      );
+    if (intersects(wide)) return null;
+    for (let i = cell(Math.min(a.x, b.x)); i <= cell(Math.max(a.x, b.x)); i++) {
+      for (let j = cell(Math.min(a.y, b.y)); j <= cell(Math.max(a.y, b.y)); j++) {
+        const list = buckets.get(i + ',' + j);
+        if (list && intersects(list)) return null;
+      }
+    }
     // Sample every crossed DEM triangle and its interior. A diagonal cannot
     // jump a masked cell or average away a ridge between equal-height endpoints.
     const samples = terrainDrapePoints([a, b], frames);

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisLayer, ImageryRaster } from '../imagery/analysisImagery';
 import type { HouseholdAccess } from './householdIsolation';
-import { householdsOfConcern, householdStatuses, postEventCoverage } from './householdStatus';
+import {
+  householdCardStatusText,
+  householdsOfConcern,
+  householdStatuses,
+  postEventCoverage
+} from './householdStatus';
 
 const hut = (id: string, x: number, isolated: boolean, access = true, people = 5): HouseholdAccess => ({
   cluster: {
@@ -54,6 +59,19 @@ describe('household status', () => {
     const views = householdStatuses([pending, rescued], coverage, new Set(['pending']), new Set(['pending']));
     expect(views.map((item) => item.status)).toEqual(['team', 'rescued']);
   });
+  it('marks an isolated cluster as rescuing once the centre actively dispatches a team to it', () => {
+    const a = hut('A', 10, true),
+      b = hut('B', 20, true),
+      rescued = hut('R', 30, true);
+    rescued.cluster.rescued = { at: '2026-09-12T14:00:00+07:00', to: ['Điểm tập kết', 'Assembly point'] };
+    const views = householdStatuses([a, b, rescued], coverage, new Set(['A']), new Set(), new Set(['A', 'B', 'R']));
+    expect(views.map((item) => [item.cluster.id, item.status])).toEqual([
+      ['A', 'rescuing'],
+      ['B', 'rescuing'],
+      ['R', 'rescued']
+    ]);
+    expect(householdCardStatusText.rescuing[0]).toContain('đang trong quá trình cứu hộ'.replace(/^đ/, 'Đ'));
+  });
   it('lists those needing a responder, most urgent first, then by head count', () => {
     const views = householdStatuses(
       [
@@ -61,13 +79,15 @@ describe('household status', () => {
         hut('U', 200, false, true, 9),
         hut('A', 20, true, true, 3),
         hut('B', 30, true, true, 8),
+        hut('R', 35, true, true, 6),
         hut('F', 50, false)
       ],
       coverage,
       new Set(['T']),
-      new Set()
+      new Set(),
+      new Set(['R'])
     );
-    expect(householdsOfConcern(views).map((view) => view.cluster.id)).toEqual(['B', 'A', 'T', 'U']);
+    expect(householdsOfConcern(views).map((view) => view.cluster.id)).toEqual(['B', 'A', 'R', 'T', 'U']);
   });
   it('counts only images taken between the trigger and the time of the picture', () => {
     const layers = [

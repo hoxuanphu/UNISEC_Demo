@@ -66,6 +66,10 @@
 .incident-landslide-row > .incident-status[data-tone='warning'] {
   color: var(--warning-ink);
 }
+.incident-landslide-row > .incident-status[data-tone='active'] {
+  color: var(--open-ink);
+  font-weight: 600;
+}
 .incident-landslide-row > .incident-status[data-tone='neutral'] {
   color: var(--ws-muted);
 }
@@ -166,6 +170,9 @@
 }
 .incident-household-icon[data-status='cut-off'] {
   animation: household-icon-pulse 2.4s ease-in-out infinite;
+}
+.incident-household-icon[data-status='rescuing'] {
+  background: var(--location-rescue, #26a65b);
 }
 .incident-household-icon[data-status='unverified'] {
   background: #c77700;

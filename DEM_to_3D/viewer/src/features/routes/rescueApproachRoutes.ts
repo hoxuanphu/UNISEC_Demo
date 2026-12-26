@@ -12,6 +12,7 @@ import {
 } from '../../domain/roads/hybridRoutePlan';
 import type { FootSearch } from '../../terrain/householdPath';
 import type { TerrainTile } from '../../terrain/analysisTerrain';
+import { crossesExclusion, roadExclusions } from '../../domain/roads/rescueExclusions';
 import { dispatchTeamId, type DispatchOrder, type DispatchTarget } from '../tracking/dispatchOrders';
 import type { RescueBase } from '../tracking/rescueBase';
 
@@ -56,9 +57,9 @@ export type RescueApproachOption = {
   roadUncertainM: number;
   /** True when the entire route avoids mapped/reported landslide risk and steep DEM risk slopes. */
   safe: boolean;
-  roadPoints: Point[];
+  terrainLegs: NonNullable<DispatchOrder['terrainLegs']>;
+  excluded: boolean;
   roadIds: string[];
-  approachPoints: Point[];
 };
 
 const dist = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
@@ -99,6 +100,7 @@ export function buildPrimaryRescueSpecs(
   const sortedBases = [...bases].sort((a, b) => dist(a.projected, target.point) - dist(b.projected, target.point));
   const targetSel = { origin: target.point, source: target.id, label: target.name[0] };
   const specs: RescueApproachCandidateSpec[] = [];
+  const avoid = [...barriers, ...roadExclusions(roads)];
 
   const addSpec = (
     id: string,
@@ -109,15 +111,15 @@ export function buildPrimaryRescueSpecs(
     sourceRoads: RoadSegment[],
     extraBarriers: readonly HybridBarrier[] = []
   ) => {
-    const combinedBarriers = [...barriers, ...extraBarriers];
+    const combinedBarriers = extraBarriers.length ? [...avoid, ...extraBarriers] : avoid;
     const plan = planHybridJourney(
       sourceRoads,
-      [{ origin: base.projected, source: `site:${base.id}`, label: base.name[0] }, targetSel],
+      [{ origin: base.projected, source: `dispatch:${base.id}`, label: base.name[0] }, targetSel],
       mode,
       true,
-      combinedBarriers,
+      barriers,
       undefined,
-      35,
+      0.01,
       reportedLandslides
     );
     if (plan.kind !== 'ready' || !plan.legs.length) return;
@@ -172,6 +174,17 @@ export function buildPrimaryRescueSpecs(
     );
   }
 
+  // A detour may exist on foot even if every road approach shares a cut.
+  if (roads.length && specs.some((s) => s.leg.pieces.some((p) => p.kind === 'road'))) {
+    addSpec(
+      'terrain-' + primaryBase.id,
+      primaryBase,
+      'foot',
+      'detour-terrain',
+      [primaryBase.name[0] + ' · Khảo sát lối đi bộ', primaryBase.name[1] + ' · Walking corridor'],
+      []
+    );
+  }
   return specs;
 }
 
@@ -281,8 +294,7 @@ export function assembleRescueOptions(
   specs.forEach((spec, specIndex) => {
     const segs: RoadSegment[] = [];
     const points: Point[] = [];
-    const roadPoints: Point[] = [];
-    const approachPoints: Point[] = [];
+    const terrainLegs: NonNullable<DispatchOrder['terrainLegs']> = [];
     const approaches: NonNullable<ScenarioRoute['approaches']> = [];
     const usedIds = new Set<string>();
     let uniqueCounter = 4000 + specIndex * 100;
@@ -310,8 +322,8 @@ export function assembleRescueOptions(
           usedIds.add(id);
           segs.push({ ...seg, id, sourceRoadId });
         }
+        if (points.length && dist(points.at(-1)!, piece.route.points[0]) > 1e-6) return;
         append(points, piece.route.points);
-        append(roadPoints, piece.route.points);
       } else {
         const path = solvedByKey.get(`${specIndex}:${pieceIndex}`);
         if (!path) {
@@ -319,8 +331,11 @@ export function assembleRescueOptions(
           break;
         }
         approaches.push({ side: gapSide(piece.gap.kind), path });
-        append(points, path.points);
-        append(approachPoints, path.points);
+        if (points.length && dist(points.at(-1)!, path.points[0]) > 1e-6) return;
+        const from = Math.max(0, points.length - 1);
+        const { points: vertices, ...metrics } = path;
+        append(points, vertices);
+        terrainLegs.push({ from, to: points.length - 1, ...metrics });
       }
     }
     if (failed || points.length < 2) return;
@@ -342,7 +357,14 @@ export function assembleRescueOptions(
       if (cond === 'risk' || cond === 'blocked') roadRiskM += len;
       else if (cond === 'uncertain') roadUncertainM += len;
     }
-    const safe = roadRiskM < 1e-3 && terrainHazardM < 1e-3;
+    const excluded = crossesExclusion(points, spec.barriers) || segs.some((s) => !!s.landslideAreaId);
+    const safe =
+      !excluded &&
+      roadRiskM === 0 &&
+      terrainHazardM === 0 &&
+      roadUncertainM === 0 &&
+      validPaths.every((path) => path.hazardLengthM === 0 && (path.maxSlopeDeg ?? Infinity) <= 30) &&
+      !(spec.mode === 'vehicle' && terrainLengthM > 0);
 
     const route: ScenarioRoute = {
       id: `rescue-opt:${spec.id}:${Math.round(totalLengthM)}`,
@@ -375,9 +397,9 @@ export function assembleRescueOptions(
       roadRiskM,
       roadUncertainM,
       safe,
-      roadPoints,
+      terrainLegs,
       roadIds: segs.length ? journeyRoadIds(allRoads, segs) : [],
-      approachPoints
+      excluded
     });
   });
 
@@ -398,10 +420,11 @@ export function selectDistinctRescueOptions(
   const distanceCost = (opt: RescueApproachOption) => opt.roadLengthM * 0.5 + opt.terrainLengthM * (1 + opt.maxGrade);
 
   const sorted = [...candidates].sort((a, b) => {
+    if (a.safe !== b.safe) return a.safe ? -1 : 1;
     const dDiff = danger(a) - danger(b);
-    if (Math.abs(dDiff) > 1) return dDiff;
+    if (dDiff !== 0) return dDiff;
     const uDiff = a.roadUncertainM - b.roadUncertainM;
-    if (Math.abs(uDiff) > 1) return uDiff;
+    if (uDiff !== 0) return uDiff;
     return distanceCost(a) - distanceCost(b);
   });
   const distinct: RescueApproachOption[] = [];
@@ -433,24 +456,13 @@ export function createRescueDispatchOrder(
   option: RescueApproachOption,
   target: DispatchTarget,
   at: number
-): DispatchOrder {
-  const hasConnectedRoad = option.roadPoints.length >= 2 && option.roadIds.length > 0;
-  if (hasConnectedRoad) {
-    const roadEnd = option.roadPoints.at(-1)!;
-    return {
-      schema: 1,
-      id: crypto.randomUUID(),
-      at,
-      target,
-      teamId: dispatchTeamId,
-      baseId: option.baseId,
-      points: option.roadPoints,
-      roadIds: option.roadIds,
-      gapM: dist(roadEnd, target.point),
-      ...(option.approachPoints.length >= 2 ? { approachPoints: option.approachPoints } : {}),
-      routeLabel: option.title
-    };
-  }
+): DispatchOrder | null {
+  if (
+    !option.safe ||
+    dist(option.route.points.at(-1)!, target.point) > 0.01 ||
+    dist(option.route.points[0], option.basePoint) > 0.01
+  )
+    return null;
   return {
     schema: 1,
     id: crypto.randomUUID(),
@@ -459,9 +471,11 @@ export function createRescueDispatchOrder(
     teamId: dispatchTeamId,
     baseId: option.baseId,
     points: option.route.points,
-    roadIds: [],
+    roadIds: option.roadIds,
     gapM: 0,
-    terrainOnly: true,
+    terrainOnly: !option.roadIds.length,
+    terrainLegs: option.terrainLegs,
+    mode: option.mode,
     routeLabel: option.title
   };
 }

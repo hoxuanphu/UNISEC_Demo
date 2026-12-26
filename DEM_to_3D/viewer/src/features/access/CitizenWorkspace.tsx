@@ -1,11 +1,15 @@
 import { localeTag, translator } from '../../shared/i18n/translate';
 import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
+import { DrillMission } from '../tracking/DrillMission';
+import { drillEnabled } from '../../shared/storage/drillStore';
+import { useDrillSignals } from '../tracking/useDrillSignals';
+import { approachBarriers, collectReportedLandslidePoints } from '../routes/useHouseholdApproach';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
 import { useResidentPresence } from '../presence/residentPresence';
 import { assessHouseholdAccess } from '../presence/householdIsolation';
 import { householdRescues } from '../presence/householdRescue';
-import { rescueBases } from '../tracking/rescueBase';
+import { rescueScope } from '../tracking/rescueBase';
 import { useDeviceFeed } from '../tracking/useDeviceFeed';
 import { useNearestTeam } from '../tracking/nearestTeam';
 import { useSafePlaces } from './safePlaces';
@@ -101,7 +105,9 @@ export function CitizenWorkspace({
   const { packet, defaultTerrain, manifest, offline } = runtime;
   const hasLocalNetwork = Boolean(manifest?.roadNetwork);
   const snapshot = useIncidentWorkspace(packet, published.applied, scenarioEdits, published.at),
-    gis = useGeometrySession({ prepared: runtime.fieldDataset });
+    localGis = useGeometrySession({ prepared: runtime.fieldDataset });
+  const signals = useDrillSignals(packet.datasetVersion, localGis.records, false, identity.id);
+  const gis = { ...localGis, records: signals.records };
   const [openSubmission, setOpenSubmission] = useState<string | null>(null);
   const [tab, setTab] = useState<'roads' | 'report' | 'mine'>('roads'),
     [community, setCommunity] = useState(identity.communityId ?? packet.communities[0]?.id ?? '');
@@ -155,33 +161,36 @@ export function CitizenWorkspace({
     [localPlaces]
   );
   // The commune's rescue teams muster at its assembly points: on the commune roads, from the scenario.
-  const bases = useMemo(
-    () => (local.network ? rescueBases(snapshot.responseSites, local.network.roads) : []),
-    [local.network, snapshot.responseSites]
+  const { key: scope, bases } = useMemo(
+    () => rescueScope(snapshot.responseSites, local.network, hasLocalNetwork, packet.datasetVersion),
+    [snapshot.responseSites, local.network, hasLocalNetwork, packet.datasetVersion]
   );
   const localSites = useMemo<ResponseSite[]>(
-    () => [
-      ...bases.map((base) => ({
-        id: base.id,
-        name: base.name,
-        kind: 'staging' as const,
-        projected: base.projected,
-        assessment: 'candidate' as const,
-        observedAt: '',
-        source: [local.network!.source.file, local.network!.source.file] as [string, string]
-      })),
-      ...localPlaces
-        .filter((place) => place.kind === 'hlz')
-        .map((place) => ({
-          id: place.id,
-          name: [place.name, place.name] as [string, string],
-          kind: 'hlz' as const,
-          projected: place.projected,
-          assessment: 'candidate' as const,
-          observedAt: '',
-          source: [local.network!.source.file, local.network!.source.file] as [string, string]
-        }))
-    ],
+    () =>
+      !local.network
+        ? []
+        : [
+            ...bases.map((base) => ({
+              id: base.id,
+              name: base.name,
+              kind: 'staging' as const,
+              projected: base.projected,
+              assessment: 'candidate' as const,
+              observedAt: '',
+              source: [local.network!.source.file, local.network!.source.file] as [string, string]
+            })),
+            ...localPlaces
+              .filter((place) => place.kind === 'hlz')
+              .map((place) => ({
+                id: place.id,
+                name: [place.name, place.name] as [string, string],
+                kind: 'hlz' as const,
+                projected: place.projected,
+                assessment: 'candidate' as const,
+                observedAt: '',
+                source: [local.network!.source.file, local.network!.source.file] as [string, string]
+              }))
+          ],
     [bases, localPlaces, local.network]
   );
   const [fitWholeNetwork, setFitWholeNetwork] = useState(false);
@@ -227,10 +236,11 @@ export function CitizenWorkspace({
   const setProposing = (active: boolean) => setProposalSession({ active, guidanceId: guidance.entry?.id ?? null });
   useEffect(() => {
     setProposing(false);
-    setWaiting(false);
-  }, [guidance.entry?.id]);
+    // Reconnecting may replace the prepared route with its shared copy while an SOS is pending.
+    if (!drillEnabled || guidance.entry?.mode === 'hold') setWaiting(false);
+  }, [guidance.entry?.id, guidance.entry?.mode]);
   // The commune's rescue teams, on the same timetable as the coordination map. Residents see teams only.
-  const presence = useResidentPresence(local.network ? manifest?.residentPresence : undefined);
+  const presence = useResidentPresence(scope ? manifest?.residentPresence : undefined);
   const households = useMemo(
     () => (local.network && presence ? assessHouseholdAccess(local.network, presence.clusters) : []),
     [local.network, presence]
@@ -240,11 +250,20 @@ export function CitizenWorkspace({
     [local.network, households, bases]
   );
   const teamRoads = useMemo(
-    () => (local.network ? [...snapshot.roads, ...local.network.roads] : []),
+    () => [...snapshot.roads, ...(local.network?.roads ?? [])],
     [local.network, snapshot.roads]
   );
   const teamFeed = useDeviceFeed(teamRoads, !!local.network, local.network?.conditions?.areaLinks, teamMissions, bases);
-  const rescueDispatch = useRescueDispatch(local.network, bases);
+  const barriers = useMemo(
+    () =>
+      approachBarriers(
+        local.network,
+        gis.records,
+        collectReportedLandslidePoints(snapshot.hazards, gis.records, presence?.clusters)
+      ),
+    [local.network, gis.records, snapshot.hazards, presence]
+  );
+  const rescueDispatch = useRescueDispatch(scope, bases, barriers, teamRoads);
   const rescueTeams = useMemo(() => {
     const feed = mergeLocationFeeds(teamFeed, rescueDispatch.feed);
     return feed ? rescueOnly(feed) : null;
@@ -297,7 +316,7 @@ export function CitizenWorkspace({
   const sender = { identity, locale, deviceId: residentLocation ? residentDeviceId : undefined };
   const helpInFlight = useRef(false);
   const sendHelp = async () => {
-    if (helpInFlight.current) return;
+    if (helpInFlight.current || (drillEnabled && signals.pending)) return;
     helpInFlight.current = true;
     guidance.pause();
     setWaiting(true);
@@ -305,7 +324,16 @@ export function CitizenWorkspace({
       const p = await navigationGps.request();
       if (!p) return;
       try {
-        gis.add([helpRequest(sender, p)]);
+        const report = helpRequest(sender, p);
+        if (drillEnabled) {
+          if ((await signals.queue(report)) !== 'saved')
+            setMessage(
+              t(
+                'Không lưu được SOS. Cần kết nối phiên diễn tập trước khi gửi.',
+                'Could not queue SOS. Connect to the drill first.'
+              )
+            );
+        } else gis.add([report]);
       } catch {
         setMessage(m.couldNotSaveTheReportCheckCoordinates);
       }
@@ -686,6 +714,11 @@ export function CitizenWorkspace({
         observation
       );
       gis.add([record]);
+      if (drillEnabled)
+        void signals.send(record).then((result) => {
+          if (result !== 'saved')
+            setMessage(t('Đã lưu cục bộ. Chưa đồng bộ báo cáo.', 'Saved locally. Report not synced.'));
+        });
       gps.cancel();
       setOwnSelected(record.id);
       setOwnView((v) => ({ version: v.version + 1, id: record.id }));
@@ -755,6 +788,24 @@ export function CitizenWorkspace({
       className="response-workspace citizen-workspace"
       data-citizen-map={mapOnMobile ? 'true' : undefined}
     >
+      {drillEnabled && (signals.pending || signals.queueError) && (
+        <div className="drill-outbox" role="alert">
+          {signals.previousSession || signals.queueError ? (
+            <>
+              {t(
+                'SOS cũ chưa gửi. Kiểm tra lại vị trí trước khi tạo yêu cầu mới.',
+                'Unsent SOS from a previous session. Check your location before retrying.'
+              )}
+              <button type="button" className="button" onClick={() => void signals.discard()}>
+                {t('Bỏ bản chờ cũ', 'Discard old draft')}
+              </button>
+            </>
+          ) : (
+            t('SOS đang chờ gửi · Trung tâm chưa xác nhận.', 'SOS queued · Awaiting delivery confirmation.')
+          )}
+        </div>
+      )}
+      {drillEnabled && <DrillMission mission={rescueDispatch} locale={locale} resident />}
       <header className="citizen-header">
         <div className="citizen-brand">
           <strong>DEAR</strong>
@@ -1541,6 +1592,7 @@ export function CitizenWorkspace({
                       awaitingTeam:
                         !!rescueDispatch.order &&
                         !rescueDispatch.order.recalledAt &&
+                        rescueDispatch.order.phase !== 'declined' &&
                         rescueDispatch.order.target.id === residentDeviceId,
                       blocked: guidance.entry.mode === 'route' && !guidance.route,
                       destination: guidance.entry.destination?.name[locale === 'vi' ? 0 : 1] ?? '',

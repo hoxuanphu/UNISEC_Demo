@@ -1,6 +1,7 @@
-import { translator } from '../../shared/i18n/translate';
+import { localeTag, translator } from '../../shared/i18n/translate';
 import { useSyncExternalStore } from 'react';
 import type { Locale } from '../../types/dear';
+import { roadGeographic } from '../../geo/projection';
 import { StatusText } from '../../shared/ui/StatusText';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import type { LocationFeed, DevicePosition } from './deviceFeed';
@@ -10,9 +11,25 @@ import { RescueCross } from './deviceSymbols';
 import './rescue-teams.css';
 
 const noSubscription = () => () => undefined;
-const IDLE = ['dispatching', 'arrived'];
 
-/** The teams, re-read when one changes state or road: not on every movement frame. */
+/** True while the team is actively carrying out an assigned rescue mission. */
+export function isTeamOnMission(team: Pick<DevicePosition, 'state' | 'missionId' | 'awaitingConfirmation'>): boolean {
+  if (team.state === 'arrived' || team.awaitingConfirmation) return false;
+  if (team.state === 'dispatching') return Boolean(team.missionId?.startsWith('dispatch:'));
+  return true;
+}
+
+function formatDistance(metres: number, locale: Locale): string {
+  if (metres >= 1000) return `${(metres / 1000).toLocaleString(localeTag(locale), { maximumFractionDigits: 1 })} km`;
+  return `${Math.max(10, Math.round(metres / 10) * 10)} m`;
+}
+
+function formatCoordinates(point: { x: number; y: number }): string {
+  const { latitude, longitude } = roadGeographic(point);
+  return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+}
+
+/** The teams, re-read when one changes state, road, terrain segment or moves ~10 m. */
 function useTeams(feed: LocationFeed | null): DevicePosition[] {
   useSyncExternalStore(
     feed?.subscribe ?? noSubscription,
@@ -20,32 +37,44 @@ function useTeams(feed: LocationFeed | null): DevicePosition[] {
       feed
         ?.getSnapshot()
         .filter((device) => device.role === 'rescue')
-        .map((device) => `${device.id}:${device.state}:${device.roadId}`)
+        .map(
+          (device) =>
+            `${device.id}:${device.state}:${device.roadId}:${device.roadName[0]}:${device.targetId ?? ''}:${device.onTerrain ? 1 : 0}:${Math.round(device.point.x / 10)}:${Math.round(device.point.y / 10)}:${Math.round((device.remainingM ?? 0) / 10)}`
+        )
         .join('|') ?? ''
   );
   return feed?.getSnapshot().filter((device) => device.role === 'rescue') ?? [];
 }
 
-/** One short word for the list; the full sentence is in the detail. */
+/** One short status for the list; the full sentence is in the detail. */
 export function teamStatus(
   team: DevicePosition,
   locale: Locale
 ): { text: string; tone: 'active' | 'warning' | 'neutral' } {
   const t = translator(locale);
+  if (team.awaitingConfirmation) return { text: t('Chờ xác nhận', 'Awaiting confirmation'), tone: 'warning' };
   switch (team.state) {
     // Same words as the detail, shortened: the list and the panel never disagree.
     case 'dispatching':
-      return { text: t('Chờ điều động', 'Awaiting dispatch'), tone: 'neutral' };
+      return team.missionId?.startsWith('dispatch:')
+        ? { text: t('Đang có nhiệm vụ', 'On mission'), tone: 'active' }
+        : { text: t('Chờ điều động', 'Awaiting dispatch'), tone: 'neutral' };
     case 'responding':
-      return { text: t('Đang tới', 'Responding'), tone: 'active' };
+      return { text: t('Đang tới cứu hộ', 'Responding'), tone: 'active' };
     case 'assisting':
-      return { text: t('Đang hỗ trợ', 'Assisting'), tone: 'active' };
+      return {
+        text:
+          team.missionId?.startsWith('household:') || team.targetId?.startsWith('household:')
+            ? t('Đang cứu hộ', 'Rescuing')
+            : t('Đang hỗ trợ', 'Assisting'),
+        tone: 'active'
+      };
     case 'waiting':
       return { text: t('Chờ tiếp cận', 'Awaiting access'), tone: 'warning' };
     case 'escorting':
       return { text: t('Đang đưa về', 'Escorting'), tone: 'active' };
     case 'moving':
-      return { text: t('Đang về', 'Returning'), tone: 'neutral' };
+      return { text: t('Đang quay về', 'Returning'), tone: 'neutral' };
     case 'arrived':
       return { text: t('Đã về', 'Back at base'), tone: 'neutral' };
     default:
@@ -53,14 +82,19 @@ export function teamStatus(
   }
 }
 
-/** What the team was sent for: a hut cluster by name, or a resident stopped at a closure. */
+/** What the team was sent for: an isolated household, a dispatched rescue target, or a resident at a closure. */
 export function teamTask(team: DevicePosition, locale: Locale): string {
-  const name = team.targetName?.[locale === 'vi' ? 0 : 1] ?? '';
-  return team.missionId?.startsWith('household:')
-    ? name
-    : locale === 'vi'
-      ? `${name} tại đoạn chặn`
-      : `${name} at a closure`;
+  const vi = locale === 'vi';
+  const name = team.targetName?.[vi ? 0 : 1] ?? '';
+  if (team.state === 'arrived' && team.missionId?.startsWith('dispatch:'))
+    return vi ? 'Chưa có nhiệm vụ mới' : 'No active mission';
+  if (team.missionId?.startsWith('household:') || team.targetId?.startsWith('household:'))
+    return vi ? `Cứu hộ ${name}` : `Rescue ${name}`;
+  if (team.missionId?.startsWith('dispatch:')) {
+    if (!team.targetId) return vi ? `Quay về sau nhiệm vụ (${name})` : `Returning from ${name}`;
+    return vi ? `Cứu hộ ${name}` : `Rescue ${name}`;
+  }
+  return vi ? `${name} tại đoạn chặn` : `${name} at a closure`;
 }
 
 /** The rescue tab: how many teams and where they stand, then each team, then the assembly points. */
@@ -83,7 +117,7 @@ export function RescueView({
 }): JSX.Element {
   const t = translator(locale);
   const teams = useTeams(feed);
-  const out = teams.filter((team) => !IDLE.includes(team.state)).length;
+  const out = teams.filter(isTeamOnMission).length;
   const waiting = teams.filter((team) => team.state === 'waiting').length;
   return (
     <>
@@ -181,7 +215,7 @@ export function RescueTeamList({
   const t = translator(locale);
   const teams = useTeams(feed).filter((team) => !baseId || team.baseId === baseId);
   if (!teams.length) return null;
-  const out = teams.filter((team) => !IDLE.includes(team.state)).length;
+  const out = teams.filter(isTeamOnMission).length;
   return (
     <section className="rescue-teams">
       <h2 className="incident-section-title">
@@ -193,6 +227,8 @@ export function RescueTeamList({
       <div className="incident-landslide-list">
         {teams.map((team) => {
           const status = teamStatus(team, locale);
+          const task = teamTask(team, locale);
+          const where = team.roadName[locale === 'vi' ? 0 : 1];
           return (
             <button
               className="incident-landslide-row rescue-team-row"
@@ -205,9 +241,14 @@ export function RescueTeamList({
               </span>
               <span className="incident-landslide-copy">
                 <strong>{team.name[locale === 'vi' ? 0 : 1]}</strong>
-                <small title={teamTask(team, locale)}>{teamTask(team, locale)}</small>
+                <small title={task}>{task}</small>
+                {where && (
+                  <small className="rescue-team-location" title={where}>
+                    {t(`Đang ở: ${where}`, `At: ${where}`)}
+                  </small>
+                )}
               </span>
-              <small className="incident-status" data-tone={status.tone === 'active' ? undefined : status.tone}>
+              <small className="incident-status" data-tone={status.tone}>
                 {status.text}
               </small>
             </button>
@@ -246,6 +287,24 @@ export function RescueTeamDetail({
   const team = useTeams(feed).find((item) => item.id === id);
   const base = bases.find((item) => item.id === team?.baseId);
   const status = team && teamStatus(team, locale);
+  const onMission = Boolean(team && isTeamOnMission(team));
+  const onTerrain = Boolean(team && (team.onTerrain || team.roadId === 'terrain'));
+  const routeNote = team?.routeLabel?.[locale === 'vi' ? 0 : 1];
+  const distanceNote =
+    team?.remainingM !== undefined && team.remainingM >= 10
+      ? team.state === 'moving'
+        ? t(
+            `Còn ${formatDistance(team.remainingM, locale)} về điểm tập kết`,
+            `${formatDistance(team.remainingM, locale)} to assembly point`
+          )
+        : t(
+            `Còn ${formatDistance(team.remainingM, locale)} tới mục tiêu`,
+            `${formatDistance(team.remainingM, locale)} to target`
+          )
+      : team?.state === 'assisting'
+        ? t('Đã tiếp cận mục tiêu', 'At target')
+        : null;
+  const taskMeta = [routeNote, distanceNote].filter(Boolean).join(' · ');
   return (
     <>
       <div className="sidebar-top object-detail-heading" data-tracked-device={id}>
@@ -265,7 +324,9 @@ export function RescueTeamDetail({
         {team && status && (
           <div className="detail-priority detail-meta">
             <StatusText tone={status.tone === 'active' ? 'selected' : status.tone}>
-              {deviceStatusText(team, locale)}
+              {onMission
+                ? `${t('Đang có nhiệm vụ', 'On mission')} · ${deviceStatusText(team, locale)}`
+                : deviceStatusText(team, locale)}
             </StatusText>
           </div>
         )}
@@ -280,6 +341,7 @@ export function RescueTeamDetail({
               <button className="object-row" onClick={() => onSelectTarget(team)}>
                 <span>
                   <strong>{teamTask(team, locale)}</strong>
+                  {taskMeta && <small>{taskMeta}</small>}
                 </span>
                 <UiIcon name="next" size={16} />
               </button>
@@ -301,11 +363,19 @@ export function RescueTeamDetail({
               <h3>{t('Đang ở', 'Now on')}</h3>
               <button
                 className="object-row"
-                aria-label={t('Xem đoạn đường', 'Inspect road section')}
-                onClick={() => onRoad(team.roadId)}
+                aria-label={
+                  onTerrain
+                    ? t('Xem vị trí hiện tại trên bản đồ', 'Show current location on map')
+                    : t('Xem đoạn đường', 'Inspect road section')
+                }
+                onClick={() => (onTerrain ? onShow(team.point) : onRoad(team.roadId))}
               >
                 <span>
                   <strong>{team.roadName[locale === 'vi' ? 0 : 1]}</strong>
+                  <small className="rescue-team-coords">
+                    {formatCoordinates(team.point)}
+                    {distanceNote ? ` · ${distanceNote}` : ''}
+                  </small>
                 </span>
                 <UiIcon name="next" size={16} />
               </button>

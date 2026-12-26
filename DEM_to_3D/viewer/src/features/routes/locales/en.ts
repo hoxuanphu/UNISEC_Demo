@@ -52,8 +52,7 @@ export const en = {
   terrainPathUnavailable:
     'No terrain path could be found (point outside DEM coverage, blocked by barriers, or leg over 30 km).',
   terrainPathTitle: 'Terrain path',
-  terrainPathNote:
-    'Prioritises intact mapped roads first; green segments follow gentler, shorter DEM terrain. Verify access on site.',
+  terrainPathNote: 'DEM corridor only. Surface, bridges and stream crossings are unverified.',
   vehicleSteepWarning:
     'Terrain section includes steep grades (> 18%) unsuitable for most vehicles — consider going on foot or verifying on site.',
   routeNameLabel: 'Route name',
@@ -67,14 +66,13 @@ export const en = {
   deleteSavedRoute: 'Delete saved route',
   defaultTerrainRouteName: 'Walking route',
   defaultRoadRouteName: 'Vehicle route',
-  rescueAutoTitle: 'Safe approach route options',
-  rescueAutoSubtitle:
-    'Prioritises avoiding reported landslides and DEM landslide-risk slopes (> 30°); shortest applies only when safe ({n} options to {target}):',
-  rescueAutoFinding: 'Finding safe approach routes (avoiding landslides & steep DEM risk) to {target}…',
-  rescueAutoUnavailable: 'No approach options could be computed from the available roads and terrain.',
+  rescueAutoTitle: 'Rescue approach options',
+  rescueAutoSubtitle: '{target} · {n} options. Avoid hazards before comparing difficulty and distance.',
+  rescueAutoFinding: 'Checking roads and terrain to {target}…',
+  rescueAutoUnavailable: 'No eligible route. Check exclusion zones, staging sites and DEM coverage.',
   rescueOptionLabel: 'Option {n}',
-  rescueOptionSafe: 'Safe',
-  rescueOptionHazard: '{d} steep risk zone',
+  rescueOptionSafe: 'No known obstruction',
+  rescueOptionHazard: '{d} at risk',
   rescueDispatchWithRoute: 'Dispatch rescue team on this route',
   rescueDismiss: 'Back to manual directions'
 };

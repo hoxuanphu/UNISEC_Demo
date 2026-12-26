@@ -84,7 +84,7 @@ describe('household walking suggestions', () => {
     expect(combined.maxGrade).toBe(Math.max(leg1.maxGrade, leg2.maxGrade));
     expect(combineFootPaths([])).toBeNull();
   });
-  it('applies stricter slope avoidance for lower gradeRef (vehicle) and allows exiting a barrier containing start', () => {
+  it('applies stricter vehicle slope costs and requires a verified origin outside exclusion zones', () => {
     const request = fixture();
     // Place a moderate bump across the middle rows (rows 9..11, col 10 -> ~25% grade across 20 m).
     for (let r = 9; r <= 11; r++) request.tiles[0].grid[r * 21 + 10] = 205;
@@ -92,9 +92,9 @@ describe('household walking suggestions', () => {
     const vehicle = householdPath({ ...request, gradeRef: 0.12 })!;
     expect(vehicle.maxGrade).toBeLessThanOrEqual(foot.maxGrade);
 
-    // If start itself sits inside a barrier polygon, path can still leave start without being trapped.
+    // Routing must not silently discard a barrier containing the origin.
     const enclosingRing = [point(0, 80), point(40, 80), point(40, 120), point(0, 120)];
-    expect(householdPath({ ...fixture(), barriers: [{ ring: enclosingRing }] })).not.toBeNull();
+    expect(householdPath({ ...fixture(), barriers: [{ ring: enclosingRing }] })).toBeNull();
   });
   it('strictly avoids steep 2D DEM cross-slope landslide zones (> 30 deg) even with 0% along-path grade', () => {
     const request = fixture();

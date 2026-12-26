@@ -32,6 +32,18 @@ function useResidentRows(feed: LocationFeed | null) {
   );
   return JSON.parse(value) as ResidentRow[];
 }
+function useAssignedRescueTeams(feed: LocationFeed | null): DevicePosition[] {
+  useSyncExternalStore(
+    feed?.subscribe ?? noSubscription,
+    () =>
+      feed
+        ?.getSnapshot()
+        .filter((device) => device.role === 'rescue' && Boolean(device.targetId))
+        .map((device) => `${device.id}:${device.targetId}:${device.state}:${device.roadId}:${device.roadName[0]}`)
+        .join('|') ?? ''
+  );
+  return feed?.getSnapshot().filter((device) => device.role === 'rescue' && Boolean(device.targetId)) ?? [];
+}
 /** When this phone's owner last asked for rescue from the app, if they have. */
 function rescueRequestAt(id: string, records: readonly GeometryRecord[]): string | null {
   return (
@@ -64,6 +76,11 @@ export function ResidentDeviceList({
   const t = translator(locale);
   const clock = (iso: string) =>
     new Date(iso).toLocaleTimeString(localeTag(locale), { hour: '2-digit', minute: '2-digit' });
+  const assignedByTarget = new Map(
+    useAssignedRescueTeams(feed)
+      .filter((team) => team.state !== 'arrived' && team.targetId)
+      .map((team) => [team.targetId!, team])
+  );
   const devices = useResidentRows(feed)
     .filter(
       (device) =>
@@ -123,8 +140,15 @@ export function ResidentDeviceList({
                   );
                 })()}
               </span>
-              <small className="incident-status" data-tone={stranded(device) ? 'warning' : 'neutral'}>
-                {deviceStatusText(device, locale)}
+              <small
+                className="incident-status"
+                data-tone={assignedByTarget.has(device.id) ? 'active' : stranded(device) ? 'warning' : 'neutral'}
+              >
+                {assignedByTarget.get(device.id)?.awaitingConfirmation
+                  ? t('Chờ đội xác nhận', 'Awaiting confirmation')
+                  : assignedByTarget.has(device.id)
+                    ? t('Đang cứu hộ', 'Rescue in progress')
+                    : deviceStatusText(device, locale)}
               </small>
             </button>
           ))}
@@ -176,7 +200,8 @@ export function ResidentDeviceDetail({
   });
   const blocked = roads.find((road) => road.id === device?.closureRoadId);
   const contact = deviceContact(id);
-  const assigned = feed?.getSnapshot().find((team) => team.role === 'rescue' && team.targetId === id);
+  const assigned = useAssignedRescueTeams(feed).find((team) => team.targetId === id);
+  const rescueInProgress = Boolean(assigned && assigned.state !== 'arrived');
   const time = (iso: string) =>
     new Date(iso).toLocaleString(localeTag(locale), {
       hour: '2-digit',
@@ -254,7 +279,13 @@ export function ResidentDeviceDetail({
         </div>
         {device && (
           <div className="detail-priority detail-meta">
-            <StatusText tone={stranded(device) ? 'warning' : 'neutral'}>{deviceStatusText(device, locale)}</StatusText>
+            <StatusText tone={rescueInProgress ? 'selected' : stranded(device) ? 'warning' : 'neutral'}>
+              {assigned?.awaitingConfirmation
+                ? t('Chờ đội xác nhận', 'Awaiting confirmation')
+                : rescueInProgress
+                  ? t('Đang trong quá trình cứu hộ', 'Rescue in progress')
+                  : deviceStatusText(device, locale)}
+            </StatusText>
           </div>
         )}
       </div>
@@ -345,6 +376,14 @@ export function ResidentDeviceDetail({
                   <span>
                     <strong>{assigned.name[locale === 'vi' ? 0 : 1]}</strong>
                     <small>{deviceStatusText(assigned, locale)}</small>
+                    {assigned.roadName[locale === 'vi' ? 0 : 1] && (
+                      <small>
+                        {t(
+                          `Đang ở: ${assigned.roadName[locale === 'vi' ? 0 : 1]}`,
+                          `Now at: ${assigned.roadName[locale === 'vi' ? 0 : 1]}`
+                        )}
+                      </small>
+                    )}
                   </span>
                   <UiIcon name="next" size={16} />
                 </button>

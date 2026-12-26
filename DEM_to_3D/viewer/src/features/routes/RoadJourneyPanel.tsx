@@ -132,7 +132,7 @@ export function RoadJourneyPanel({
     const endpoint = journey.stops[index];
     if (!endpoint) return '';
     if (!hybridActive && journey.terrainStatus !== 'unavailable' && endpoint.problem)
-      return endpoint.problem === 'blocked' ? m.blockedConnection : m.tooFarFromRoads;
+      return endpoint.problem === 'blocked' ? m.blockedConnection : m.tooFarFromRoads + ' (5 km)';
     return '';
   };
   const route = journey.route;
@@ -242,7 +242,16 @@ export function RoadJourneyPanel({
                             <span className={'journey-rescue-safety ' + (option.safe ? 'is-safe' : 'is-hazard')}>
                               {option.safe
                                 ? m.rescueOptionSafe
-                                : m.rescueOptionHazard.replace('{d}', length(option.roadRiskM + option.terrainHazardM))}
+                                : option.roadRiskM + option.terrainHazardM > 0
+                                  ? m.rescueOptionHazard.replace(
+                                      '{d}',
+                                      length(option.roadRiskM + option.terrainHazardM)
+                                    )
+                                  : option.excluded
+                                    ? t('Chạm vùng tránh', 'Exclusion zone')
+                                    : option.roadUncertainM > 0
+                                      ? t('Chưa xác minh ', 'Unverified ') + length(option.roadUncertainM)
+                                      : t('Chưa xác minh lối xe', 'Vehicle access unverified')}
                             </span>
                           </span>
                           <strong>{length(option.route.lengthKm * 1000)}</strong>
@@ -271,169 +280,193 @@ export function RoadJourneyPanel({
                     rescuePlanning.options.find((item) => item.id === rescuePlanning.selectedId) ??
                     rescuePlanning.options[0];
                   return chosen ? (
-                    <button
-                      type="button"
-                      className="button primary journey-rescue-dispatch"
-                      onClick={() => rescuePlanning.onDispatchOption(chosen)}
-                    >
-                      <UiIcon name="priority" size={16} />
-                      {m.rescueDispatchWithRoute}
-                    </button>
+                    <>
+                      <p role="status" className={'journey-message ' + (chosen.safe ? 'is-info' : 'is-error')}>
+                        {chosen.safe
+                          ? t(
+                              'Chỉ diễn tập. Cần xác minh lối đi và khả năng tiếp cận tại chỗ.',
+                              'Simulation only. Verify access in the field.'
+                            )
+                          : t(
+                              'Không được giao tuyến này. Chọn tuyến khác hoặc yêu cầu khảo sát.',
+                              'Dispatch blocked. Choose another route or request a survey.'
+                            )}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={!chosen.safe}
+                        className="button primary journey-rescue-dispatch"
+                        onClick={() => rescuePlanning.onDispatchOption(chosen)}
+                      >
+                        <UiIcon name="priority" size={16} />
+                        {m.rescueDispatchWithRoute}
+                      </button>
+                    </>
                   ) : null;
                 })()}
               </>
             )}
           </section>
         )}
-        <label className="journey-purpose">
-          <span>{t('Cách đi', 'Travel plan')}</span>
-          <select
-            aria-label={t('Cách đi', 'Travel plan')}
-            value={travelMode}
-            onChange={(event) => journey.setPreference(event.target.value as RouteTravelMode)}
-          >
-            <option value="vehicle">{m.vehicleOption}</option>
-            <option value="foot">{m.footOption}</option>
-          </select>
-        </label>
-        <div className="journey-stops">
-          {journey.stopIds.map((stopId, index) => {
-            const isStart = index === 0;
-            const isEnd = index === stopCount - 1;
-            const target = isStart ? 'start' : isEnd ? 'end' : stopId;
-            const endpoint = journey.stops[index];
-            const letter = String.fromCharCode(65 + index);
-            const pointLabel = isStart ? m.presetStart : isEnd ? m.presetEnd : `${m.viaStop} ${letter}`;
-            const selectId = isStart ? 'journey-start' : isEnd ? 'journey-end' : `journey-${stopId}`;
-            const active = picking === target;
-            const road = endpoint?.anchor && roads.find((r) => r.id === endpoint.anchor!.roadId);
-            const canRemove = stopCount > 2 && !isStart;
-            const note = meta(index, target);
-            return (
-              <div key={stopId} className="journey-stop" data-active={active || undefined}>
-                <span
-                  className={'journey-stop-symbol ' + (isStart ? 'is-start' : isEnd ? 'is-end' : 'is-via')}
-                  aria-hidden="true"
-                >
-                  {isStart ? (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <circle cx="12" cy="12" r="5" />
-                      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-                    </svg>
-                  ) : isEnd ? (
-                    <UiIcon name="location" size={22} />
-                  ) : (
-                    <span className="journey-via-badge">{letter}</span>
-                  )}
-                </span>
-                <div className="journey-stop-field">
-                  <label htmlFor={selectId}>{pointLabel}</label>
-                  <select
-                    id={selectId}
-                    aria-label={pointLabel}
-                    value={endpoint?.source ?? ''}
-                    onChange={(event) => choose(target, event.target.value)}
-                  >
-                    <option value="">{isStart ? m.chooseStart : isEnd ? m.chooseEnd : m.chooseStop}</option>
-                    {endpoint?.source.startsWith('dispatch:') && (
-                      <option value={endpoint.source}>{endpoint.label}</option>
-                    )}
-                    {endpoint?.source === 'map' && (
-                      <option value="map">
-                        {endpoint.label ??
-                          (() => {
-                            const p = roadGeographic(endpoint.origin);
-                            return `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`;
-                          })()}
-                      </option>
-                    )}
-                    <option value="pick">{m.chooseOnMapEllipsis}</option>
-                    {localGroups.map(placeGroup)}
-                    <optgroup label={m.responseSites}>
-                      {sites.map((s) => (
-                        <option key={s.id} value={'site:' + s.id}>
-                          {t(...s.name)}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label={m.areas}>
-                      {communities.map((c) => (
-                        <option key={c.id} value={'community:' + c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {groups.filter((group) => !localGroups.includes(group)).map(placeGroup)}
-                  </select>
-                  {note && (
-                    <small
-                      className="journey-stop-meta"
-                      role={!hybridActive && endpoint?.problem && !active ? 'alert' : undefined}
-                      data-error={(!hybridActive && !!endpoint?.problem && !active) || undefined}
-                      title={road ? road.name[locale === 'vi' ? 0 : 1] : undefined}
-                      data-far={endpoint?.anchor && endpoint.anchor.distance > 250 ? true : undefined}
+        {!rescuePlanning && (
+          <>
+            <label className="journey-purpose">
+              <span>{t('Cách đi', 'Travel plan')}</span>
+              <select
+                aria-label={t('Cách đi', 'Travel plan')}
+                value={journey.preference === 'conditions' ? 'conditions' : travelMode}
+                onChange={(event) => journey.setPreference(event.target.value as RouteTravelMode | 'conditions')}
+              >
+                <option value="vehicle">{m.vehicleOption}</option>
+                <option value="foot">{m.footOption}</option>
+                <option value="conditions">{t('Đối chiếu mạng đường', 'Road network comparison')}</option>
+              </select>
+            </label>
+            <div className="journey-stops">
+              {journey.stopIds.map((stopId, index) => {
+                const isStart = index === 0;
+                const isEnd = index === stopCount - 1;
+                const target = isStart ? 'start' : isEnd ? 'end' : stopId;
+                const endpoint = journey.stops[index];
+                const letter = String.fromCharCode(65 + index);
+                const pointLabel = isStart ? m.presetStart : isEnd ? m.presetEnd : `${m.viaStop} ${letter}`;
+                const selectId = isStart ? 'journey-start' : isEnd ? 'journey-end' : `journey-${stopId}`;
+                const active = picking === target;
+                const road = endpoint?.anchor && roads.find((r) => r.id === endpoint.anchor!.roadId);
+                const canRemove = stopCount > 2 && !isStart;
+                const note = meta(index, target);
+                return (
+                  <div key={stopId} className="journey-stop" data-active={active || undefined}>
+                    <span
+                      className={'journey-stop-symbol ' + (isStart ? 'is-start' : isEnd ? 'is-end' : 'is-via')}
+                      aria-hidden="true"
                     >
-                      {note}
-                    </small>
-                  )}
-                </div>
-                <div className="journey-stop-actions">
-                  <button
-                    type="button"
-                    className="icon-button journey-pick"
-                    aria-pressed={active}
-                    aria-label={`${m.chooseOnMap}: ${pointLabel}`}
-                    title={`${m.chooseOnMap}: ${pointLabel}`}
-                    onClick={() => journey.setPicking(active ? null : target)}
-                  >
-                    <UiIcon name="location" />
-                  </button>
-                  {canRemove && (
-                    <button
-                      type="button"
-                      className="icon-button journey-remove-stop"
-                      aria-label={`${m.removeStop}: ${pointLabel}`}
-                      title={m.removeStop}
-                      onClick={() => journey.removeStop(stopId)}
-                    >
-                      <UiIcon name="close" size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            className="icon-button journey-swap"
-            aria-label={m.swap}
-            title={m.swap}
-            disabled={!filledStops.length}
-            onClick={journey.swap}
-          >
-            <UiIcon name="swap" size={18} />
-          </button>
-        </div>
+                      {isStart ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                          <circle cx="12" cy="12" r="5" />
+                          <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                        </svg>
+                      ) : isEnd ? (
+                        <UiIcon name="location" size={22} />
+                      ) : (
+                        <span className="journey-via-badge">{letter}</span>
+                      )}
+                    </span>
+                    <div className="journey-stop-field">
+                      <label htmlFor={selectId}>{pointLabel}</label>
+                      <select
+                        id={selectId}
+                        aria-label={pointLabel}
+                        value={endpoint?.source ?? ''}
+                        onChange={(event) => choose(target, event.target.value)}
+                      >
+                        <option value="">{isStart ? m.chooseStart : isEnd ? m.chooseEnd : m.chooseStop}</option>
+                        {endpoint?.source.startsWith('dispatch:') && (
+                          <option value={endpoint.source}>{endpoint.label}</option>
+                        )}
+                        {endpoint?.source === 'map' && (
+                          <option value="map">
+                            {endpoint.label ??
+                              (() => {
+                                const p = roadGeographic(endpoint.origin);
+                                return `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`;
+                              })()}
+                          </option>
+                        )}
+                        <option value="pick">{m.chooseOnMapEllipsis}</option>
+                        {localGroups.map(placeGroup)}
+                        <optgroup label={m.responseSites}>
+                          {sites.map((s) => (
+                            <option key={s.id} value={'site:' + s.id}>
+                              {t(...s.name)}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label={m.areas}>
+                          {communities.map((c) => (
+                            <option key={c.id} value={'community:' + c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {groups.filter((group) => !localGroups.includes(group)).map(placeGroup)}
+                      </select>
+                      {note && (
+                        <small
+                          className="journey-stop-meta"
+                          role={!hybridActive && endpoint?.problem && !active ? 'alert' : undefined}
+                          data-error={(!hybridActive && !!endpoint?.problem && !active) || undefined}
+                          title={road ? road.name[locale === 'vi' ? 0 : 1] : undefined}
+                          data-far={endpoint?.anchor && endpoint.anchor.distance > 250 ? true : undefined}
+                        >
+                          {note}
+                        </small>
+                      )}
+                    </div>
+                    <div className="journey-stop-actions">
+                      <button
+                        type="button"
+                        className="icon-button journey-pick"
+                        aria-pressed={active}
+                        aria-label={`${m.chooseOnMap}: ${pointLabel}`}
+                        title={`${m.chooseOnMap}: ${pointLabel}`}
+                        onClick={() => journey.setPicking(active ? null : target)}
+                      >
+                        <UiIcon name="location" />
+                      </button>
+                      {canRemove && (
+                        <button
+                          type="button"
+                          className="icon-button journey-remove-stop"
+                          aria-label={`${m.removeStop}: ${pointLabel}`}
+                          title={m.removeStop}
+                          onClick={() => journey.removeStop(stopId)}
+                        >
+                          <UiIcon name="close" size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                className="icon-button journey-swap"
+                aria-label={m.swap}
+                title={m.swap}
+                disabled={!filledStops.length}
+                onClick={journey.swap}
+              >
+                <UiIcon name="swap" size={18} />
+              </button>
+            </div>
 
-        <button
-          type="button"
-          className="text-button journey-add-stop"
-          disabled={stopCount >= MAX_STOPS}
-          onClick={() => journey.addStop()}
-        >
-          <UiIcon name="plus" size={14} />
-          {m.addStop}
-        </button>
+            <button
+              type="button"
+              className="text-button journey-add-stop"
+              disabled={stopCount >= MAX_STOPS}
+              onClick={() => journey.addStop()}
+            >
+              <UiIcon name="plus" size={14} />
+              {m.addStop}
+            </button>
 
-        <label className="journey-option">
-          <input
-            type="checkbox"
-            checked={journey.avoidBlocked}
-            onChange={(event) => journey.setAvoidBlocked(event.target.checked)}
-          />
-          {m.avoidBlockedSections}
-        </label>
+            <label className="journey-option">
+              <input
+                type="checkbox"
+                checked={journey.avoidBlocked}
+                onChange={(event) => journey.setAvoidBlocked(event.target.checked)}
+              />
+              {m.avoidBlockedSections}
+            </label>
 
+            {journey.preference === 'conditions' && (
+              <p className="journey-note">
+                {t('Chỉ đối chiếu mạng đường. Không dùng để điều đội.', 'Network comparison only. Not for dispatch.')}
+              </p>
+            )}
+          </>
+        )}
         {journey.terrainStatus === 'computing' && (
           <p role="status" className="journey-message is-info">
             {m.findingTerrainPath}
@@ -452,15 +485,21 @@ export function RoadJourneyPanel({
               <strong>
                 {status === 'blocked'
                   ? t('Tuyến có đoạn bị chặn', 'Route has a blocked section')
-                  : hasRoadSegs && hasTerrainSegs
-                    ? m.hybridRouteTitle
-                    : hasTerrainSegs
-                      ? m.terrainPathTitle
-                      : journey.advised
-                        ? isFoot
-                          ? t('Phương án đi bộ', 'Walking route')
-                          : t('Đường nên đi', 'Suggested route')
-                        : t('Đường bạn chọn', 'Your chosen route')}
+                  : !rescuePlanning &&
+                      (journey.preference === 'conditions' ||
+                        !journey.avoidBlocked ||
+                        terrainHazardM > 0 ||
+                        routeCondition(route) === 'risk')
+                    ? t('Chỉ xem đối chiếu', 'Comparison only')
+                    : hasRoadSegs && hasTerrainSegs
+                      ? m.hybridRouteTitle
+                      : hasTerrainSegs
+                        ? m.terrainPathTitle
+                        : journey.advised
+                          ? isFoot
+                            ? t('Phương án đi bộ', 'Walking route')
+                            : t('Đường nên đi', 'Suggested route')
+                          : t('Đường bạn chọn', 'Your chosen route')}
               </strong>
               <strong className="journey-route-distance">{length(route.lengthKm * 1000)}</strong>
             </div>
@@ -487,19 +526,21 @@ export function RoadJourneyPanel({
                     </>
                   )}
                 </p>
-                {terrainHazardM > 1 ? (
+                {terrainHazardM > 0 ? (
                   <p className="journey-condition is-uncertain">
                     {t(
-                      `Đoạn địa hình đi qua ${length(terrainHazardM)} sườn dốc nguy cơ sạt lở (> 30° DEM) — đã tối ưu ít rủi ro nhất có thể.`,
-                      `Terrain path crosses ${length(terrainHazardM)} of steep DEM landslide-risk slope (> 30°) — lowest-risk corridor found.`
+                      `Đoạn địa hình đi qua ${length(terrainHazardM)} sườn dốc nguy cơ sạt lở (> 30° DEM). Không dùng để điều đội.`,
+                      `Terrain path crosses ${length(terrainHazardM)} of steep DEM landslide-risk slope (> 30°). Do not dispatch.`
                     )}
                   </p>
                 ) : (
-                  <p className="journey-condition is-safe">
-                    {t(
-                      'Tránh các điểm sạt lở đã báo cáo và vùng dốc nguy cơ DEM (> 30°).',
-                      'Avoids reported landslides and steep DEM landslide-risk slopes (> 30°).'
-                    )}
+                  <p className="journey-condition is-uncertain">
+                    {journey.avoidBlocked || rescuePlanning
+                      ? t(
+                          'Lối địa hình chưa được xác minh tại thực địa.',
+                          'Terrain access has not been verified in the field.'
+                        )
+                      : t('Đã tắt tránh chặn. Chỉ xem để đối chiếu.', 'Avoidance off. For comparison only.')}
                   </p>
                 )}
                 {!isFoot && terrainMaxGrade > 0.18 && (
@@ -577,28 +618,33 @@ export function RoadJourneyPanel({
                 {m.journeyElevationProfile}
               </button>
             )}
-            {onSaveRoute && (
-              <form
-                className="journey-save-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const saved = onSaveRoute(routeName.trim() || defaultRouteName);
-                  if (saved) setRouteName('');
-                }}
-              >
-                <input
-                  type="text"
-                  maxLength={160}
-                  aria-label={m.routeNameLabel}
-                  placeholder={defaultRouteName}
-                  value={routeName}
-                  onChange={(event) => setRouteName(event.target.value)}
-                />
-                <button type="submit" className="button primary">
-                  {m.saveRoute}
-                </button>
-              </form>
-            )}
+            {onSaveRoute &&
+              journey.preference !== 'conditions' &&
+              journey.avoidBlocked &&
+              routeCondition(route) === 'open' &&
+              terrainHazardM === 0 &&
+              (!rescuePlanning || rescuePlanning.options.some((o) => o.id === rescuePlanning.selectedId && o.safe)) && (
+                <form
+                  className="journey-save-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const saved = onSaveRoute(routeName.trim() || defaultRouteName);
+                    if (saved) setRouteName('');
+                  }}
+                >
+                  <input
+                    type="text"
+                    maxLength={160}
+                    aria-label={m.routeNameLabel}
+                    placeholder={defaultRouteName}
+                    value={routeName}
+                    onChange={(event) => setRouteName(event.target.value)}
+                  />
+                  <button type="submit" className="button primary">
+                    {m.saveRoute}
+                  </button>
+                </form>
+              )}
           </section>
         ) : (
           journey.kind === 'same-location' && (
