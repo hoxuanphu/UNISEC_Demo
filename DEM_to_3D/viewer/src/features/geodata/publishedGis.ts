@@ -1,8 +1,17 @@
 import { storageKeys } from '../../shared/storage/storageKeys';
+import {
+  migrateLegacyGis,
+  publishGisDraftAsync as publishGisDraftToIdb,
+  readPublishedGisAsync,
+  subscribeGisSync,
+  syncPublishedRecordsToIdb
+} from '../../repositories/migration/migrateLegacy';
 import { restoreGeometryRecords, validateGeometryStorageBudget } from './geometrySession';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
+export { readPublishedGisAsync, subscribeGisSync };
 export const publishedGisKey = storageKeys.publishedGis;
+export const ensureGisMigrated = () => migrateLegacyGis().catch(() => undefined);
 /** JSON object field order is not a data change; feature/edit array order still is. */
 export function gisValueKey(value: unknown): string {
   return JSON.stringify(value, (_key, item) =>
@@ -146,6 +155,11 @@ export function writePublishedRecords(records: GeometryRecord[], base?: Geometry
   const next =
     base && gisValueKey(current.records) !== gisValueKey(base) ? mergeRecords(current.records, base, records) : records;
   writePublishedGis({ ...current, records: next });
+  void syncPublishedRecordsToIdb({
+    records: next,
+    scenarios: current.scenarios,
+    installedSources: current.installedSources
+  }).catch(() => undefined);
   return next;
 }
 /** The edit log is append-only, so concurrent tabs merge by id without losing entries. */
@@ -154,10 +168,16 @@ export function writePublishedEdits(version: string, edits: ScenarioEdit[]): Sce
   const ids = new Set(edits.map((edit) => edit.id));
   const stored = (current.scenarios[version] ?? []).filter((edit) => !ids.has(edit.id));
   const next = stored.length ? [...edits, ...stored].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : edits;
+  const nextScenarios = { ...current.scenarios, [version]: next };
   writePublishedGis({
     ...current,
-    scenarios: { ...current.scenarios, [version]: next }
+    scenarios: nextScenarios
   });
+  void syncPublishedRecordsToIdb({
+    records: current.records,
+    scenarios: nextScenarios,
+    installedSources: current.installedSources
+  }).catch(() => undefined);
   return next;
 }
 export function publishGisDraft(
@@ -182,4 +202,23 @@ export function publishGisDraft(
     },
     storage
   );
+}
+export async function publishGisDraftAsync(
+  version: string,
+  baseRecords: GeometryRecord[],
+  baseEdits: ScenarioEdit[],
+  records: GeometryRecord[],
+  edits: ScenarioEdit[],
+  storage: Storage = localStorage
+): Promise<void> {
+  validateGeometryStorageBudget(records);
+  await publishGisDraftToIdb({
+    storage,
+    datasetVersion: version,
+    baseRecords,
+    baseEdits,
+    records,
+    edits,
+    mirrorLegacy: true
+  });
 }

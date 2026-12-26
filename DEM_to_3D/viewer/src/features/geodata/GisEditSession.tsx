@@ -7,7 +7,7 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import { useScenarioEdits, type ScenarioEdits } from '../access/useScenarioEdits';
 import { validEdit } from '../../domain/response/scenarioEdits';
 import { useGeometrySession } from './useGeometrySession';
-import { gisValueKey, publishGisDraft } from './publishedGis';
+import { gisValueKey, publishGisDraftAsync } from './publishedGis';
 import type { ScenarioOverlay, ScenarioTarget } from './scenarioOverlay';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { useNotice } from '../../shared/hooks/useNotice';
@@ -59,6 +59,7 @@ export function GisEditSession({
     });
   const [review, setReview] = useState<'publish' | 'discard' | 'exit' | null>(null),
     [exitAction, setExitAction] = useState<(() => void) | null>(null),
+    [publishing, setPublishing] = useState(false),
     [error, setError] = useState('');
   const { notice, notify, dismiss } = useNotice();
   const changes = useMemo(() => {
@@ -111,7 +112,8 @@ export function GisEditSession({
     setReview('exit');
     setError('');
   };
-  const publish = () => {
+  const publish = async () => {
+    if (publishing) return false;
     for (const record of session.records) {
       if (record.feature.properties[landslideAreaKey] == null) continue;
       const area = landslideAreaOf(record),
@@ -133,11 +135,12 @@ export function GisEditSession({
         return false;
       }
     }
+    setPublishing(true);
     try {
       if (session.busy || session.error || !pending.edits.every(validEdit)) throw new Error('Invalid draft');
       const all = [...base.edits, ...pending.edits],
         version = base.packet?.datasetVersion ?? '';
-      publishGisDraft(version, base.records, base.edits, session.records, all);
+      await publishGisDraftAsync(version, base.records, base.edits, session.records, all);
       published.accept(session.records);
       if (session.selectedId) published.select(session.selectedId);
       edits?.accept(all);
@@ -162,6 +165,8 @@ export function GisEditSession({
             )
       );
       return false;
+    } finally {
+      setPublishing(false);
     }
   };
   const discard = () => {
@@ -266,7 +271,9 @@ export function GisEditSession({
               return;
             }
             const action = review === 'exit' ? exitAction : null;
-            if (publish()) action?.();
+            void publish().then((ok) => {
+              if (ok) action?.();
+            });
           }}
         >
           <p>

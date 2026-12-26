@@ -1,10 +1,13 @@
 import type { FieldDataset } from '../landslides/fieldDataset';
 import {
+  ensureGisMigrated,
   preparedSources,
   installPreparedRecords,
   gisValueKey,
   publishedGisKey,
   readPublishedGis,
+  readPublishedGisAsync,
+  subscribeGisSync,
   writePublishedRecords
 } from './publishedGis';
 import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../../domain/landslides/landslideAreas';
@@ -129,26 +132,44 @@ export function useGeometrySession(
     setError(null);
     setHistoryVersion((value) => value + 1);
   };
-  // Pick up records published by another tab, e.g. a resident report or a coordinator review.
+  // Ensure legacy GIS data is staged into IndexedDB and re-sync when another tab commits.
   useEffect(() => {
     if (options.draft) return;
-    const sync = (event: StorageEvent) => {
-      if (event.key !== publishedGisKey) return;
-      const stored = read();
-      if (stored.error) return;
-      if (gisValueKey(stored.records) === gisValueKey(latest.current)) return;
-      synced.current = stored.records;
-      latest.current = stored.records;
+    let active = true;
+    const applySnapshot = (nextRecords: GeometryRecord[]) => {
+      if (!active) return;
+      if (gisValueKey(nextRecords) === gisValueKey(latest.current)) return;
+      synced.current = nextRecords;
+      latest.current = nextRecords;
       merged.current = null;
       // An undo snapshot predating another tab's report must never erase that report.
       past.current = [];
       future.current = [];
-      setRecords(stored.records);
-      setSelectedId((id) => (stored.records.some((record) => record.id === id) ? id : null));
+      setRecords(nextRecords);
+      setSelectedId((id) => (nextRecords.some((record) => record.id === id) ? id : null));
       setHistoryVersion((value) => value + 1);
     };
+    void ensureGisMigrated().then(() =>
+      readPublishedGisAsync()
+        .then((snapshot) => applySnapshot(snapshot.records))
+        .catch(() => undefined)
+    );
+    const sync = (event: StorageEvent) => {
+      if (event.key !== publishedGisKey) return;
+      const stored = read();
+      if (!stored.error) applySnapshot(stored.records);
+    };
+    const unsubscribeBroadcast = subscribeGisSync(() => {
+      void readPublishedGisAsync()
+        .then((snapshot) => applySnapshot(snapshot.records))
+        .catch(() => undefined);
+    });
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    return () => {
+      active = false;
+      unsubscribeBroadcast();
+      window.removeEventListener('storage', sync);
+    };
   }, [options.draft]);
   const alive = useRef(true);
   useEffect(() => {
