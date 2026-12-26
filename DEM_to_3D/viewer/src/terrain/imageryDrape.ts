@@ -1,4 +1,4 @@
-import { basemapTones, type BasemapTone } from '../features/imagery/basemapTone';
+import { basemapTones, type BasemapTone } from '../map-engine/core';
 import * as THREE from 'three';
 import type { MapTile } from './regionalBasemap';
 import type { ImageryDetailAtlas } from './imageryAtlas';

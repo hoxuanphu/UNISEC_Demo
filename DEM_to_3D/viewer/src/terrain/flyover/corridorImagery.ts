@@ -1,4 +1,4 @@
-import { softenCoverageEdgeAsync } from '../../features/imagery/coverageFeather';
+import { softenCoverageEdgeAsync } from '../../map-engine/core';
 import { rasterUrl, type ImageryRaster } from '../../features/imagery/analysisImagery';
 
 type Point = { x: number; y: number };

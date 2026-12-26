@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LEGIBLE_AREA_PX } from '../features/landslides/legibleAreas';
+import { LEGIBLE_AREA_PX } from '../map-engine/core';
 
 const centre = new THREE.Vector3();
 

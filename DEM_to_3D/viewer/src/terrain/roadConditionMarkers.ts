@@ -1,5 +1,4 @@
-import { roadConditionSigns, roadConditionSignLabel } from '../features/map/roadConditionSigns';
-import { roadConditionSvg } from '../features/map/roadConditionSvg';
+import { roadConditionSignLabel, roadConditionSigns, roadConditionSvg } from '../map-engine/core';
 import type { RoadSegment, Locale } from '../types/dear';
 import type { LocalRoadAreaLink } from '../data/localNetwork';
 import '../features/map/resident-route-extras.css';

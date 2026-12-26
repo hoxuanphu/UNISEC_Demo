@@ -1,6 +1,5 @@
-import { detailTileTemplate, parentImageryTiles, reconnectInternetDetail } from '../features/map/imageryDetail';
+import { detailTileTemplate, localMapSource, parentImageryTiles, reconnectInternetDetail } from '../map-engine/core';
 import { crsDefinition } from '../geo/projection';
-import { localMapSource } from '../features/map/localMapSource';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import proj4 from 'proj4';

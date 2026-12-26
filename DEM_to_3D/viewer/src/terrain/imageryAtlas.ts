@@ -1,5 +1,4 @@
-import { detailTileTemplate, deferInternetDetail } from '../features/map/imageryDetail';
-import { noteInternetDetail } from '../features/map/imagerySource';
+import { deferInternetDetail, detailTileTemplate, noteInternetDetail } from '../map-engine/core';
 import * as THREE from 'three';
 import type { MapTile } from './regionalBasemap';
 

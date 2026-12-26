@@ -1,4 +1,4 @@
-import { setDrawingLayer } from '../features/map/mapLayerOrder';
+import { setDrawingLayer } from '../map-engine/core';
 import { crsDefinition } from '../geo/projection';
 import * as THREE from 'three';
 import proj4 from 'proj4';

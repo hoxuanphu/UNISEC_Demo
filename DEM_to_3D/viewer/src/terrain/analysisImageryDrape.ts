@@ -1,9 +1,8 @@
-import { softenCoverageEdgeAsync } from '../features/imagery/coverageFeather';
+import { mapLayerOrder, softenCoverageEdgeAsync } from '../map-engine/core';
 import type { ImageryLoadState } from '../features/imagery/ImageryStatus';
 import * as THREE from 'three';
 import type { LoadedModel } from '../types/terrain';
 import { overviewRasters, overviewTooCoarse, rasterUrl, type ImageryRaster } from '../features/imagery/analysisImagery';
-import { mapLayerOrder } from '../features/map/mapLayerOrder';
 
 type Entry = { model: LoadedModel; root: THREE.Object3D; meshes: THREE.Mesh[] };
 

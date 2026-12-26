@@ -1,15 +1,19 @@
 import { hazardLayerVisible } from '../features/map/visibleMapRecords';
-import { mapLayoutMutation } from '../features/map/mapLayoutMutation';
+import {
+  absorbedCondition,
+  mapLayoutMutation,
+  roadConditionSigns,
+  roadConditionSvg,
+  type LayerAppearance,
+  type OverlayHit
+} from '../map-engine/core';
 import type { Community, Hazard, Locale, ResponseSite } from '../types/dear';
-import type { OverlayHit } from '../features/map/mapContracts';
 import { poiFrameSvg, poiMetrics, markerSize } from './poiFrame';
 import { mapSymbolSvg, type MapSymbolName } from './mapSymbols';
 import { layoutMarkerGroups, layoutPlaceMarkers, markerPriority, overlaps, type ScreenRect } from './markerLayout';
 import { markerPresentation } from './markerPresentation';
 import type { RoadSegment } from '../types/dear';
 import { roadCondition } from '../domain/roads/roadConditions';
-import { roadConditionSvg } from '../features/map/roadConditionSvg';
-import { absorbedCondition, roadConditionSigns } from '../features/map/roadConditionSigns';
 
 export type ScreenMarkerOptions = {
   communities: Community[];
@@ -30,7 +34,7 @@ export type ScreenMarkerOptions = {
   presentation?: 'groups' | 'places';
   routeStops?: Array<{ x: number; y: number }>;
   routePlaces?: Array<{ x: number; y: number }>;
-  appearance?: import('../features/map/layerAppearance').LayerAppearance;
+  appearance?: LayerAppearance;
   onPreviewFocus?: (point: { x: number; y: number }) => void;
   onExpandGroup?: (points: Array<{ x: number; y: number }>) => void;
   canExpandGroup?: (points: Array<{ x: number; y: number }>) => boolean;

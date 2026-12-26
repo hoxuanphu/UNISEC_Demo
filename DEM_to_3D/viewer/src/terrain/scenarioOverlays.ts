@@ -9,11 +9,15 @@ import { projectedToScene } from './coordinate';
 import { guidedRouteStyle, roadColors, roadStroke, roadSurfaceOffsetM } from './roadStyle';
 import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
 import { routeRoadDisplay } from './routeRoadDisplay';
-import { duplicateRoadIds } from '../features/map/duplicateRoads';
-import { setDrawingLayer, mapLayerOrder } from '../features/map/mapLayerOrder';
-import { defaultLayerAppearance, showRoad, type LayerAppearance } from '../features/map/layerAppearance';
-
-import { contextRoadStyle } from '../features/map/contextRoadStyle';
+import {
+  contextRoadStyle,
+  defaultLayerAppearance,
+  duplicateRoadIds,
+  mapLayerOrder,
+  setDrawingLayer,
+  showRoad,
+  type LayerAppearance
+} from '../map-engine/core';
 import { roadCondition } from '../domain/roads/roadConditions';
 
 type ScenarioOverlayOptions = {

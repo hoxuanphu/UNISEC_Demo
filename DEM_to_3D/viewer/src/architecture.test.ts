@@ -37,7 +37,7 @@ const broken = (rule: (item: Import) => boolean) => imports.filter(rule).map((it
 describe('import directions', () => {
   it('tracks remaining renderer and legacy panel dependencies during migration', () => {
     const legacy = (root: string) => imports.filter((x) => under(x.from, root) && under(x.to, 'features'));
-    expect(legacy('terrain').length).toBeLessThanOrEqual(52);
+    expect(legacy('terrain').length).toBeLessThanOrEqual(16);
     expect([...files.keys()].filter((path) => under(path, 'components/dear'))).toEqual([]);
     // T11 lock: direct Leaflet imports are forbidden outside map-engine/leaflet/.
     expect(
@@ -48,7 +48,14 @@ describe('import directions', () => {
       ([path, text]) => path !== 'map-engine/leaflet/LeafletEngine.ts' && /\bL\.map\s*\(/.test(text)
     );
     expect(directLMap.map(([path]) => path)).toEqual([]);
-    // T11 lock: map-engine must stay independent of app, components, features and repositories.
+    // T12 lock: Three.js WebGLRenderer and MapControls instantiation live only in map-engine/three/.
+    const directThreeEngine = [...files].filter(
+      ([path, text]) =>
+        !under(path, 'map-engine/three') &&
+        (/\bnew\s+THREE\.WebGLRenderer\s*\(/.test(text) || /\bnew\s+ThreeMapControls\s*\(/.test(text))
+    );
+    expect(directThreeEngine.map(([path]) => path)).toEqual([]);
+    // T11/T12 lock: map-engine must stay independent of app, components, features and repositories.
     expect(
       broken((x) => under(x.from, 'map-engine') && under(x.to, 'app', 'components', 'features', 'repositories'))
     ).toEqual([]);

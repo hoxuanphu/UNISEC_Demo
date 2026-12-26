@@ -1,14 +1,12 @@
 import { setBasemapTone } from './basemapTone';
 import { crsDefinition } from '../geo/projection';
-import { basemapTones } from '../features/imagery/basemapTone';
-import type { BasemapTone } from '../features/imagery/basemapTone';
+import { basemapTones, mapLayerOrder, type BasemapTone } from '../map-engine/core';
 import type { ImageryDetailAtlas } from './imageryAtlas';
 import * as THREE from 'three';
 import proj4 from 'proj4';
 import type { TerrainMetadata } from '../types/terrain';
 import { sceneToProjected } from './coordinate';
 import { planBasemapTiles, planRegionalTiles, type MapTile } from './regionalBasemap';
-import { mapLayerOrder } from '../features/map/mapLayerOrder';
 
 export type ImageryAtlas = {
   zoom: number;

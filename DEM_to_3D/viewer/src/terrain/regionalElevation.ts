@@ -1,4 +1,4 @@
-import { localMapSource, tileUrl } from '../features/map/localMapSource';
+import { localMapSource, tileUrl } from '../map-engine/core';
 import { crsDefinition } from '../geo/projection';
 import proj4 from 'proj4';
 import type { TerrainMetadata } from '../types/terrain';

@@ -20,7 +20,7 @@ import {
 import type { FlyoverInput } from '../../features/flyover/flyoverInput';
 import { verifiedAssetBytes } from '../../data/ScenarioRepository';
 import { corridorImagery } from './corridorImagery';
-import { imagerySource } from '../../features/map/imagerySource';
+import { imagerySource } from '../../map-engine/core';
 import { drawFlyoverOverlay, type OverlayFrame, type OverlayStop, type ScreenPoint } from './flyoverOverlay';
 
 export type FlyoverStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'exporting';

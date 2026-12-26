@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BasemapTone } from '../features/imagery/basemapTone';
+import type { BasemapTone } from '../map-engine/core';
 const states = new WeakMap<THREE.Material, { value: THREE.Vector3 }>();
 /** Compose with tile/coverage shader hooks; apply sRGB display curves before lighting. */
 export function setBasemapTone(material: THREE.Material, tone: BasemapTone | null): void {

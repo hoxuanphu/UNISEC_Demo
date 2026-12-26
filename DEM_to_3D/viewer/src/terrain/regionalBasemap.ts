@@ -1,6 +1,13 @@
 import { setBasemapTone } from './basemapTone';
 import { crsDefinition } from '../geo/projection';
-import type { BasemapTone } from '../features/imagery/basemapTone';
+import {
+  imagerySource,
+  mapLayerOrder,
+  terrainTileSource,
+  type BasemapState,
+  type BasemapStyle,
+  type BasemapTone
+} from '../map-engine/core';
 import { closeTerrainSeams, terrainBoundaryEdges, type TerrainEdge } from './terrainSeams';
 import { createTerrainCoverageClip } from './terrainCoverage';
 import { imageryDrape } from './imageryDrape';
@@ -8,13 +15,10 @@ import type { ImageryDetailAtlas } from './imageryAtlas';
 import { createRegionalElevation, type ElevationSurface } from './regionalElevation';
 import * as THREE from 'three';
 import proj4 from 'proj4';
-import { imagerySource, terrainTileSource } from '../features/map/imagerySource';
-import { mapLayerOrder } from '../features/map/mapLayerOrder';
 import type { TerrainMetadata } from '../types/terrain';
 import { pixelToProjected, projectedToScene } from './coordinate';
 
-import type { BasemapStyle, BasemapState } from '../features/map/mapContracts';
-export type { BasemapStyle, BasemapState } from '../features/map/mapContracts';
+export type { BasemapStyle, BasemapState };
 export type MapTile = { x: number; y: number; z: number };
 const sourceCrs = (metadata: TerrainMetadata): string => crsDefinition(metadata.crs);
 
