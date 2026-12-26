@@ -1,10 +1,10 @@
-import L from 'leaflet';
+import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
 import { placeMapLabel } from '../../terrain/markerLayout';
 import { areaLabelObstacles, areaLabelObstacleSelector } from './areaLabelLayout';
 import { mapLayoutMutation } from '../map/mapLayoutMutation';
 
 /** A tooltip offset moves only its label; polygon coordinates and hit targets stay intact. */
-export function avoidAreaLabelCollisions(map: L.Map): () => void {
+export function avoidAreaLabelCollisions(map: LeafletMap): () => void {
   let frame = 0;
   const host = map.getContainer();
   const update = () => {

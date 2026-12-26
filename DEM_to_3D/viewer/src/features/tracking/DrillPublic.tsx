@@ -1,6 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import L from 'leaflet';
-import { roadGeographic } from '../../geo/projection';
+import { mountPublicAlertsMap } from '../../map-engine/leaflet';
 import { useRepositories } from '../../repositories/RepositoryContext';
 import type { Locale } from '../../types/dear';
 import { translator } from '../../shared/i18n/translate';
@@ -15,53 +14,23 @@ export function DrillPublic({ locale }: { locale: Locale }) {
   const { manifest, packet } = useTerrainWorkspace({ mapMode: '2d', on3DUnavailable: noop });
   const { network } = useLocalNetwork(manifest?.roadNetwork?.url, undefined, manifest?.crs ?? packet?.crs);
   const { summary, online } = useSyncExternalStore(publicAlerts.subscribe, publicAlerts.snapshot);
-  const group = useRef<L.LayerGroup>();
+  const mapHandle = useRef<ReturnType<typeof mountPublicAlertsMap>>();
   useEffect(() => {
     if (!ref.current || !packet) return;
-    const map = L.map(ref.current, { attributionControl: false });
-    const ll = (point: { x: number; y: number }): L.LatLngTuple => {
-      const p = roadGeographic(point);
-      return [p.latitude, p.longitude];
-    };
-    for (const r of [...packet.roads, ...(network?.roads ?? [])]) {
-      L.polyline(r.points.map(ll), {
-        weight: r.status === 'blocked' ? 4 : 2,
-        color: r.status === 'blocked' ? '#982415' : '#687c8d'
-      }).addTo(map);
-    }
-    for (const h of packet.hazards) {
-      const name = document.createElement('span');
-      name.textContent = h.name[locale === 'vi' ? 0 : 1];
-      L.circleMarker(ll(h.projected), { radius: 7, color: '#ae4800', fillOpacity: 0.8 }).addTo(map).bindTooltip(name);
-    }
-    map.fitBounds(L.latLngBounds(packet.aoi.points.map(ll)), { padding: [15, 15] });
-    group.current = L.layerGroup().addTo(map);
+    const mounted = mountPublicAlertsMap(ref.current, {
+      roads: [...packet.roads, ...(network?.roads ?? [])],
+      hazards: packet.hazards,
+      aoiPoints: packet.aoi.points,
+      locale
+    });
+    mapHandle.current = mounted;
     return () => {
-      group.current = undefined;
-      map.remove();
+      mapHandle.current = undefined;
+      mounted.dispose();
     };
   }, [packet, network, locale]);
   useEffect(() => {
-    const layer = group.current;
-    if (!layer) return;
-    layer.clearLayers();
-    for (const w of summary?.warnings ?? []) {
-      L.circleMarker([w.latitude, w.longitude], { radius: 10, color: '#6b2191', fillOpacity: 0.5 })
-        .addTo(layer)
-        .bindTooltip(
-          w.kind === 'water'
-            ? locale === 'vi'
-              ? 'Nghi ngập'
-              : 'Possible flooding'
-            : w.kind === 'road-damage'
-              ? locale === 'vi'
-                ? 'Hỏng đường'
-                : 'Road damage'
-              : locale === 'vi'
-                ? 'Nghi sạt lở'
-                : 'Possible landslide'
-        );
-    }
+    mapHandle.current?.setWarnings(summary?.warnings ?? [], locale);
   }, [summary, packet, network, locale]);
   return (
     <main className="drill-team drill-public">

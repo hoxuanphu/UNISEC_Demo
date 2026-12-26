@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletMap, type LeafletPolygon } from '../../map-engine/leaflet';
 import type { MapContextGeometry } from './contextGeometry';
 import { landslideAreaStyle } from '../landslides/landslideAppearance';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
@@ -18,7 +18,7 @@ export function ContextAreas2D({
   alwaysVisibleIds,
   compact = false
 }: {
-  map: L.Map | null;
+  map: LeafletMap | null;
   geometry: MapContextGeometry | undefined;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
@@ -32,7 +32,7 @@ export function ContextAreas2D({
     if (!map || !geometry) return;
     const group = L.layerGroup();
     const pinned = L.layerGroup().addTo(map);
-    const minor: L.Polygon[] = [];
+    const minor: LeafletPolygon[] = [];
     for (const area of geometry.areas) {
       const water = area.kind === 'water',
         selected = area.id === selectedId;

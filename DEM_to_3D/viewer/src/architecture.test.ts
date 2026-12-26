@@ -39,7 +39,19 @@ describe('import directions', () => {
     const legacy = (root: string) => imports.filter((x) => under(x.from, root) && under(x.to, 'features'));
     expect(legacy('terrain').length).toBeLessThanOrEqual(52);
     expect([...files.keys()].filter((path) => under(path, 'components/dear'))).toEqual([]);
-    expect(broken((x) => under(x.from, 'features') && x.to === 'leaflet').length).toBeLessThanOrEqual(34);
+    // T11 lock: direct Leaflet imports are forbidden outside map-engine/leaflet/.
+    expect(
+      broken((x) => !under(x.from, 'map-engine/leaflet') && (x.to === 'leaflet' || x.to.startsWith('leaflet/')))
+    ).toEqual([]);
+    // T11 lock: only LeafletEngine.ts may instantiate L.map(...).
+    const directLMap = [...files].filter(
+      ([path, text]) => path !== 'map-engine/leaflet/LeafletEngine.ts' && /\bL\.map\s*\(/.test(text)
+    );
+    expect(directLMap.map(([path]) => path)).toEqual([]);
+    // T11 lock: map-engine must stay independent of app, components, features and repositories.
+    expect(
+      broken((x) => under(x.from, 'map-engine') && under(x.to, 'app', 'components', 'features', 'repositories'))
+    ).toEqual([]);
   });
   it('resolves the source tree', () => {
     expect(imports.some((item) => under(item.from, 'app') && under(item.to, 'domain'))).toBe(true);

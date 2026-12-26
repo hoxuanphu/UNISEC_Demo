@@ -1,26 +1,19 @@
 import { translator } from '../../shared/i18n/translate';
-import { stopCamera } from './stopCamera';
 import { useMapSurfaceClearance } from './useMapSurfaceClearance';
 import { useFloatingPanel } from '../../shared/hooks/useFloatingPanel';
 import { openMapSurface, useMapSurface } from './mapSurfaces';
-import { localMapSource } from './localMapSource';
-import { imagerySource } from './imagerySource';
-import { panelFitPadding } from './panelFitPadding';
-import { overviewBounds } from './overviewBounds';
 import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
-import * as L from 'leaflet';
+import { mountOverviewMap, type LeafletMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { createRaster2d, type Raster2D } from './raster2d';
 import { hasGrid, type MapTerrain } from '../../types/terrain';
 import type { ViewControls, RescueCoverage } from './mapContracts';
-import { addCoverageFog } from './coverageFog';
 import { defaultCoverageLayers, unreachedNeeds, type CoverageLayers } from '../presence/rescueCoverage';
-import { roadProjected, roadGeographic } from '../../geo/projection';
 import './map-overview.css';
 
 type Props = {
-  mapRef?: MutableRefObject<L.Map | null>;
+  mapRef?: MutableRefObject<LeafletMap | null>;
   raster?: Raster2D | null;
   terrain?: MapTerrain;
   imageUrl?: string;
@@ -39,10 +32,6 @@ type Props = {
 
 const emptyArea: Array<[number, number]> = [];
 const noSubscription = () => () => undefined;
-const latLng = (point: { x: number; y: number }) => {
-  const g = roadGeographic(point);
-  return L.latLng(g.latitude, g.longitude);
-};
 
 /** Local overview: reuses the raster and tracks the actual 2D map bounds. With rescue coverage it
  * also shows where teams have been and who still waits, each as a layer that can be switched. */
@@ -107,7 +96,7 @@ export function MapOverview({
   const shownLayers = coverage?.layers ?? layers;
   const layersRef = useRef(shownLayers);
   layersRef.current = shownLayers;
-  const fogRef = useRef<{ draw: () => void } | null>(null);
+  const overviewHandle = useRef<ReturnType<typeof mountOverviewMap> | null>(null);
   const root = useRef<HTMLElement>(null),
     host = useRef<HTMLDivElement>(null);
   // Folded, the overview goes home to its corner and opens from there again. A position dragged
@@ -160,221 +149,29 @@ export function MapOverview({
     .filter(Boolean)
     .join(', ');
   useEffect(() => {
-    fogRef.current?.draw();
+    overviewHandle.current?.redrawFog();
   }, [shownLayers]);
   useEffect(() => {
-    const main = mapRef?.current,
+    const main = mapRef?.current ?? null,
       surface = host.current,
       container = root.current;
     if (!enabled || !expanded || !raster || (!main && !navigateRef.current) || !surface || !container) return;
-    let disposed = false;
-    const overview = L.map(surface, {
-      zoomControl: false,
-      attributionControl: false,
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      boxZoom: false,
-      keyboard: false,
-      touchZoom: false,
-      zoomSnap: 0,
-      fadeAnimation: false,
-      zoomAnimation: false
+    const mounted = mountOverviewMap(surface, container, {
+      mainMap: main,
+      viewApi: viewControlRef?.current ?? null,
+      raster,
+      area,
+      contextPoints,
+      basemapEnabled,
+      coverage,
+      getLayers: () => layersRef.current,
+      onNavigate: (point) => navigateRef.current?.(point),
+      onOutsideData: setOutsideData
     });
-    L.DomEvent.disableClickPropagation(container);
-    L.DomEvent.disableScrollPropagation(container);
-    overview.createPane('overview-raster').style.zIndex = '150';
-    L.imageOverlay(raster.url, raster.bounds, { interactive: false, pane: 'overview-raster' }).addTo(overview);
-    const local = localMapSource();
-    const localBounds = local && L.latLngBounds([local.bounds[1], local.bounds[0]], [local.bounds[3], local.bounds[2]]);
-    const navigable = (basemapEnabled && localBounds) || L.latLngBounds(raster.bounds);
-    // Detailed tiles sit ABOVE the prepared fallback, just as on the main map.
-    if (basemapEnabled)
-      L.tileLayer(imagerySource.url, {
-        maxNativeZoom: imagerySource.maxNativeZoom,
-        maxZoom: 19,
-        noWrap: true,
-        ...(localBounds ? { bounds: localBounds, errorTileUrl: '/offline-map/blank.webp' } : {})
-      }).addTo(overview);
-    if (area.length)
-      L.polygon(area, { fill: false, color: '#e7f0f8', weight: 1, dashArray: '3 3', interactive: false }).addTo(
-        overview
-      );
-    const extent = main
-      ? L.rectangle(main.getBounds(), {
-          className: 'overview-extent',
-          color: '#ffffff',
-          weight: 1.5,
-          fillColor: '#197663',
-          fillOpacity: 0.16,
-          interactive: false
-        }).addTo(overview)
-      : null;
-    const viewApi = viewControlRef?.current;
-    const footprint =
-      !main && viewApi?.getVisibleArea
-        ? L.polygon([], {
-            className: 'overview-extent',
-            color: '#fff',
-            weight: 2,
-            fillColor: '#70b5e4',
-            fillOpacity: 0.1,
-            interactive: false
-          }).addTo(overview)
-        : null;
-    const selection = L.circleMarker([0, 0], {
-      className: 'overview-selected',
-      radius: 9,
-      color: '#fff',
-      weight: 3,
-      fillColor: '#2181cc',
-      fillOpacity: 0.25,
-      interactive: false
-    });
-    const points: Array<[number, number]> = [
-      ...contextPoints,
-      ...area,
-      ...(coverage?.focus.map((point) => {
-        const at = latLng(point);
-        return [at.lat, at.lng] as [number, number];
-      }) ?? [])
-    ];
-    const context = L.latLngBounds(
-      (overviewBounds(points) ?? raster.bounds).map((point) => L.latLng(point[0], point[1]))
-    );
-    const contextCorners: Array<[number, number]> = [
-      [context.getSouth(), context.getWest()],
-      [context.getNorth(), context.getEast()]
-    ];
-    L.control.scale({ imperial: false, maxWidth: 80 }).addTo(overview);
-    const fog = coverage
-      ? addCoverageFog(overview, latLng, coverage.spots, () => layersRef.current, coverage.rescued)
-      : null;
-    fogRef.current = fog;
-    let fogFrame = 0;
-    const unsubscribe =
-      coverage?.subscribe(() => {
-        if (!fogFrame)
-          fogFrame = requestAnimationFrame(() => {
-            fogFrame = 0;
-            fog?.draw();
-            update();
-          });
-      }) ?? (() => undefined);
-    let fitted = '';
-    const fit = () => {
-      if (disposed) return;
-      if (!surface.clientWidth || !surface.clientHeight) return;
-      overview.invalidateSize({ pan: false });
-      const visible = main
-        ? [main.getBounds().getSouthWest(), main.getBounds().getNorthEast()]
-        : (viewApi?.getVisibleArea?.() ?? []).map(latLng);
-      const bounds = overviewBounds(
-        contextCorners,
-        visible.map((at) => [at.lat, at.lng])
-      );
-      const signature = JSON.stringify([surface.clientWidth, surface.clientHeight, bounds]);
-      if (bounds && signature !== fitted) {
-        fitted = signature;
-        overview.fitBounds(L.latLngBounds(bounds.map((point) => L.latLng(point[0], point[1]))), {
-          padding: [14, 14],
-          animate: false
-        });
-      }
-      lastFootprint = undefined;
-      schedule();
-    };
-    let lastFootprint: ReadonlyArray<{ x: number; y: number }> | undefined;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      if (disposed || typeof overview.getZoom() !== 'number' || !overview.getPane('overlayPane')) return;
-      if (main) extent?.setBounds(main.getBounds());
-      const visible = viewApi?.getVisibleArea?.();
-      if (footprint && visible !== lastFootprint) {
-        const bounds = overview.getPixelBounds(),
-          inset = new L.Bounds(bounds.min!.add([3, 3]), bounds.max!.subtract([3, 3]));
-        const clipped = L.PolyUtil.clipPolygon(
-          (visible ?? []).map((point) => overview.project(latLng(point))),
-          inset
-        );
-        footprint.setLatLngs(clipped.map((point) => overview.unproject(point)));
-        lastFootprint = visible;
-      }
-      const selected = coverage?.selected?.();
-      if (selected) {
-        selection.setLatLng(latLng(selected.point));
-        if (!overview.hasLayer(selection)) selection.addTo(overview);
-        selection.bringToFront();
-        selection.getElement()?.setAttribute('aria-label', selected.label);
-      } else selection.remove();
-      // The view frame stays legible above the coverage mask.
-      overview.getPane('overlayPane')!.style.zIndex = '460';
-    };
-    const schedule = () => {
-      if (!disposed && !frame) frame = requestAnimationFrame(update);
-    };
-    let center = context.getCenter();
-    const pan = (at: L.LatLng) => {
-      if ((!main || localBounds || !basemapEnabled) && !navigable.contains(at)) {
-        setOutsideData(true);
-        return;
-      }
-      setOutsideData(false);
-      center = at;
-      if (main) {
-        const bounds = main.getContainer().getBoundingClientRect();
-        const padding = panelFitPadding(bounds, container.getBoundingClientRect());
-        const offset = L.point(
-          (padding.paddingBottomRight[0] - padding.paddingTopLeft[0]) / 2,
-          (padding.paddingBottomRight[1] - padding.paddingTopLeft[1]) / 2
-        );
-        stopCamera(main);
-        main.panTo(main.unproject(main.project(at).add(offset)), { animate: false });
-      } else navigateRef.current?.(roadProjected(at.lat, at.lng));
-    };
-    const navigate = (event: L.LeafletMouseEvent) => pan(event.latlng);
-    const keyboard = (event: KeyboardEvent) => {
-      const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        pan(context.getCenter());
-      } else if (delta) {
-        event.preventDefault();
-        const at = main?.getCenter() ?? center,
-          view = main?.getBounds() ?? context;
-        pan(
-          L.latLng(
-            at.lat + delta[1] * (view.getNorth() - view.getSouth()) * 0.2,
-            at.lng + delta[0] * (view.getEast() - view.getWest()) * 0.2
-          )
-        );
-      }
-    };
-    surface.addEventListener('keydown', keyboard);
-    main?.on('move zoom resize', schedule);
-    main?.on('moveend zoomend', fit);
-    const stopView = viewApi?.subscribeView?.(fit);
-    overview.on('click', navigate);
-    const resize = new ResizeObserver(fit);
-    resize.observe(surface);
-    fit();
-    update();
+    overviewHandle.current = mounted;
     return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(fogFrame);
-      unsubscribe();
-      stopView?.();
-      fog?.dispose();
-      fogRef.current = null;
-      resize.disconnect();
-      surface.removeEventListener('keydown', keyboard);
-      main?.off('move zoom resize', schedule);
-      main?.off('moveend zoomend', fit);
-      overview.off('click', navigate);
-      L.DomEvent.off(container);
-      overview.remove();
+      overviewHandle.current = null;
+      mounted.dispose();
     };
   }, [enabled, expanded, mapRef, raster, area, contextPoints, basemapEnabled, coverage, viewControlRef, viewVersion]);
   if (!enabled || (!raster && !terrain)) return null;

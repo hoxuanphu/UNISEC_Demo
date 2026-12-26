@@ -25,7 +25,6 @@ import { detailInset } from './detailInset';
 import { panelFitPadding } from './panelFitPadding';
 import { responseOverviewPoints } from './responseOverview';
 import type { DeviceLocation } from '../../shared/hooks/useDeviceLocation';
-import { removeLeafletMap } from './removeLeafletMap';
 import { PIN, teardropPinSvg } from '../../terrain/pinShape';
 /** Half the 28 px place symbol: a journey pin on a named place stands on it instead of covering it. */
 const PLACE_SYMBOL_CLEARANCE = 14;
@@ -33,8 +32,17 @@ import { createTileProgress } from './tileProgress';
 import { retryTileErrors } from './tileRetry';
 import { basemapTileOptions, terrainTileSource, imagerySource } from './imagerySource';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch } from 'react';
-import * as L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import {
+  createLeafletEngine,
+  leaflet as L,
+  type LeafletCircleMarker,
+  type LeafletImageOverlay,
+  type LeafletLatLng,
+  type LeafletLayerGroup,
+  type LeafletMap,
+  type LeafletMouseEvent,
+  type LeafletTileLayer
+} from '../../map-engine/leaflet';
 import { projectedToWgs84, sceneToProjected } from '../../terrain/coordinate';
 import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { addRoadLayers } from './addRoadLayers';
@@ -153,11 +161,11 @@ export function Map2D(props: Props): JSX.Element {
     [props.scenarioProps?.aoi, props.terrain?.metadata]
   );
   const hostRef = useRef<HTMLDivElement>(null),
-    mapRef = useRef<L.Map | null>(null);
+    mapRef = useRef<LeafletMap | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const runtime = useRef<{ refresh: () => void; drawRaster: () => void } | null>(null);
-  const focusLayer = useRef<L.CircleMarker | null>(null);
+  const focusLayer = useRef<LeafletCircleMarker | null>(null);
   const profileFollowing = useRef(true);
   const [imageryState, setImageryState] = useState<ImageryLoadState>('off');
   useEffect(() => {
@@ -226,7 +234,7 @@ export function Map2D(props: Props): JSX.Element {
     const surface = document.createElement('div');
     surface.className = 'map-2d-surface terrain-canvas';
     host.appendChild(surface);
-    const map = L.map(surface, {
+    const engine = createLeafletEngine(surface, {
       zoomControl: false,
       attributionControl: false,
       preferCanvas: false,
@@ -236,6 +244,7 @@ export function Map2D(props: Props): JSX.Element {
       zoomDelta: 0.5,
       wheelPxPerZoomLevel: 90
     });
+    const { map } = engine;
     mapRef.current = map;
     for (const name of Object.keys(mapLayerOrder) as MapPane[]) {
       map.createPane(mapPane(name)).style.zIndex = String(200 + mapLayerOrder[name] * 30);
@@ -258,9 +267,9 @@ export function Map2D(props: Props): JSX.Element {
       '<span>N</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 5 17-5-4-5 4Z" fill="currentColor"/></svg>';
     host.appendChild(north);
     let markers: ReturnType<typeof createScreenMarkers> | null = null;
-    let overlay: L.LayerGroup | null = null,
-      tileLayer: L.TileLayer | null = null,
-      raster: L.ImageOverlay | null = null;
+    let overlay: LeafletLayerGroup | null = null,
+      tileLayer: LeafletTileLayer | null = null,
+      raster: LeafletImageOverlay | null = null;
     let internetDetail: ReturnType<typeof addInternetDetail> | null = null;
     let onlineImageryReady = false;
     // Under opaque satellite tiles the local raster stays visible beneath them, filling
@@ -287,12 +296,12 @@ export function Map2D(props: Props): JSX.Element {
       return p.latitude === undefined || p.longitude === undefined ? null : L.latLng(p.latitude, p.longitude);
     };
     // Every zoom redraws the roads; their geographic positions stay the same.
-    const roadPositions = new WeakMap<object, { metadata?: object; positions: L.LatLng[] }>();
+    const roadPositions = new WeakMap<object, { metadata?: object; positions: LeafletLatLng[] }>();
     const roadLatLngs = (points: Array<{ x: number; y: number }>) => {
       const metadata = propsRef.current.terrain?.metadata;
       const known = roadPositions.get(points);
       if (known && known.metadata === metadata) return known.positions;
-      const positions = points.map(ll).filter((p): p is L.LatLng => p !== null);
+      const positions = points.map(ll).filter((p): p is LeafletLatLng => p !== null);
       roadPositions.set(points, { metadata, positions });
       return positions;
     };
@@ -318,7 +327,7 @@ export function Map2D(props: Props): JSX.Element {
         ...(propsRef.current.rescueCoverage?.focus ?? [])
       ]
         .map(ll)
-        .filter((p): p is L.LatLng => p !== null);
+        .filter((p): p is LeafletLatLng => p !== null);
       const overview = host.querySelector<HTMLElement>(
         '.map-overview[data-expanded=true]:not([data-auto-compact=true])'
       );
@@ -486,7 +495,7 @@ export function Map2D(props: Props): JSX.Element {
           canExpandGroup: () => map.getZoom() < 18,
           onPreviewFocus: (point) => propsRef.current.viewControlRef?.current?.focusProjected(point, detailInset(host)),
           onExpandGroup: (points) => {
-            const positions = points.map(ll).filter((point): point is L.LatLng => point !== null);
+            const positions = points.map(ll).filter((point): point is LeafletLatLng => point !== null);
             if (positions.length) {
               stopCamera(map);
               map.fitBounds(L.latLngBounds(positions), {
@@ -499,7 +508,7 @@ export function Map2D(props: Props): JSX.Element {
           onSelect: (hit) => propsRef.current.onSelectOverlayHit?.(hit)
         });
         if (scenario.aoi && layers.aoi) {
-          const points = scenario.aoi.points.map(ll).filter((p): p is L.LatLng => p !== null);
+          const points = scenario.aoi.points.map(ll).filter((p): p is LeafletLatLng => p !== null);
           const selected = scenario.selectedObjectId === `aoi:${scenario.aoi.id}`;
           L.polygon(points, {
             pane: mapPane('boundary'),
@@ -552,7 +561,7 @@ export function Map2D(props: Props): JSX.Element {
           for (const { path } of scenario.selectedRoute?.approaches ?? []) {
             if (!path) continue;
             const line = path.points.map(ll);
-            if (!line.every((p): p is L.LatLng => p !== null)) continue;
+            if (!line.every((p): p is LeafletLatLng => p !== null)) continue;
             const style = {
               pane: mapPane('route'),
               interactive: false,
@@ -624,7 +633,7 @@ export function Map2D(props: Props): JSX.Element {
       },
       frameProjected: (points, inset) => {
         map.invalidateSize({ pan: false });
-        const positions = points.map(ll).filter((p): p is L.LatLng => p !== null);
+        const positions = points.map(ll).filter((p): p is LeafletLatLng => p !== null);
         if (!positions.length) return;
         stopCamera(map);
         const arriving = !framed;
@@ -761,7 +770,7 @@ export function Map2D(props: Props): JSX.Element {
       map.off('moveend resize', keepProfileFocus);
       map.off('dragstart', releaseProfileFocus);
       surface.removeEventListener('wheel', releaseProfileFocus);
-      removeLeafletMap(map);
+      engine.dispose();
       north.remove();
       scaleBar?.remove();
       surface.remove();
@@ -897,7 +906,7 @@ export function Map2D(props: Props): JSX.Element {
   useEffect(() => {
     const map = mapRef.current;
     if (!mapReady || !map || !props.locationOpen) return;
-    const pick = (event: L.LeafletMouseEvent) => {
+    const pick = (event: LeafletMouseEvent) => {
       if (event.originalEvent.target instanceof Element && event.originalEvent.target.closest('.analysis-load-status'))
         return;
       propsRef.current.onLocation(readMapLocation(event.latlng.lat, event.latlng.lng, propsRef.current.terrain));

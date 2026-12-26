@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import L from 'leaflet';
 import { projectedPathLength } from '../../geo/pathGeometry';
 import type { DispatchOrder } from './dispatchOrders';
-import { roadGeographic } from '../../geo/projection';
+import { mountMissionMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import { translator } from '../../shared/i18n/translate';
 import type { useRescueDispatch } from './useRescueDispatch';
@@ -16,34 +15,8 @@ function MissionMap({ mission, order }: { mission: Mission; order: DispatchOrder
   const feed = mission.order?.id === order.id ? mission.feed : null;
   useEffect(() => {
     if (!ref.current) return;
-    const ll = (p: { x: number; y: number }): L.LatLngTuple => {
-      const g = roadGeographic(p);
-      return [g.latitude, g.longitude];
-    };
-    const map = L.map(ref.current, { attributionControl: false });
-    const path = L.polyline(order.points.map(ll), { color: '#3866b1', weight: 5 }).addTo(map);
-    for (const leg of order.terrainLegs ?? []) {
-      L.polyline(order.points.slice(leg.from, leg.to + 1).map(ll), {
-        color: '#aa5010',
-        weight: 5,
-        dashArray: '7 4'
-      }).addTo(map);
-    }
-    map.fitBounds(path.getBounds(), { padding: [30, 30], maxZoom: 17 });
-    L.circleMarker(ll(order.target.point), { radius: 10, color: '#b22222' })
-      .addTo(map)
-      .bindTooltip(order.target.name[0].replace(/[<>&]/g, ''), { direction: 'bottom' });
-    const marker = L.circleMarker(ll(order.points[0]), { color: '#006854', fillOpacity: 1 }).addTo(map);
-    const update = () => {
-      const pos = feed?.getSnapshot()[0];
-      if (pos) marker.setLatLng(ll(pos.point));
-    };
-    update();
-    const unsubscribe = feed?.subscribe(update);
-    return () => {
-      unsubscribe?.();
-      map.remove();
-    };
+    const mounted = mountMissionMap(ref.current, { order, feed });
+    return () => mounted.dispose();
   }, [feed, order]);
   return <div className="drill-map" ref={ref} />;
 }

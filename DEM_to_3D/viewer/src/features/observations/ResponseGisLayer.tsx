@@ -13,7 +13,7 @@ import { addAreaRoadSections } from '../landslides/leafletAreaRoads';
 import type { RoadSegment } from '../../types/dear';
 import { fieldAreaOwner } from './fieldAreas';
 import { useEffect, useMemo, useRef } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletGeoJSON, type LeafletMap, type LeafletPolygon } from '../../map-engine/leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { observationOf } from './model';
@@ -47,7 +47,7 @@ export function ResponseGisLayer({
   compact = false,
   alwaysVisibleIds
 }: {
-  mapRef: React.MutableRefObject<L.Map | null>;
+  mapRef: React.MutableRefObject<LeafletMap | null>;
   records: GeometryRecord[];
   selectedId: string | null;
   request: { version: number; id: string | null };
@@ -107,8 +107,8 @@ export function ResponseGisLayer({
     if (!map || !enabled) return;
     const group = L.layerGroup().addTo(map);
     const disposeLabels = avoidAreaLabelCollisions(map);
-    const minorAreas: L.Polygon[] = [];
-    const collectMinor = (layer: L.GeoJSON, keep: boolean) => {
+    const minorAreas: LeafletPolygon[] = [];
+    const collectMinor = (layer: LeafletGeoJSON, keep: boolean) => {
       if (!keep)
         layer.eachLayer((item) => {
           if (item instanceof L.Polygon) minorAreas.push(item);

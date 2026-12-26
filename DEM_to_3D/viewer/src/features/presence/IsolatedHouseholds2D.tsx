@@ -1,5 +1,5 @@
 import { useEffect, type MutableRefObject } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletMap, type LeafletPopup } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
@@ -24,7 +24,7 @@ export function IsolatedHouseholds2D({
   locale,
   onSelect
 }: {
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   metadata?: TerrainMetadata;
   households: HouseholdView[];
   selectedId?: string | null;
@@ -44,7 +44,7 @@ export function IsolatedHouseholds2D({
       const point = item.status !== 'clear' ? at(item.projected) : null;
       return point ? [{ item, point }] : [];
     });
-    let popup: L.Popup | null = null;
+    let popup: LeafletPopup | null = null;
     const render = () => {
       group.clearLayers();
       const groups = householdGroups(

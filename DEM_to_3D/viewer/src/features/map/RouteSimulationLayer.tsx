@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { RouteSimulation } from '../routes/routeSimulation';
 import { positionResidentLabel, simulatedResidentMarker } from '../routes/simulatedResidentMarker';
@@ -11,7 +11,7 @@ export function RouteSimulationLayer({
   simulation,
   locale
 }: {
-  map: L.Map | null;
+  map: LeafletMap | null;
   simulation: RouteSimulation | null;
   locale: Locale;
 }) {

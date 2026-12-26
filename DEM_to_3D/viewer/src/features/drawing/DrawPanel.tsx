@@ -1,5 +1,5 @@
 import { useState, type Dispatch, type MutableRefObject } from 'react';
-import type * as L from 'leaflet';
+import type { LeafletMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -20,7 +20,7 @@ import { drawingMessages } from './locales';
 import './drawing.css';
 
 type Props = {
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   enabled: boolean;
   locale: Locale;
   session: DrawSession;

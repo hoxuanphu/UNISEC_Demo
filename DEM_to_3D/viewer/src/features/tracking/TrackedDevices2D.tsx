@@ -1,6 +1,6 @@
 import { stopCamera } from '../map/stopCamera';
 import { useEffect, useRef } from 'react';
-import type * as L from 'leaflet';
+import type { LeafletMap, LeafletZoomAnimEvent } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { LocationFeed } from './deviceFeed';
 import { roadGeographic } from '../../geo/projection';
@@ -18,7 +18,7 @@ export function TrackedDevices2D({
   selfId,
   heading = null
 }: {
-  map: L.Map | null;
+  map: LeafletMap | null;
   feed: LocationFeed | null;
   locale: Locale;
   interactive: boolean;
@@ -34,7 +34,7 @@ export function TrackedDevices2D({
   const runtime = useRef<ReturnType<typeof createTrackingOverlay> | null>(null);
   useEffect(() => {
     if (!map || !feed) return;
-    let zoomView: L.ZoomAnimEvent | null = null,
+    let zoomView: LeafletZoomAnimEvent | null = null,
       settleFrame = 0;
     const overlay = createTrackingOverlay(
       map.getContainer().parentElement ?? map.getContainer(),
@@ -78,7 +78,7 @@ export function TrackedDevices2D({
       if (map.getPane('mapPane')?.classList.contains('leaflet-zoom-anim')) settleFrame = requestAnimationFrame(settle);
       else finish();
     };
-    const animate = (event: L.ZoomAnimEvent) => {
+    const animate = (event: LeafletZoomAnimEvent) => {
       cancelAnimationFrame(settleFrame);
       zoomView = event;
       overlay.setZooming(true);

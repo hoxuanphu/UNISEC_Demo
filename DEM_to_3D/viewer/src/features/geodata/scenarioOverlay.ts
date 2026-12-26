@@ -1,6 +1,13 @@
 import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { SELECTED_PIN, selectedPinSvg } from '../../terrain/poiFrame';
-import * as L from 'leaflet';
+import {
+  leaflet as L,
+  type LeafletLatLng,
+  type LeafletLayer,
+  type LeafletLayerGroup,
+  type LeafletMap,
+  type LeafletMouseEvent
+} from '../../map-engine/leaflet';
 import type { Community, Hazard, Locale, ResponseSite, RoadSegment } from '../../types/dear';
 import { roadGeographic } from '../../geo/projection';
 import { cautionDash, roadColors, roadStroke } from '../../terrain/roadStyle';
@@ -33,7 +40,7 @@ export const scenarioKindLabel = {
 export function scenarioOverlayLayer(
   scenario: ScenarioOverlay,
   options: {
-    map: L.Map;
+    map: LeafletMap;
     imagery: boolean;
     pane: string;
     locale: Locale;
@@ -41,17 +48,17 @@ export function scenarioOverlayLayer(
     /** The selected point becomes draggable. */
     moving?: boolean;
     /** Unsaved position of the selected point while it is being moved. */
-    pendingAt?: L.LatLng | null;
+    pendingAt?: LeafletLatLng | null;
     onSelect?: (target: ScenarioTarget) => void;
-    onMoved?: (target: ScenarioTarget, position: L.LatLng) => void;
+    onMoved?: (target: ScenarioTarget, position: LeafletLatLng) => void;
   }
-): L.LayerGroup {
+): LeafletLayerGroup {
   const t = (pair: readonly [string, string]) => (options.locale === 'vi' ? pair[0] : pair[1]);
   const group = L.layerGroup();
   const selectedKey = targetKey(options.selected ?? null);
   const interactive = !!options.onSelect;
   const tooltip = (
-    layer: L.Layer & { bindTooltip: L.Layer['bindTooltip'] },
+    layer: LeafletLayer & { bindTooltip: LeafletLayer['bindTooltip'] },
     name: string,
     kind: readonly [string, string],
     permanent = false
@@ -71,9 +78,9 @@ export function scenarioOverlayLayer(
       className: 'scenario-overlay-label' + (permanent ? ' is-permanent' : '')
     });
   };
-  const select = (layer: L.Layer, target: ScenarioTarget) => {
+  const select = (layer: LeafletLayer, target: ScenarioTarget) => {
     if (!interactive) return;
-    layer.on('click', (event: L.LeafletMouseEvent) => {
+    layer.on('click', (event: LeafletMouseEvent) => {
       if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
       options.onSelect?.(target);
     });
@@ -115,7 +122,7 @@ export function scenarioOverlayLayer(
         target
       );
   }
-  const point = (target: ScenarioTarget, latlng: L.LatLng, className: string) => {
+  const point = (target: ScenarioTarget, latlng: LeafletLatLng, className: string) => {
     const selected = targetKey(target) === selectedKey;
     const draggable = selected && !!options.moving;
     const marker = L.marker(selected && options.pendingAt ? options.pendingAt : latlng, {

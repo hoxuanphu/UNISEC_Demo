@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type MutableRefObject } from 'react';
-import type * as L from 'leaflet';
+import type { LeafletMap } from '../../../map-engine/leaflet';
 import type { Locale } from '../../../types/dear';
 import { UiIcon } from '../../../shared/ui/UiIcon';
 import { ChoiceGroup } from '../../../shared/ui/ChoiceGroup';
@@ -16,7 +16,7 @@ import { VertexTable } from './VertexTable';
 import './measurement.css';
 
 type Props = {
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   enabled: boolean;
   locale: Locale;
   onClose: () => void;

@@ -1,5 +1,5 @@
 import { useEffect, type MutableRefObject } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
 import type { ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
@@ -13,7 +13,7 @@ export function ResidentRouteGuidance({
   metadata,
   endpoints
 }: {
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   route: ScenarioRoute | null;
   metadata?: TerrainMetadata;
   endpoints: boolean;

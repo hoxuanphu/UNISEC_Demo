@@ -1,6 +1,6 @@
 import { stopCamera } from './stopCamera';
 import { useEffect, useRef } from 'react';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
 import { mapPane } from './mapLayerOrder';
 import type { DeviceLocation } from '../../shared/hooks/useDeviceLocation';
 export function DeviceLocationLayer({
@@ -9,7 +9,7 @@ export function DeviceLocationLayer({
   request,
   locale
 }: {
-  mapRef: React.MutableRefObject<L.Map | null>;
+  mapRef: React.MutableRefObject<LeafletMap | null>;
   location: DeviceLocation | null;
   request: number;
   locale: 'vi' | 'en';

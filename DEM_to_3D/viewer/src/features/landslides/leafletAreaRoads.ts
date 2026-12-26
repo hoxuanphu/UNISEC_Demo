@@ -1,11 +1,11 @@
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletLayerGroup } from '../../map-engine/leaflet';
 import type { RoadSegment } from '../../types/dear';
 import { roadGeographic } from '../../geo/projection';
 import { roadAreaSection, type LandslideArea } from '../../domain/landslides/landslideAreas';
 import { landslideAreaStyle } from './landslideAppearance';
 /** A wide, translucent casing identifies only the linked interval; road status stays readable. */
 export function addAreaRoadSections(
-  group: L.LayerGroup,
+  group: LeafletLayerGroup,
   area: LandslideArea,
   roads: RoadSegment[],
   pane: string

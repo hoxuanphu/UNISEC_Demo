@@ -1,6 +1,5 @@
 import { translator } from '../../shared/i18n/translate';
 import { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -13,11 +12,8 @@ import {
   type AnalysisLayer,
   type SarMode
 } from './analysisImagery';
-import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
-import { landslideAreaStyle } from '../landslides/landslideAppearance';
-import { removeLeafletMap } from '../map/removeLeafletMap';
-import { basemapTileOptions, imagerySource } from '../map/imagerySource';
-import { retryTileErrors } from '../map/tileRetry';
+import { imagerySource, type MapCameraPose } from '../../map-engine/core';
+import { mountPreparedCompareMap, type PreparedCompareImageItem } from '../../map-engine/leaflet';
 import { supportsBasemapTone } from './basemapTone';
 import { BasemapToneFilters } from './BasemapToneFilters';
 import { comparisonGif } from './comparisonGif';
@@ -59,7 +55,7 @@ export function PreparedImageryComparison({
   const sarMode = before?.kind === 'sar' ? sarModeForLayer(before, requestedSarMode) : requestedSarMode;
   const assetKey = JSON.stringify([before, after, sarMode]);
   const host = useRef<HTMLDivElement>(null),
-    mapRef = useRef<L.Map | null>(null);
+    mapHandle = useRef<ReturnType<typeof mountPreparedCompareMap> | null>(null);
   const [position, setPosition] = useState(50),
     [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
     [attempt, setAttempt] = useState(0);
@@ -72,100 +68,46 @@ export function PreparedImageryComparison({
   const [hold, setHold] = useState(false),
     holdRef = useRef(hold);
   holdRef.current = hold;
-  const lastView = useRef<{ center: L.LatLng; zoom: number } | null>(null);
+  const lastView = useRef<MapCameraPose | null>(null);
   const tone = kind === 'optical' && supportsBasemapTone(layers) && !imagerySource.custom;
-  const mask = useRef<{ before: HTMLElement; after: HTMLElement } | null>(null),
-    view = useRef({ position, mode, frame });
+  const view = useRef({ position, mode, frame });
   view.current = { position, mode, frame };
-  const applyMask = () => {
-    const map = mapRef.current;
-    if (!map || !mask.current) return;
-    const { before: beforePane, after: afterPane } = mask.current;
-    if (view.current.mode === 'blink') {
-      // The same view, one date at a time; the other scene is hidden so dates never mix where coverage differs.
-      beforePane.style.clip = '';
-      afterPane.style.clip = '';
-      beforePane.style.visibility = view.current.frame === 'before' ? '' : 'hidden';
-      afterPane.style.visibility = view.current.frame === 'after' ? '' : 'hidden';
-      return;
-    }
-    beforePane.style.visibility = '';
-    afterPane.style.visibility = '';
-    const origin = map.containerPointToLayerPoint(L.point(0, 0)),
-      size = map.getSize(),
-      divider = origin.x + (size.x * view.current.position) / 100;
-    beforePane.style.clip = `rect(${origin.y}px,${divider}px,${origin.y + size.y}px,${origin.x}px)`;
-    afterPane.style.clip = `rect(${origin.y}px,${origin.x + size.x}px,${origin.y + size.y}px,${divider}px)`;
-  };
   useEffect(() => {
     if (!host.current || !before || !after) return;
-    const map = L.map(host.current, { attributionControl: false, zoomControl: false, maxZoom: 19 });
-    mapRef.current = map;
-    L.control.zoom({ position: 'topright' }).addTo(map);
-    // The same satellite basemap as the main map, under both acquisitions, so their extent reads in context.
-    // CORS-enabled so the view can be exported as a GIF.
-    retryTileErrors(
-      L.tileLayer(imagerySource.url, {
-        maxNativeZoom: imagerySource.maxNativeZoom,
-        maxZoom: 19,
-        noWrap: true,
-        crossOrigin: 'anonymous',
-        ...basemapTileOptions
-      })
-    ).addTo(map);
-    const pane = map.createPane('comparison-before');
-    pane.style.zIndex = '310';
-    const afterPane = map.createPane('comparison-after');
-    afterPane.style.zIndex = '300';
-    mask.current = { before: pane, after: afterPane };
-    map.on('move zoom resize', applyMask);
-    const vectors = map.createPane('comparison-extents');
-    vectors.style.zIndex = '410';
-    const all = L.featureGroup();
-    for (const record of records.filter((record) => record.visible && landslideAreaOf(record))) {
-      const area = landslideAreaOf(record)!;
-      L.geoJSON(record.feature, {
-        pane: 'comparison-extents',
-        interactive: false,
-        style: { ...landslideAreaStyle(area, record.id === selected?.id), fillOpacity: 0 }
-      }).addTo(all);
-    }
-    all.addTo(map);
-    const fit = selected ? L.geoJSON(selected.feature).getBounds() : all.getBounds();
-    if (holdRef.current && lastView.current)
-      map.setView(lastView.current.center, lastView.current.zoom, { animate: false });
-    else if (before.kind === 'sar' && after.kind === 'sar' && !selected) {
-      const a = before.modes.vv.web.latLngBounds,
-        b = after.modes.vv.web.latLngBounds;
-      const common = L.latLngBounds([
-        [Math.max(a[0][0], b[0][0]), Math.max(a[0][1], b[0][1])],
-        [Math.min(a[1][0], b[1][0]), Math.min(a[1][1], b[1][1])]
-      ]);
-      map.fitBounds(common, { padding: [24, 24], maxZoom: 17 });
-    } else if (fit.isValid()) map.fitBounds(fit, { padding: [60, 60], maxZoom: 17 });
-    else map.fitBounds(selectedRasters(layers, { layer: after.id, sarMode, opacity: 1 })[0].web.latLngBounds);
-    applyMask();
-    const resize = new ResizeObserver(() => {
-      map.invalidateSize();
-      applyMask();
+    const sarCommonBounds =
+      before.kind === 'sar' && after.kind === 'sar' && !selected
+        ? (() => {
+            const a = before.modes.vv.web.latLngBounds,
+              b = after.modes.vv.web.latLngBounds;
+            return [
+              [Math.max(a[0][0], b[0][0]), Math.max(a[0][1], b[0][1])],
+              [Math.min(a[1][0], b[1][0]), Math.min(a[1][1], b[1][1])]
+            ] as [[number, number], [number, number]];
+          })()
+        : undefined;
+    const mounted = mountPreparedCompareMap(host.current, {
+      records,
+      selected,
+      initialView: holdRef.current ? lastView.current : null,
+      sarCommonBounds,
+      fallbackBounds: selectedRasters(layers, { layer: after.id, sarMode, opacity: 1 })[0]?.web.latLngBounds,
+      initialState: view.current
     });
-    resize.observe(host.current);
+    mapHandle.current = mounted;
     return () => {
-      lastView.current = { center: map.getCenter(), zoom: map.getZoom() };
-      resize.disconnect();
-      mask.current = null;
-      mapRef.current = null;
-      removeLeafletMap(map);
+      lastView.current = mounted.getCamera();
+      mapHandle.current = null;
+      mounted.dispose();
     };
   }, [records, selected, attempt, kind]);
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !before || !after) return;
-    const run = new AbortController(),
-      images = L.layerGroup().addTo(map);
+    const compareMap = mapHandle.current;
+    if (!compareMap || !before || !after) return;
+    const run = new AbortController();
     setStatus('loading');
     setGifState('idle');
     const load = async () => {
+      const items: PreparedCompareImageItem[] = [];
       for (const [layer, pane] of [
         [after, 'comparison-after'],
         [before, 'comparison-before']
@@ -173,42 +115,19 @@ export function PreparedImageryComparison({
         const rasters = selectedRasters(layers, { layer: layer.id, sarMode, opacity: 1 });
         const urls = await Promise.all(rasters.map((raster) => rasterUrl(raster.web, run.signal)));
         run.signal.throwIfAborted();
-        await Promise.all(
-          urls.map(
-            (url, index) =>
-              new Promise<void>((resolve, reject) => {
-                const image = L.imageOverlay(url, rasters[index].web.latLngBounds, {
-                  pane,
-                  interactive: false,
-                  alt:
-                    layer.kind === 'sar'
-                      ? `${t(...layer.name)} ${sarMode.toUpperCase()}`
-                      : t('Ảnh Planet gốc', 'Original Planet imagery')
-                });
-                const cleanup = () => {
-                  image.off('load', loaded);
-                  image.off('error', failed);
-                  run.signal.removeEventListener('abort', aborted);
-                };
-                const loaded = () => {
-                    cleanup();
-                    resolve();
-                  },
-                  failed = () => {
-                    cleanup();
-                    reject(new Error('Image decode failed'));
-                  },
-                  aborted = () => {
-                    cleanup();
-                    reject(run.signal.reason);
-                  };
-                image.on('load', loaded).on('error', failed);
-                run.signal.addEventListener('abort', aborted, { once: true });
-                image.addTo(images);
-              })
-          )
-        );
+        urls.forEach((url, index) => {
+          items.push({
+            url,
+            bounds: rasters[index].web.latLngBounds,
+            pane,
+            alt:
+              layer.kind === 'sar'
+                ? `${t(...layer.name)} ${sarMode.toUpperCase()}`
+                : t('Ảnh Planet gốc', 'Original Planet imagery')
+          });
+        });
       }
+      await compareMap.loadImages(items, run.signal);
       if (!run.signal.aborted) setStatus('ready');
     };
     void load().catch(() => {
@@ -216,10 +135,12 @@ export function PreparedImageryComparison({
     });
     return () => {
       run.abort();
-      images.remove();
+      compareMap.clearImages();
     };
   }, [assetKey, records, selected, attempt, locale]);
-  useEffect(applyMask, [position, mode, frame]);
+  useEffect(() => {
+    mapHandle.current?.setMask({ position, mode, frame });
+  }, [position, mode, frame]);
   useEffect(() => {
     if (mode !== 'blink' || !playing || status !== 'ready') return;
     const timer = setInterval(() => setFrame((value) => (value === 'before' ? 'after' : 'before')), delay);

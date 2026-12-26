@@ -1,6 +1,6 @@
 import { routeStopSvg } from '../routes/routeStopSymbol';
 import { mapLayoutMutation } from './mapLayoutMutation';
-import type * as L from 'leaflet';
+import type { LeafletMap } from '../../map-engine/leaflet';
 import { overlaps, type ScreenRect } from '../../terrain/markerLayout';
 
 const stopObstacles =
@@ -8,7 +8,7 @@ const stopObstacles =
 
 /** Resident stops sit above contextual place symbols, at their original coordinates. */
 export function addResidentRoutePins(
-  map: L.Map,
+  map: LeafletMap,
   points: Array<{
     latitude: number;
     longitude: number;

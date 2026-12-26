@@ -1,8 +1,7 @@
 import { localeTag, translator } from '../../shared/i18n/translate';
-import { removeLeafletMap } from '../map/removeLeafletMap';
+import { mountImageCompareMap } from '../../map-engine/leaflet';
 import { FileDropZone } from '../../shared/ui/FileDropZone';
 import { useEffect, useRef, useState } from 'react';
-import * as L from 'leaflet';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
 import { loadComparisonImage, validateComparisonPair, type ComparisonPair } from './comparison';
@@ -20,48 +19,23 @@ function ComparisonMap({ pair, locale }: { pair: ComparisonPair; locale: Locale 
       hourCycle: 'h23'
     });
   const host = useRef<HTMLDivElement>(null),
-    clip = useRef<() => void>(() => {});
+    mapHandle = useRef<ReturnType<typeof mountImageCompareMap> | null>(null);
   const [position, setPosition] = useState(50);
   const positionRef = useRef(position);
   positionRef.current = position;
   useEffect(() => {
-    const container = host.current!;
-    const map = L.map(container, { attributionControl: false, minZoom: 7, maxZoom: 19, zoomSnap: 0.25 });
-    L.imageOverlay(pair.after.url, pair.after.bounds, { interactive: false }).addTo(map);
-    const before = L.imageOverlay(pair.before.url, pair.before.bounds, { interactive: false, zIndex: 2 }).addTo(map);
-    // Fit the common footprint, where the two images can actually be compared.
-    const a = pair.before.bounds,
-      b = pair.after.bounds;
-    map.fitBounds(
-      [
-        [Math.max(a[0][0], b[0][0]), Math.max(a[0][1], b[0][1])],
-        [Math.min(a[1][0], b[1][0]), Math.min(a[1][1], b[1][1])]
-      ],
-      { padding: [24, 24] }
-    );
-    clip.current = () => {
-      const element = before.getElement();
-      if (!element) return;
-      const imageRect = element.getBoundingClientRect(),
-        mapRect = container.getBoundingClientRect();
-      const cut = mapRect.left + (mapRect.width * positionRef.current) / 100;
-      element.style.clipPath = `inset(0 ${Math.max(0, Math.min(imageRect.width, imageRect.right - cut))}px 0 0)`;
-    };
-    before.on('load', clip.current);
-    map.on('move zoom zoomend resize', clip.current);
-    const resize = new ResizeObserver(() => {
-      map.invalidateSize({ pan: false });
-      clip.current();
-    });
-    resize.observe(container);
-    clip.current();
+    const container = host.current;
+    if (!container) return;
+    const mounted = mountImageCompareMap(container, pair, positionRef.current);
+    mapHandle.current = mounted;
     return () => {
-      resize.disconnect();
-      removeLeafletMap(map);
-      clip.current = () => {};
+      mapHandle.current = null;
+      mounted.dispose();
     };
   }, [pair]);
-  useEffect(() => clip.current(), [position]);
+  useEffect(() => {
+    mapHandle.current?.setPosition(position);
+  }, [position]);
   return (
     <div className="comparison-stage">
       <div

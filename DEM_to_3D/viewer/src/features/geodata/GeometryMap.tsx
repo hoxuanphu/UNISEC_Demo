@@ -11,7 +11,6 @@ import { createAnalysisOverlay2d } from '../imagery/analysisOverlay2d';
 import { acquisitionLabel, availableSarModes, imageryGroups, type SarMode } from '../imagery/analysisImagery';
 import { stopCamera } from '../map/stopCamera';
 import { areaMapLabel } from '../landslides/areaMapLabel';
-import { removeLeafletMap } from '../map/removeLeafletMap';
 import { panelFitPadding } from '../map/panelFitPadding';
 import { surveyPointSvg } from '../../terrain/poiFrame';
 import { distinctSourceRecords, representedHazard } from '../map/sourceRepresentation';
@@ -35,8 +34,18 @@ import { basemapTileOptions, terrainTileSource, imagerySource } from '../map/ima
 import { fieldAreaOwner } from '../observations/fieldAreas';
 import { GEOMETRY_LIMITS } from '../../geo/vector/limits';
 import { useEffect, useRef, useState } from 'react';
-import * as L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import {
+  createLeafletEngine,
+  leaflet as L,
+  type LeafletCircleMarker,
+  type LeafletCircleMarkerOptions,
+  type LeafletGeoJSON,
+  type LeafletLatLng,
+  type LeafletMap,
+  type LeafletMouseEvent,
+  type LeafletPolygon,
+  type LeafletPolyline
+} from '../../map-engine/leaflet';
 import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import { geometryPositions, type GeometryRecord, type VectorGeometry } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
@@ -93,10 +102,10 @@ export function GeometryMap(props: Props): JSX.Element {
   const { fillOpacity } = useLandslideAppearance();
   const t = translator(props.locale);
   const host = useRef<HTMLDivElement>(null),
-    mapRef = useRef<L.Map | null>(null);
-  const previewRef = useRef<L.Polyline | null>(null);
-  const snapRef = useRef<L.CircleMarker | null>(null);
-  const snapPosition = useRef<(position: L.LatLng) => L.LatLng>((position) => position);
+    mapRef = useRef<LeafletMap | null>(null);
+  const previewRef = useRef<LeafletPolyline | null>(null);
+  const snapRef = useRef<LeafletCircleMarker | null>(null);
+  const snapPosition = useRef<(position: LeafletLatLng) => LeafletLatLng>((position) => position);
   const live = useRef(props);
   live.current = props;
   const [ready, setReady] = useState(false),
@@ -148,16 +157,18 @@ export function GeometryMap(props: Props): JSX.Element {
   });
   useEffect(() => {
     if (!host.current) return;
-    const map = L.map(host.current, {
+    const engine = createLeafletEngine(host.current, {
       zoomControl: false,
       attributionControl: false,
       minZoom: 1,
       maxZoom: 19,
       preferCanvas: false
-    }).setView([21.782919, 104.053554], 10);
+    });
+    const { map } = engine;
+    map.setView([21.782919, 104.053554], 10);
     mapRef.current = map;
     setReady(true);
-    for (const [pane, zIndex] of [
+    engine.createPanes([
       ['analysis', 300],
       ['footprint', 420],
       ['reference', 440],
@@ -166,9 +177,7 @@ export function GeometryMap(props: Props): JSX.Element {
       ['selected', 480],
       ['points', 500],
       ['drawing', 510]
-    ] as const) {
-      map.createPane(pane).style.zIndex = String(zIndex);
-    }
+    ]);
     map.getPane('intersection')!.style.pointerEvents = 'none';
     L.control.scale({ imperial: false, maxWidth: 100 }).addTo(map);
     const preview = L.polyline([], {
@@ -188,7 +197,7 @@ export function GeometryMap(props: Props): JSX.Element {
       interactive: false
     });
     snapRef.current = snapMarker;
-    const snap = (position: L.LatLng) => {
+    const snap = (position: LeafletLatLng) => {
       if (!live.current.snapping) return position;
       const target = map.latLngToContainerPoint(position);
       let closest = 12,
@@ -211,8 +220,8 @@ export function GeometryMap(props: Props): JSX.Element {
     };
     snapPosition.current = snap;
     let frame = 0;
-    let cursorPosition: L.LatLng;
-    const move = (event: L.LeafletMouseEvent) => {
+    let cursorPosition: LeafletLatLng;
+    const move = (event: LeafletMouseEvent) => {
       cursorPosition = event.latlng;
       if (!frame)
         frame = requestAnimationFrame(() => {
@@ -233,7 +242,7 @@ export function GeometryMap(props: Props): JSX.Element {
         ]);
       else preview.setLatLngs(editor.mode === 'polygon' && last ? [[last[1], last[0]], point] : []);
     };
-    const click = (event: L.LeafletMouseEvent) => {
+    const click = (event: LeafletMouseEvent) => {
       if (live.current.onPickPoint) {
         live.current.onPickPoint({ latitude: event.latlng.lat, longitude: event.latlng.lng });
         return;
@@ -271,7 +280,7 @@ export function GeometryMap(props: Props): JSX.Element {
       observer.disconnect();
       toolbarObserver.disconnect();
       body.style.removeProperty('--gis-map-toolbar-height');
-      removeLeafletMap(map);
+      engine.dispose();
       mapRef.current = null;
     };
   }, []);
@@ -452,8 +461,8 @@ export function GeometryMap(props: Props): JSX.Element {
     if (!ready || !map) return;
     const group = L.layerGroup().addTo(map);
     const clustered: ClusterablePoint[] = [];
-    const minorAreas: L.Polygon[] = [];
-    const collectMinor = (layer: L.GeoJSON) =>
+    const minorAreas: LeafletPolygon[] = [];
+    const collectMinor = (layer: LeafletGeoJSON) =>
       layer.eachLayer((item) => {
         if (item instanceof L.Polygon) minorAreas.push(item);
       });
@@ -483,7 +492,7 @@ export function GeometryMap(props: Props): JSX.Element {
                 : roleColors[record.role],
         selected = record.id === props.selectedId || owner?.id === props.selectedId;
       const pane = record.feature.geometry.type === 'Point' ? 'points' : selected ? 'selected' : record.role;
-      const pointStyle: L.CircleMarkerOptions = {
+      const pointStyle: LeafletCircleMarkerOptions = {
         pane: 'points',
         radius: selected ? 6 : 4,
         className: selected ? 'map-selected-reference' : 'map-reference-point',

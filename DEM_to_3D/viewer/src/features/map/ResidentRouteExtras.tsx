@@ -1,6 +1,12 @@
 import { localeTag } from '../../shared/i18n/translate';
 import { useEffect, type MutableRefObject } from 'react';
-import * as L from 'leaflet';
+import {
+  leaflet as L,
+  type LeafletLatLng,
+  type LeafletMap,
+  type LeafletMarker,
+  type LeafletMouseEvent
+} from '../../map-engine/leaflet';
 import type { Locale, RoadSegment, ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
@@ -20,7 +26,7 @@ const latLngs = (points: Point[], metadata: TerrainMetadata) =>
     return p.latitude === undefined || p.longitude === undefined ? [] : [L.latLng(p.latitude, p.longitude)];
   });
 /** The point halfway along a line, by length. */
-function midway(points: L.LatLng[], map: L.Map): L.LatLng {
+function midway(points: LeafletLatLng[], map: LeafletMap): LeafletLatLng {
   const lengths = points.slice(1).map((p, i) => map.distance(points[i], p));
   let half = lengths.reduce((a, b) => a + b, 0) / 2;
   for (let i = 0; i < lengths.length; i++) {
@@ -56,7 +62,7 @@ export function ResidentRouteExtras({
   showAreaLinks = true,
   hazardPoints
 }: {
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   metadata?: TerrainMetadata;
   alternatives: ScenarioRoute[];
   alerts: RoadSegment[];
@@ -85,7 +91,7 @@ export function ResidentRouteExtras({
         .filter((road) => !selectedIds.has(roadId(road.id)))
         .map((road) => latLngs(road.points, metadata))
         .filter((points) => points.length >= 2);
-    const pins: Array<{ marker: L.Marker; roadId: string }> = [];
+    const pins: Array<{ marker: LeafletMarker; roadId: string }> = [];
     for (const link of showAreaLinks ? (areaLinks ?? []) : []) {
       const line = L.polyline(latLngs([link.roadPoint, link.areaPoint], metadata), {
         pane: mapPane('roadStatus'),
@@ -159,7 +165,8 @@ export function ResidentRouteExtras({
       target.getElement()?.setAttribute('data-route-id', route.id);
       const label = locale === 'en' ? `${km(route.lengthKm)} km, tap to use` : `${km(route.lengthKm)} km, chạm để chọn`;
       const labelPath = [...points].sort((a, b) => {
-        const length = (path: L.LatLng[]) => path.slice(1).reduce((sum, p, i) => sum + map.distance(path[i], p), 0);
+        const length = (path: LeafletLatLng[]) =>
+          path.slice(1).reduce((sum, p, i) => sum + map.distance(path[i], p), 0);
         return length(b) - length(a);
       })[0];
       const marker = L.marker(midway(labelPath, map), {
@@ -205,7 +212,7 @@ export function ResidentRouteExtras({
       // overlap, open the road nearest the actual tap rather than the top DOM node.
       marker.setZIndexOffset((signs.length - pins.length) * 1000);
       pins.push({ marker, roadId: road.id });
-      marker.on('click', (event: L.LeafletMouseEvent) => {
+      marker.on('click', (event: LeafletMouseEvent) => {
         const anchor = map.latLngToContainerPoint(marker.getLatLng());
         const mouse =
           event.originalEvent instanceof MouseEvent ? map.mouseEventToContainerPoint(event.originalEvent) : anchor;

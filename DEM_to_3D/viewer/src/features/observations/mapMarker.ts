@@ -1,16 +1,16 @@
 import { poiGeometry } from '../map/poiGeometry';
-import * as L from 'leaflet';
+import { leaflet as L, type LeafletLatLng, type LeafletMarker } from '../../map-engine/leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { observationSymbol } from './observationSymbol';
 import type { FieldObservation } from './model';
 import './observations.css';
 /** Evidence remains a source point, never an automatically confirmed incident. */
 export function observationMarker(
-  position: L.LatLng,
+  position: LeafletLatLng,
   record: GeometryRecord,
   observation: FieldObservation,
   options: { pane: string; selected: boolean; interactive: boolean }
-): L.Marker {
+): LeafletMarker {
   const icon = observationSymbol(record.id, observation, options.selected);
   return L.marker(position, {
     pane: options.pane,

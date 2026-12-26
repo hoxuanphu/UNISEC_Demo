@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import * as L from 'leaflet';
+import {
+  leaflet as L,
+  type LeafletLatLng,
+  type LeafletLayerGroup,
+  type LeafletMap,
+  type LeafletMouseEvent,
+  type LeafletPolygon,
+  type LeafletPolyline,
+  type LeafletTooltip
+} from '../../../../map-engine/leaflet';
 import type { Locale } from '../../../../types/dear';
 import {
   canFinish,
@@ -25,7 +34,7 @@ export type SketchResult = { id: number; mode: SketchMode; points: MeasurePoint[
 type Props = {
   /** Names the map classes, e.g. map-measure-vertex or map-draw-vertex. */
   tool: 'measure' | 'draw';
-  mapRef: MutableRefObject<L.Map | null>;
+  mapRef: MutableRefObject<LeafletMap | null>;
   enabled: boolean;
   sketch: Sketch;
   dispatch: (action: SketchAction) => void;
@@ -46,7 +55,7 @@ const colors = { measure: '#0c7560', draw: '#b87919', result: '#667f8a' };
 const afterDrag = (time: number) => performance.now() - time < 350;
 
 /** The outline drawn for a sketch: ring for circles and rectangles, polygon for areas, line otherwise. */
-function outline(mode: SketchMode, points: MeasurePoint[]): { positions: L.LatLng[]; closed: boolean } {
+function outline(mode: SketchMode, points: MeasurePoint[]): { positions: LeafletLatLng[]; closed: boolean } {
   const ring = mode === 'radius' ? radiusRing(points) : mode === 'rectangle' ? rectangleRing(points) : [];
   if (ring.length) return { positions: ring.map((p) => L.latLng(p.lat, p.lng)), closed: true };
   return { positions: points.map((p) => L.latLng(p.lat, p.lng)), closed: mode === 'area' && points.length >= 3 };
@@ -69,9 +78,9 @@ export function useSketchLayer(props: Props) {
   live.current = props;
   const [hover, setHover] = useState<{ point: MeasurePoint; name?: string } | null>(null);
   const [outside, setOutside] = useState(false);
-  const ink = useRef<L.LayerGroup | null>(null),
-    preview = useRef<L.LayerGroup | null>(null);
-  const resultLabels = useRef<L.Tooltip[]>([]);
+  const ink = useRef<LeafletLayerGroup | null>(null),
+    preview = useRef<LeafletLayerGroup | null>(null);
+  const resultLabels = useRef<LeafletTooltip[]>([]);
   const drawing = props.enabled && !props.sketch.finished;
   useEffect(() => {
     if (props.enabled) props.mapRef.current?.getContainer().focus({ preventScroll: true });
@@ -128,14 +137,14 @@ export function useSketchLayer(props: Props) {
     let frame = 0,
       nextHover: { point: MeasurePoint; name?: string } | null = null;
     // Alt places a point freely, without snapping to visible features.
-    const pick = (position: L.LatLng, free = false) => {
+    const pick = (position: LeafletLatLng, free = false) => {
       const point = measurementPoint(position.lat, position.lng);
       if (!point) return null;
       return live.current.snap && !free
         ? snapMeasurement(point, live.current.sources, (p) => map.latLngToContainerPoint([p.lat, p.lng]))
         : { point };
     };
-    const click = (event: L.LeafletMouseEvent) => {
+    const click = (event: LeafletMouseEvent) => {
       const { sketch, dispatch } = live.current;
       if (sketch.finished || event.originalEvent.detail > 1) return;
       if (!takesVertices(sketch.mode) && sketch.points.length >= minimumPoints(sketch.mode)) return;
@@ -147,7 +156,7 @@ export function useSketchLayer(props: Props) {
       if (last && Math.hypot(last.x - hit.point.x, last.y - hit.point.y) < 0.1) return;
       dispatch({ type: 'points', points: [...sketch.points, hit.point], automatic: !takesVertices(sketch.mode) });
     };
-    const move = (event: L.LeafletMouseEvent) => {
+    const move = (event: LeafletMouseEvent) => {
       nextHover = live.current.sketch.finished ? null : pick(event.latlng, event.originalEvent.altKey);
       if (!frame)
         frame = requestAnimationFrame(() => {
@@ -246,7 +255,7 @@ export function useSketchLayer(props: Props) {
         interactive: false,
         dashArray: finished ? undefined : '5 4'
       };
-      let path: L.Polyline | L.Polygon | undefined;
+      let path: LeafletPolyline | LeafletPolygon | undefined;
       if (closed) path = L.polygon(positions, { ...style, fillOpacity: 0.08 }).addTo(layer);
       else if (positions.length >= 2) path = L.polyline(positions, style).addTo(layer);
       const canEdit = !finished || sketch.editing;

@@ -1,17 +1,17 @@
 import { presentationRasterUrl } from './presentationRaster';
 import type { ImageryLoadState } from './ImageryStatus';
-import L from 'leaflet';
+import { leaflet as L, type LeafletImageOverlay, type LeafletMap } from '../../map-engine/leaflet';
 import { overviewRasters, overviewTooCoarse, type ImageryRaster } from './analysisImagery';
 
 /** Web Mercator renderings as exact Leaflet image overlays in one pane. Opens with the overview;
  * the original replaces it once the map is zoomed in far enough to show its detail. */
 export function createAnalysisOverlay2d(
-  map: L.Map,
+  map: LeafletMap,
   pane: string,
   alt: string,
   onStatus: (state: ImageryLoadState) => void = () => {}
 ) {
-  let overlays: L.ImageOverlay[] = [],
+  let overlays: LeafletImageOverlay[] = [],
     run: AbortController | null = null,
     rasters: ImageryRaster[] = [],
     key = '',

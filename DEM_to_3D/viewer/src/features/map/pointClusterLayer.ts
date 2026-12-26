@@ -1,6 +1,14 @@
 import { translator } from '../../shared/i18n/translate';
 import { poiGeometry } from './poiGeometry';
-import * as L from 'leaflet';
+import {
+  leaflet as L,
+  type LeafletKeyboardEvent,
+  type LeafletLatLng,
+  type LeafletLayer,
+  type LeafletLayerGroup,
+  type LeafletMap,
+  type LeafletMouseEvent
+} from '../../map-engine/leaflet';
 import { selectedPinSvg, poiMetrics, markerSize } from '../../terrain/poiFrame';
 import type { Locale } from '../../types/dear';
 import type { PointRenderingMode } from './pointRendering';
@@ -11,13 +19,13 @@ export type ClusterablePoint = {
   /** Record identifier reported through `onOpenGroup`. */
   id: string;
   name: string;
-  latlng: L.LatLng;
+  latlng: LeafletLatLng;
   color: string;
   selected: boolean;
   /** Member of the group currently shown in the side panel. */
   active?: boolean;
   /** Builds the standalone marker (with its own tooltip and click) when the point is not clustered. */
-  render: () => L.Layer;
+  render: () => LeafletLayer;
 };
 
 type Options = {
@@ -35,14 +43,14 @@ type Options = {
  * Returns a disposer; the caller still owns `parent`.
  */
 export function attachPointClusters(
-  map: L.Map,
-  parent: L.LayerGroup,
+  map: LeafletMap,
+  parent: LeafletLayerGroup,
   points: ClusterablePoint[],
   options: Options
 ): () => void {
   const t = translator(options.locale);
   const layer = L.layerGroup().addTo(parent);
-  let hull: L.Layer | null = null;
+  let hull: LeafletLayer | null = null;
   const clearHull = () => {
     hull?.remove();
     hull = null;
@@ -121,7 +129,7 @@ export function attachPointClusters(
     });
     marker.on('add', () => marker.getElement()?.setAttribute('aria-label', label));
     if (!options.interactive) return marker;
-    marker.on('keydown', (event: L.LeafletKeyboardEvent) => {
+    marker.on('keydown', (event: LeafletKeyboardEvent) => {
       if (!['Enter', ' '].includes(event.originalEvent.key)) return;
       L.DomEvent.stop(event.originalEvent);
       marker.fire('click', { originalEvent: event.originalEvent });
@@ -141,7 +149,7 @@ export function attachPointClusters(
       hull = (outline.length > 2 ? L.polygon(outline, style) : L.polyline(outline, style)).addTo(map);
     });
     marker.on('mouseout', clearHull);
-    marker.on('click', (event: L.LeafletMouseEvent) => {
+    marker.on('click', (event: LeafletMouseEvent) => {
       if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
       clearHull();
       if (!selected) marker.closeTooltip();
