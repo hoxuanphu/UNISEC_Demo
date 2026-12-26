@@ -80,6 +80,7 @@ jobs:
               print(f'Chromium ready: {browser.version}')
               browser.close()
           PY
+      - run: python scripts/check_rescue_drill.py
       - name: Verify static browser flow
         env:
           RUN_EXTENDED: ${{ inputs.extended || false }}
@@ -113,6 +114,8 @@ jobs:
           python scripts/check_live_devices.py --url http://127.0.0.1:5213
           python scripts/check_resident_locations.py --url http://127.0.0.1:5213
           python scripts/check_households.py --url http://127.0.0.1:5213
+          python scripts/check_route_logic.py --url http://127.0.0.1:5213
+          python scripts/check_rescue_dispatch.py --url http://127.0.0.1:5213
           python scripts/check_coverage_cases.py --url http://127.0.0.1:5213
           python scripts/check_warning_emphasis.py --url http://127.0.0.1:5213
           python scripts/check_role_presentation.py --url http://127.0.0.1:5213

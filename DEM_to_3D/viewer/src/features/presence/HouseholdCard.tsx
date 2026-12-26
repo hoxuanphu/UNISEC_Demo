@@ -32,7 +32,9 @@ function TeamRow({
   // Re-render when state, road/terrain segment, or quantized location changes.
   useSyncExternalStore(feed.subscribe, () => {
     const d = feed.getSnapshot().find((device) => device.id === id);
-    return d ? `${d.state}:${d.roadId}:${d.roadName[0]}:${Math.round(d.point.x / 10)}:${Math.round(d.point.y / 10)}` : '';
+    return d
+      ? `${d.state}:${d.roadId}:${d.roadName[0]}:${Math.round(d.point.x / 10)}:${Math.round(d.point.y / 10)}`
+      : '';
   });
   const device = feed.getSnapshot().find((item) => item.id === id);
   if (!device) return null;
@@ -52,11 +54,7 @@ function TeamRow({
         >
           <strong title={device.name[vi ? 0 : 1]}>{device.id}</strong>
           <span>{deviceStatusText(device, locale)}</span>
-          {where && (
-            <span className="household-team-location">
-              {vi ? `Đang ở: ${where}` : `Now at: ${where}`}
-            </span>
-          )}
+          {where && <span className="household-team-location">{vi ? `Đang ở: ${where}` : `Now at: ${where}`}</span>}
         </button>
       </dd>
     </div>

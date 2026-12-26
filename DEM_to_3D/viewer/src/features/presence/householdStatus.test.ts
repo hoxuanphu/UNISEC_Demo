@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisLayer, ImageryRaster } from '../imagery/analysisImagery';
 import type { HouseholdAccess } from './householdIsolation';
-import {
-  householdCardStatusText,
-  householdsOfConcern,
-  householdStatuses,
-  postEventCoverage
-} from './householdStatus';
+import { householdCardStatusText, householdsOfConcern, householdStatuses, postEventCoverage } from './householdStatus';
 
 const hut = (id: string, x: number, isolated: boolean, access = true, people = 5): HouseholdAccess => ({
   cluster: {

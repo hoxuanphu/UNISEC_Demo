@@ -4,7 +4,7 @@ import { landslidePointBarriers } from '../../domain/roads/hybridRoutePlan';
 import { householdPath } from '../../terrain/householdPath';
 import { validateMetadata } from '../../terrain/validation';
 import source from '../../../public/terrain/che_tao_v2_tex.terrain.json';
-import { rescueBases,rescueScope } from '../tracking/rescueBase';
+import { rescueBases, rescueScope } from '../tracking/rescueBase';
 import { dispatchPosition, dispatchOrderRoute, restoreDispatch } from '../tracking/dispatchOrders';
 import {
   assembleRescueOptions,
@@ -123,10 +123,18 @@ describe('rescue safety', () => {
     };
     expect(restoreDispatch(pending, [], [base])?.alternatives?.map((o) => o.id)).toEqual(['valid']);
   });
-  it('permits a roadless dataset but waits for any declared road layer',()=>{
-   const sites=[{...base,kind:'staging' as const,assessment:'assessed' as const,observedAt:'',source:['',''] as [string,string]}];
-   expect(rescueScope(sites,null,false,'incident-1')).toEqual({key:'terrain:incident-1',bases:[base]});
-   expect(rescueScope(sites,null,true,'incident-1')).toEqual({key:'',bases:[]});
+  it('permits a roadless dataset but waits for any declared road layer', () => {
+    const sites = [
+      {
+        ...base,
+        kind: 'staging' as const,
+        assessment: 'assessed' as const,
+        observedAt: '',
+        source: ['', ''] as [string, string]
+      }
+    ];
+    expect(rescueScope(sites, null, false, 'incident-1')).toEqual({ key: 'terrain:incident-1', bases: [base] });
+    expect(rescueScope(sites, null, true, 'incident-1')).toEqual({ key: '', bases: [] });
   });
   it('keeps assessed staging sites when the road network is empty', () => {
     expect(
