@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combineFootPaths, householdPath, terrainSlopeDegrees, type FootSearch } from './householdPath';
+import { combineFootPaths, householdPath, terrainSlopeDegrees, type FootSearch } from '../geo/terrain/pathfinding';
 import { validateMetadata } from './validation';
 import source from '../../public/terrain/che_tao_v2_tex.terrain.json';
 import { lastApproachPoint } from '../features/routes/useHouseholdApproach';

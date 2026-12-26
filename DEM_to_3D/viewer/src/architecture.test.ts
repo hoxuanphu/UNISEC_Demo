@@ -46,11 +46,15 @@ describe('import directions', () => {
   });
   it('keeps rules and geometry free of React, browser storage and map engines', () => {
     expect(
-      broken((item) => under(item.from, 'domain', 'geo') && /^(react|react-dom|leaflet|three)(\/|$)/.test(item.to))
+      broken(
+        (item) =>
+          under(item.from, 'domain', 'geo', 'contracts') && /^(react|react-dom|leaflet|three)(\/|$)/.test(item.to)
+      )
     ).toEqual([]);
     const browser = [...files].filter(
       ([path, text]) =>
-        under(path, 'domain', 'geo') && /\b(localStorage|sessionStorage|document|window|fetch)[.(]/.test(text)
+        under(path, 'domain', 'geo', 'contracts') &&
+        /\b(localStorage|sessionStorage|document|window|fetch)[.(]/.test(text)
     );
     expect(browser.map(([path]) => path)).toEqual([]);
   });
@@ -66,7 +70,7 @@ describe('import directions', () => {
     expect(
       broken(
         (item) =>
-          under(item.from, 'geo') &&
+          under(item.from, 'geo', 'contracts') &&
           under(item.to, 'app', 'components', 'data', 'domain', 'features', 'shared', 'terrain')
       )
     ).toEqual([]);

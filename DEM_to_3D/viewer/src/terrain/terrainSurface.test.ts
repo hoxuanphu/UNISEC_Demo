@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TerrainMetadata } from '../types/terrain';
-import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
+import { terrainDrapePoints, terrainSurfaceElevation } from '../geo/terrain/terrainSurface';
 const metadata = {
   grid: { shape: [2, 2] },
   grid_transform: { a: 1, b: 0, c: -0.5, d: 0, e: 1, f: -0.5 }
