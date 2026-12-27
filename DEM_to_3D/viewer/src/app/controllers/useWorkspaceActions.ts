@@ -54,7 +54,7 @@ export function useWorkspaceActions({
   showToast
 }: Input) {
   const revertRoadStatus = useCallback(
-    (edits: ScenarioEdits, id: string): boolean => {
+    async (edits: ScenarioEdits, id: string): Promise<boolean> => {
       const edit = edits.edits.find((item) => item.id === id);
       if (edit?.change.kind !== 'status') return false;
       const current = snapshot.roads.find((road) => road.id === edit.target.id)?.status;
@@ -111,7 +111,7 @@ export function useWorkspaceActions({
 
   const verifyRoad =
     !historical && scenarioEdits?.canEdit
-      ? (roadId: string, status: 'open' | 'blocked', note: string) => {
+      ? async (roadId: string, status: 'open' | 'blocked', note: string) => {
           const road = snapshot.roads.find((item) => item.id === roadId);
           return (
             !!road &&
@@ -126,7 +126,7 @@ export function useWorkspaceActions({
 
   const verifyHazard =
     !historical && scenarioEdits?.canEdit
-      ? (hazardId: string, confirmed: boolean, note: string) => {
+      ? async (hazardId: string, confirmed: boolean, note: string) => {
           // "Not found" is recorded in the work log only; the hazard keeps its suspected status.
           if (!confirmed) return true;
           const hazard = snapshot.hazards.find((item) => item.id === hazardId);

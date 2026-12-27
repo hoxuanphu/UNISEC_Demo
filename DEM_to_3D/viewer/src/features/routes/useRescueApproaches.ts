@@ -30,7 +30,8 @@ export function useRescueApproaches(
   models: Parameters<typeof selectAnalysisTerrain>[0],
   records: GeometryRecord[],
   hazards: readonly Hazard[] = noHazards,
-  clusters: readonly PresenceCluster[] = noClusters
+  clusters: readonly PresenceCluster[] = noClusters,
+  crs = network?.crs
 ) {
   const [target, setTarget] = useState<DispatchTarget | null>(null);
   const [status, setStatus] = useState<RescueApproachStatus>('idle');
@@ -40,12 +41,12 @@ export function useRescueApproaches(
 
   const terrain = useMemo(() => selectAnalysisTerrain(models), [models]);
   const reportedLandslides = useMemo(
-    () => collectReportedLandslidePoints(hazards, records, clusters),
-    [hazards, records, clusters]
+    () => collectReportedLandslidePoints(hazards, records, clusters, crs),
+    [hazards, records, clusters, crs]
   );
   const barriers = useMemo(
-    () => approachBarriers(network, records, reportedLandslides),
-    [network, records, reportedLandslides]
+    () => approachBarriers(network, records, reportedLandslides, crs),
+    [network, records, reportedLandslides, crs]
   );
   const runId = useRef(0);
 

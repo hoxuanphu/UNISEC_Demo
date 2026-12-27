@@ -7,6 +7,7 @@ import argparse, json, tempfile, uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from map_wait import settled_box
+from gis_storage import adopt_legacy_gis
 
 def run(url, chrome, captures):
     pid, aid = str(uuid.uuid4()), str(uuid.uuid4())
@@ -28,7 +29,7 @@ def run(url, chrome, captures):
             const data=JSON.parse(localStorage.getItem('dear.gis.v2'));
             data.records=records;
             localStorage.setItem('dear.gis.v2',JSON.stringify(data));
-        }''',[point,aoi]);page.reload()
+        }''',[point,aoi]);adopt_legacy_gis(page);page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
         page.locator(f'[data-geodata-id="{pid}"] .geodata-feature').click()

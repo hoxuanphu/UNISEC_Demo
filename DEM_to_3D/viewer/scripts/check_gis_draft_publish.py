@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import read_gis
 
 
 def run(url: str, chrome: str | None, captures: Path | None = None):
@@ -34,22 +35,23 @@ def run(url: str, chrome: str | None, captures: Path | None = None):
         card = workspace.locator(".scenario-card")
         expect(card).to_be_visible()
         original = card.get_by_role("heading", level=2).inner_text()
-        before = page.evaluate("localStorage.getItem('dear.gis.v2')")
+        before = read_gis(page)
         card.get_by_role("button", name="Đổi tên", exact=True).click()
         card.get_by_label("Tên tiếng Việt", exact=True).fill("Sạt lở thử bản nháp")
         card.get_by_role("button", name="Lưu", exact=True).click()
         expect(card.get_by_role("heading", level=2)).to_have_text("Sạt lở thử bản nháp")
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == before
+        assert read_gis(page) == before
         workspace.get_by_role("button", name="Áp dụng thay đổi", exact=True).click()
         dialog = page.get_by_role("dialog", name="Áp dụng thay đổi GIS?")
         expect(dialog).to_contain_text(original)
         expect(dialog).to_contain_text("đổi thành Sạt lở thử bản nháp")
         if captures:
             page.screenshot(path=str(captures / "gis-review.png"))
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == before
+        assert read_gis(page) == before
         dialog.get_by_role("button", name="Áp dụng", exact=True).click()
-        saved = json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))
-        assert saved["schema"] == "dear-gis/v2"
+        expect(dialog).to_have_count(0)
+        saved = read_gis(page)
+        assert json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))["schema"] == "dear-gis/v2"
         assert any(edit["change"]["kind"] == "properties" and edit["change"]["to"]["names"][0] == "Sạt lở thử bản nháp" for edits in saved["scenarios"].values() for edit in edits)
         expect(workspace.locator(".gis-draft-bar")).to_have_count(0)
         if captures:
@@ -60,7 +62,7 @@ def run(url: str, chrome: str | None, captures: Path | None = None):
         card.get_by_role("button", name="Lưu", exact=True).click()
         workspace.get_by_role("button", name="Bỏ bản nháp", exact=True).click()
         page.get_by_role("dialog", name="Bỏ bản nháp GIS?").get_by_role("button", name="Bỏ bản nháp", exact=True).click()
-        assert json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')")) == saved
+        assert read_gis(page) == saved
         expect(card.get_by_role("heading", level=2)).to_have_text("Sạt lở thử bản nháp")
         gis_task(page)
         workspace.get_by_role("button", name="Thêm điểm tọa độ", exact=True).click()
@@ -69,16 +71,17 @@ def run(url: str, chrome: str | None, captures: Path | None = None):
         point.get_by_label("Vĩ độ (°)", exact=True).fill("21.67000")
         point.get_by_label("Kinh độ (°)", exact=True).fill("104.00200")
         point.get_by_role("button", name="Đánh dấu điểm", exact=True).click()
-        assert json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')")) == saved
+        assert read_gis(page) == saved
         workspace.get_by_role("button", name="Áp dụng thay đổi", exact=True).click()
         page.get_by_role("dialog", name="Áp dụng thay đổi GIS?").get_by_role("button", name="Áp dụng", exact=True).click()
-        published = json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))
+        expect(page.get_by_role("dialog", name="Áp dụng thay đổi GIS?")).to_have_count(0)
+        published = read_gis(page)
         assert len(published["records"]) == len(saved["records"]) + 1
         assert published["records"][-1]["name"] == "Điểm GIS kiểm thử"
         expect(page.locator(".notice-toast:visible")).to_have_count(1)
         workspace.get_by_role('button', name='Hoàn tác GIS', exact=True).click()
         expect(workspace.locator('.gis-draft-bar')).to_be_visible()
-        assert json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')")) == published
+        assert read_gis(page) == published
         workspace.get_by_role('button', name='Làm lại GIS', exact=True).click()
         expect(workspace.locator('.gis-draft-bar')).to_have_count(0)
         assert not errors, errors

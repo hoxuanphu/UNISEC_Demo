@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type MutableRefObject } from 'react';
+import { useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import type { LeafletMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { GeometryRecord } from '../../geo/vector/types';
@@ -29,7 +29,8 @@ type Props = {
   sources: MeasureGeometry[];
   /** Existing GIS records, to number default names per shape. */
   records: GeometryRecord[];
-  onSave: (record: GeometryRecord) => void;
+  /** Resolves false when nothing was stored; the sketch then stays on the map. */
+  onSave: (record: GeometryRecord) => Promise<boolean>;
   onClose: () => void;
 };
 
@@ -49,6 +50,7 @@ export function DrawPanel({
   const m = drawingMessages[locale];
   const [collapsed, setCollapsed] = useState(false),
     [highlight, setHighlight] = useState<number | null>(null);
+  const saving = useRef(false);
   const units = defaultMeasureUnits;
   const close = () => {
     if (session.editing) dispatch({ type: 'cancel' });
@@ -88,13 +90,16 @@ export function DrawPanel({
     note: m.hintNote
   };
   const hint = outside ? m.hintOutside : ready ? (noteMissing ? m.hintNeedNote : m.hintReady) : kindHints[kind];
-  const save = () => {
+  const save = async () => {
     const note = session.note.trim();
     const name = kind === 'note' ? note.split('\n')[0] : session.name.trim() || defaultName;
     const feature = drawnFeature(kind, points, name, note);
     if (!feature || noteMissing) return;
-    onSave(drawingRecord(feature, name, m.source));
-    dispatch({ type: 'discard' });
+    if (saving.current) return;
+    saving.current = true;
+    const saved = await onSave(drawingRecord(feature, name, m.source));
+    saving.current = false;
+    if (saved) dispatch({ type: 'discard' });
   };
   return (
     <ToolPanel

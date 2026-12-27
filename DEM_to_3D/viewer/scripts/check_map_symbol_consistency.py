@@ -18,7 +18,8 @@ def run(url: str, captures: Path | None, chrome: str | None):
             landing_layer=page.get_by_label('Bãi đáp đề xuất', exact=True)
             if landing_layer.count(): landing_layer.check()
             page.get_by_role('button', name='Đóng lớp bản đồ', exact=True).click()
-            candidates = page.locator(".map-pin:not(.is-selected):not([aria-haspopup]):not(.has-road-condition):visible")
+            # Grouped markers announce the zoom/chooser action in their accessible name.
+            candidates = page.locator('.map-pin[data-group-action="select"]:not(.is-selected):not(.has-road-condition):visible')
             expect(candidates.first).to_be_visible(timeout=30000)
             for pin in page.locator(".map-pin:not(.is-selected):visible").all():
                 assert pin.locator(".map-pin-shape svg").count() == 1
@@ -32,7 +33,8 @@ def run(url: str, captures: Path | None, chrome: str | None):
                 pin.hover()
                 expect(pin.locator('.map-pin-label:visible')).to_have_count(1)
                 expect(page.locator('.map-hover-target:visible')).to_have_count(0)
-            marker = candidates.first
+            object_id = candidates.first.get_attribute('data-map-object')
+            marker = page.locator(f'.map-pin[data-map-object="{object_id}"]:visible')
             name = marker.get_attribute("aria-label")
             assert name and marker.get_attribute("title") is None
             assert marker.locator(".map-pin-shape svg").count() == 1
@@ -41,7 +43,7 @@ def run(url: str, captures: Path | None, chrome: str | None):
             marker.hover()
             expect(page.locator(".map-hover-target:visible")).to_have_count(0)
             expect(marker.locator(".map-pin-label")).to_be_visible()
-            assert marker.locator(".map-pin-label").inner_text() == name
+            expect(marker.locator(".map-pin-label")).to_have_text(name, use_inner_text=True)
             assert page.locator(".map-pin.is-preview").count() == 0
             if captures:
                 captures.mkdir(parents=True, exist_ok=True)

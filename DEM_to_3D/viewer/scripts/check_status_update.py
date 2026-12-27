@@ -3,6 +3,7 @@ from browser_preferences import use_vietnamese
 import argparse
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_browser_actions import published_edits
 
 
 def run(url, captures, chrome=None):
@@ -23,7 +24,7 @@ def run(url, captures, chrome=None):
             expect(detail.get_by_role('button', name='Cập nhật tình trạng', exact=True)).to_be_visible()
 
         def entries():
-            return page.evaluate("Object.values(JSON.parse(localStorage.getItem('dear.gis.v2')).scenarios).flat()")
+            return published_edits(page)
 
         def choose_new_status():
             detail.get_by_role('button', name='Cập nhật tình trạng', exact=True).click()

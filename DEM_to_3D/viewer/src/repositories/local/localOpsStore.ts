@@ -58,7 +58,7 @@ export function createLocalOpsStore<T>({
   const listeners = new Set<() => void>();
 
   let cachedRaw: string | null = null;
-  let saved: Stored<T> = absent;
+  let saved: Stored<T> = { ...absent, loading: true };
   let unsaved: Stored<T> | null = null;
   const notify = () => {
     for (const listener of listeners) listener();
@@ -78,7 +78,7 @@ export function createLocalOpsStore<T>({
   };
 
   const apply = (raw: string | null, value: T) => {
-    if (!saved.error && raw === cachedRaw && !unsaved) return;
+    if (!saved.error && !saved.loading && raw === cachedRaw && !unsaved) return;
     cachedRaw = raw;
     saved = raw === null ? absent : { value, error: false };
     unsaved = null;

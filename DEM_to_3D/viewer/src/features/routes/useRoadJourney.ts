@@ -147,6 +147,7 @@ export function useRoadJourney(
     /** False once the resident picks another way than the advised one. */
     advised: shown === analysis.route,
     alternatives: others,
+    choice,
     choose: setChoice,
     setPoint,
     pick,

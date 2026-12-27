@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { Locale } from '../../types/dear';
 import { useNativeDialog } from '../hooks/useNativeDialog';
 import './action-feedback.css';
@@ -18,13 +18,23 @@ export function ConfirmDialog({
   children: ReactNode;
   confirmLabel: string;
   locale: Locale;
-  onConfirm: () => void;
+  /** The button stays disabled until a returned promise settles. */
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
   destructive?: boolean;
   error?: string;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const [busy, setBusy] = useState(false);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+    }
+  };
   useNativeDialog(ref);
   return (
     <dialog
@@ -56,7 +66,8 @@ export function ConfirmDialog({
         <button
           type="button"
           className={'button ' + (destructive ? 'confirm-destructive' : 'primary')}
-          onClick={onConfirm}
+          disabled={busy}
+          onClick={() => void confirm()}
         >
           {confirmLabel}
         </button>

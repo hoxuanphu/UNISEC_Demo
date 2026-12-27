@@ -3,6 +3,7 @@ import type { IncidentPacket } from '../../data/incidentPacket';
 import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import { surveyConditionAreas } from '../../domain/roads/surveyRoadConditions';
 import { useDrillSignals } from '../../features/field-reports';
+import type { GisBootstrap } from '../../features/geodata/publishedGis';
 import { useGeometrySession } from '../../features/geodata/useGeometrySession';
 import { useIncidentWorkspace } from '../../features/incident/useIncidentWorkspace';
 import { useResidentPresence } from '../../features/presence/residentPresence';
@@ -20,16 +21,23 @@ export type RescueTeamShellProps = {
   revision: ScenarioRevision;
   scenarioEdits?: ScenarioEdit[];
   runtime: ReturnType<typeof useTerrainWorkspace> & { packet: IncidentPacket };
+  gisBootstrap: GisBootstrap;
 };
 
 /**
  * Lightweight rescue-team field shell for active drill missions.
  * Mounts only live dispatch state, road barriers and incoming drill signals — never the coordinator chrome.
  */
-export function RescueTeamShell({ locale, revision, scenarioEdits, runtime }: RescueTeamShellProps): JSX.Element {
+export function RescueTeamShell({
+  locale,
+  revision,
+  scenarioEdits,
+  runtime,
+  gisBootstrap
+}: RescueTeamShellProps): JSX.Element {
   const { packet, manifest, fieldDataset } = runtime;
   const workspaceCrs = manifest?.crs ?? packet.crs;
-  const localGis = useGeometrySession({ prepared: fieldDataset });
+  const localGis = useGeometrySession({ prepared: fieldDataset, bootstrap: gisBootstrap });
   const signals = useDrillSignals(packet.datasetVersion, localGis.records, true);
   const surveyAreas = useMemo(
     () => surveyConditionAreas(signals.records, workspaceCrs),

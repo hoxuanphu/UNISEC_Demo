@@ -6,6 +6,7 @@ import argparse,base64,hashlib,tempfile,uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from field_photo_fixture import create_field_photo
+from gis_storage import adopt_legacy_gis
 
 def run(url,chrome,captures):
  with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
@@ -17,7 +18,7 @@ def run(url,chrome,captures):
    records.append({'id':str(uuid.uuid4()),'name':f'Điểm cùng vị trí {i+1}','role':'reference','visible':True,'source':{'name':'field.geojson','format':'GeoJSON','importedAt':'2026-10-12T00:00:00Z'},'feature':{'type':'Feature','properties':{'dearObservation':obs},'geometry':{'type':'Point','coordinates':[104.05,21.78]}}})
   context=use_vietnamese(browser.new_context(viewport={'width':1440,'height':960}));context.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url+'/') else r.abort())
   page=use_vietnamese(context.new_page());errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto(url+'/?map=2d&offline=1&demoRole=manager');expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=25000)
-  page.evaluate('(records)=>{const data=JSON.parse(localStorage.getItem("dear.gis.v2"));data.records.push(...records);localStorage.setItem("dear.gis.v2",JSON.stringify(data));}',records);page.reload();map_tool(page, 'Dữ liệu GIS').click()
+  page.evaluate('(records)=>{const data=JSON.parse(localStorage.getItem("dear.gis.v2"));data.records.push(...records);localStorage.setItem("dear.gis.v2",JSON.stringify(data));}',records);adopt_legacy_gis(page);page.reload();map_tool(page, 'Dữ liệu GIS').click()
   gis_task(page)
   symbol=page.locator('.geodata-map .map-point-cluster')
   expect(symbol).to_have_attribute('aria-label','3 điểm gần cùng vị trí')

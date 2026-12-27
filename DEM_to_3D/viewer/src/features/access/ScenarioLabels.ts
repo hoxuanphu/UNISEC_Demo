@@ -44,4 +44,4 @@ export function useScenarioLabels(packet: IncidentPacket | null) {
   return { packet: edited };
 }
 
-export type RenameScenario = (type: ScenarioTargetType, id: string, names: [string, string]) => boolean;
+export type RenameScenario = (type: ScenarioTargetType, id: string, names: [string, string]) => Promise<boolean>;

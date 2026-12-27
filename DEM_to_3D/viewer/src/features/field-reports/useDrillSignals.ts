@@ -200,19 +200,18 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     [session, owner, version, refreshOutbox, getOutbox]
   );
 
-  const discard = useCallback(
-    async (id?: string) => {
-      if (id) {
-        await getOutbox().discard(id);
-      } else {
-        const targets = selectStaleDiscardIds(pendingItems, session);
-        for (const staleId of targets) await getOutbox().discard(staleId);
-        await legacyPendingStore.clear();
+  const discardStale = useCallback(async () => {
+    const targets = new Set(selectStaleDiscardIds(pendingItems, session));
+    for (const item of pendingItems) {
+      if (!targets.has(item.id) || item.ownerId !== owner || item.incidentVersion !== version) continue;
+      const result = await getOutbox().discardStale(item, () => (connection.sessionId() === session ? session : ''));
+      if (result === 'failed') {
+        setOutboxError(true);
+        return;
       }
-      await refreshOutbox();
-    },
-    [pendingItems, session, legacyPendingStore, refreshOutbox, getOutbox]
-  );
+    }
+    await refreshOutbox();
+  }, [pendingItems, session, owner, version, connection, refreshOutbox, getOutbox]);
 
   const reconcile = useCallback(
     async (id: string) => {
@@ -274,7 +273,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     staleItems,
     previousSession,
     queueError,
-    discard,
+    discardStale,
     reconcile
   };
 }

@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from field_photo_fixture import create_field_photo
+from gis_storage import adopt_legacy_gis
 
 # Local Windows convenience only; CI (Linux) uses the Playwright-managed Chromium.
 
@@ -47,6 +48,7 @@ def run(url, chrome, captures):
             data.records=records;
             localStorage.setItem('dear.gis.v2',JSON.stringify(data));
         }''', records)
+        adopt_legacy_gis(page)
         page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)

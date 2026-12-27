@@ -116,7 +116,7 @@ type Props = MapDisplayProps & {
   drawSession?: DrawSession;
   dispatchDrawSession?: Dispatch<DrawAction>;
   onCloseDraw?: () => void;
-  onSaveDrawing?: (record: GeometryRecord) => void;
+  onSaveDrawing?: (record: GeometryRecord) => Promise<boolean>;
 };
 
 export function Map2D(props: Props): JSX.Element {
@@ -1269,7 +1269,7 @@ export function Map2D(props: Props): JSX.Element {
           dispatch={props.dispatchDrawSession}
           sources={geometry.sources}
           records={props.gisRecords ?? []}
-          onSave={(record) => props.onSaveDrawing?.(record)}
+          onSave={async (record) => (await props.onSaveDrawing?.(record)) ?? false}
           onClose={() => props.onCloseDraw?.()}
         />
       )}

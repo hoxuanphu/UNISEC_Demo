@@ -10,7 +10,6 @@ import {
 import { roadHazardIds, roadsForHazard, sameLinks } from '../../domain/roads/roadHazards';
 import {
   publishedGisKey,
-  readPublishedGis,
   readPublishedGisAsync,
   subscribeGisSync,
   writePublishedEditsAsync
@@ -23,21 +22,18 @@ export function useScenarioEdits(
   options: { draft?: boolean } = {}
 ) {
   const version = packet?.datasetVersion ?? '';
-  const restore = (): ScenarioEdit[] => {
-    try {
-      const raw = options.draft ? [] : (readPublishedGis().scenarios[packet?.datasetVersion ?? ''] ?? []);
-      return Array.isArray(raw) ? raw.filter(validEdit) : [];
-    } catch {
-      return [];
-    }
-  };
-  // Restore before the first GIS render, so its draft baseline includes saved edits.
-  const [edits, setEdits] = useState<ScenarioEdit[]>(restore);
+  const [edits, setEdits] = useState<ScenarioEdit[]>([]);
+  // Which dataset the log above was read for; workspaces wait for it, so a draft baseline includes saved edits.
+  const [loadedVersion, setLoadedVersion] = useState<string | null>(null);
   const currentEdits = useRef(edits);
+  const currentVersion = useRef(version);
+  currentVersion.current = version;
+  const apply = (next: ScenarioEdit[]) => {
+    currentEdits.current = next;
+    setEdits(next);
+  };
   useEffect(() => {
-    const restored = restore();
-    currentEdits.current = restored;
-    setEdits(restored);
+    apply([]);
   }, [version]);
   // Another tab may record edits too (via localStorage or IndexedDB BroadcastChannel); keep this tab's log current.
   useEffect(() => {
@@ -52,11 +48,13 @@ export function useScenarioEdits(
         .then((snapshot) => {
           if (!active) return;
           const raw = snapshot.scenarios[version] ?? [];
-          const restored = Array.isArray(raw) ? raw.filter(validEdit) : [];
-          currentEdits.current = restored;
-          setEdits(restored);
+          apply(Array.isArray(raw) ? raw.filter(validEdit) : []);
         })
-        .catch(() => undefined);
+        // Unreadable storage starts from an empty log; saving then reports its own failure.
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setLoadedVersion(version);
+        });
     };
     window.addEventListener('storage', syncLegacy);
     const unsubIdb = subscribeGisSync(syncIdb);
@@ -68,20 +66,30 @@ export function useScenarioEdits(
     };
   }, [version, options.draft]);
   const edited = useMemo(() => (packet ? applyScenarioEdits(packet, edits) : null), [packet, edits]);
-  const persist = (next: ScenarioEdit[]) => {
-    currentEdits.current = next;
-    setEdits(next);
-    if (!options.draft) {
-      void writePublishedEditsAsync(version, next)
-        .then((written) => {
-          currentEdits.current = written;
-          setEdits(written);
-        })
-        .catch(() => undefined);
+  /** Outside a draft an edit is shown, and reported as saved, only once IndexedDB has committed it. */
+  const persist = async (next: ScenarioEdit[]): Promise<boolean> => {
+    if (options.draft) {
+      apply(next);
+      return true;
     }
-    return true;
+    try {
+      const written = await writePublishedEditsAsync(version, next);
+      if (currentVersion.current === version) apply(written.filter(validEdit));
+      return true;
+    } catch {
+      return false;
+    }
   };
-  const record = (entry: Pick<ScenarioEdit, 'target' | 'change' | 'note' | 'reverts'>): boolean => {
+  type Entry = Pick<ScenarioEdit, 'target' | 'change' | 'note' | 'reverts'>;
+  // One at a time, so each edit is checked against the log that includes the previous one.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const record = (entry: Entry): Promise<boolean> => {
+    if (options.draft) return recordNow(entry);
+    const result = saving.current.then(() => recordNow(entry));
+    saving.current = result;
+    return result;
+  };
+  const recordNow = async (entry: Entry): Promise<boolean> => {
     if (!identity || identity.role !== 'manager') return false;
     const edit: ScenarioEdit = {
       ...entry,
@@ -115,7 +123,7 @@ export function useScenarioEdits(
     }
     return persist([...currentEdits.current, edit]);
   };
-  const revert = (id: string, note: string): boolean => {
+  const revert = async (id: string, note: string): Promise<boolean> => {
     const original = currentEdits.current.find((edit) => edit.id === id);
     if (
       !original ||
@@ -141,16 +149,13 @@ export function useScenarioEdits(
             : { kind: 'status', from: original.change.to, to: original.change.from };
     return record({ target: original.target, change, note, reverts: id });
   };
-  const accept = (next: ScenarioEdit[]) => {
-    currentEdits.current = next;
-    setEdits(next);
-  };
   return {
     packet: edited,
     edits,
     record,
     revert,
-    accept,
+    accept: apply,
+    ready: !!options.draft || loadedVersion === version,
     identity,
     draft: !!options.draft,
     canEdit: identity?.role === 'manager'

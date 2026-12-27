@@ -46,7 +46,7 @@ export function ScenarioPointDialog({
   onDraft: (value: ScenarioPointDraft) => void;
   locale: Locale;
   onPick: () => void;
-  onSave: (change: NewScenarioPoint, note: string) => boolean;
+  onSave: (change: NewScenarioPoint, note: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const t = translator(locale);
@@ -219,8 +219,8 @@ export function ScenarioPointDialog({
           locale={locale}
           onCancel={() => setReview(null)}
           error={error}
-          onConfirm={() => {
-            if (onSave(review, draft.finding.trim() || draft.source.trim())) onClose();
+          onConfirm={async () => {
+            if (await onSave(review, draft.finding.trim() || draft.source.trim())) onClose();
             else
               setError(
                 t(

@@ -8,6 +8,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis
 
 
 STRIPS = '''Strix-2: POLYGON((103.91837379806059 21.985881028259936, 104.02711922657171 21.548588075305332, 104.18745542653372 21.579715641421235, 104.07870999802259 22.01971591617764, 103.91837379806059 21.985881028259936))
@@ -20,6 +21,12 @@ KML = '''<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Docum
 <Polygon><outerBoundaryIs><LinearRing><coordinates>104,21 106,21 106,22 104,22 104,21</coordinates></LinearRing></outerBoundaryIs>
 <innerBoundaryIs><LinearRing><coordinates>104.2,21.2 104.3,21.2 104.3,21.3 104.2,21.3 104.2,21.2</coordinates></LinearRing></innerBoundaryIs></Polygon>
 </MultiGeometry></Placemark></Folder></Document></kml>'''
+
+
+def clear_gis(page):
+    """Start again as a device with no GIS records, in the new store and both older ones."""
+    page.evaluate("localStorage.removeItem('dear.geodata.v1'); localStorage.removeItem('dear.gis.v2')")
+    adopt_legacy_gis(page)
 
 
 def open_import(page):
@@ -107,7 +114,7 @@ def check_large_import(browser, url, root):
     expect(page.get_by_role('alert')).to_contain_text('large-survey.kml')
     assert reviewed_records_json(page) == before
     # A single batch is one undo/redo operation after clearing only this test context.
-    page.evaluate("localStorage.removeItem('dear.geodata.v1'); localStorage.removeItem('dear.gis.v2')")
+    clear_gis(page)
     page.reload()
     path.write_text(kml, encoding='utf-8')
     open_import(page)
@@ -117,7 +124,7 @@ def check_large_import(browser, url, root):
     expect(page.locator('.geodata-layers li')).to_have_count(0)
     page.get_by_role('button', name='Làm lại GIS', exact=True).click()
     expect(page.locator('.geodata-layers li')).to_have_count(1000, timeout=20000)
-    page.evaluate("localStorage.removeItem('dear.geodata.v1'); localStorage.removeItem('dear.gis.v2')")
+    clear_gis(page)
     page.reload()
     paste(page, '''21°45'26.80"N 104°02'48.44"E
 21°45'48.01"N 104°02'43.99"E
@@ -197,7 +204,7 @@ def check_point_and_kml_semantics(browser, url, root, captures):
         assert attrs['survey & class'] == 'A < B'
     if captures:
         page.screenshot(path=str(captures / 'gis-reference-points.png'), animations='disabled')
-    page.evaluate("localStorage.removeItem('dear.geodata.v1'); localStorage.removeItem('dear.gis.v2')")
+    clear_gis(page)
     page.reload()
     open_import(page)
     page.locator('input[type=file]').set_input_files(exported_path)
@@ -269,7 +276,7 @@ def run(url, chrome, captures):
         assert page.locator('.geodata-metadata img').count() == 0
         expect(page.get_by_role('combobox', name='Vai trò đối tượng', exact=True)).to_have_count(0)
         # A fresh project with overlapping footprints has 100%, not 150%, coverage.
-        page.evaluate("localStorage.removeItem('dear.geodata.v1'); localStorage.removeItem('dear.gis.v2')")
+        clear_gis(page)
         page.reload()
         paste(page,'AOI: POLYGON((104 21,106 21,106 22,104 22,104 21))','aoi')
         paste(page,'Left: POLYGON((104 21,105.5 21,105.5 22,104 22,104 21))\nRight: POLYGON((104.5 21,106 21,106 22,104.5 22,104.5 21))','footprint')

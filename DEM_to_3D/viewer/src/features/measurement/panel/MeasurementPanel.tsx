@@ -246,6 +246,7 @@ export function MapMeasurement({
         hidden={view !== 'options'}
       >
         <MeasurementOptions
+          crs={crs ?? dataCrs}
           mode={mode}
           units={units}
           onUnits={setUnits}

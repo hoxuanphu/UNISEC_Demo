@@ -48,11 +48,12 @@ export function ObservationEditor({
   locationControl?: ReactNode;
   submitLabel?: string;
   onPhotosRead?: (photos: FieldPhoto[]) => void;
-  onSave: (value: FieldObservation) => boolean;
+  onSave: (value: FieldObservation) => boolean | Promise<boolean>;
   onResponse?: () => void;
 }): JSX.Element {
   const t = translator(locale);
   const { media } = useRepositories();
+  const saving = useRef(false);
   const current = observationOf(record);
   const [editing, setEditing] = useState(initialEditing),
     [kind, setKind] = useState<ObservationKind>(current?.kind ?? 'other');
@@ -203,9 +204,9 @@ export function ObservationEditor({
         </button>
       ) : (
         <form
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            if (busy || voiceBusy || disabled) return;
+            if (busy || voiceBusy || disabled || saving.current) return;
             if (!photos.length && !voice && !note.trim()) {
               setError(
                 t('Thêm ảnh, ghi âm hoặc mô tả điều bạn thấy.', 'Add a photo, a recording or describe what you saw.')
@@ -234,7 +235,10 @@ export function ObservationEditor({
               ...(voice ? { voice } : {}),
               updatedAt: new Date().toISOString()
             };
-            if (onSave(value)) {
+            saving.current = true;
+            const saved = await onSave(value);
+            saving.current = false;
+            if (saved) {
               setEditing(false);
               setError('');
             } else

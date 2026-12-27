@@ -6,6 +6,8 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from browser_preferences import use_vietnamese
 from field_photo_fixture import create_field_photo
+from gis_browser_actions import resident_submissions
+from gis_storage import block_gis_writes, restore_gis_writes
 
 
 def run(url, chrome, captures):
@@ -80,7 +82,7 @@ def run(url, chrome, captures):
         form.locator('textarea').first.fill('Đất đá rơi cạnh đường vào bản.')
         form.get_by_role('button',name='Gửi ghi nhận',exact=True).click()
         expect(page.locator('.citizen-submission')).to_have_count(1)
-        records = page.evaluate('JSON.parse(localStorage.getItem("dear.gis.v2")).records.filter(r=>r.feature.properties.dearSubmission)')
+        records = resident_submissions(page)
         observation = records[0]['feature']['properties']['dearObservation']
         photo = observation['photos'][0]
         assert photo['exif'] == {}
@@ -92,7 +94,14 @@ def run(url, chrome, captures):
         page.get_by_role('button',name='Ghi nhận gửi đến',exact=True).click()
         inbox = page.locator('.report-inbox')
         expect(page.locator('.inbox-review')).to_be_visible()
-        page.locator('.inbox-review').get_by_role('button',name='Lưu kết quả',exact=True).click()
+        save = page.locator('.inbox-review').get_by_role('button',name='Lưu kết quả',exact=True)
+        block_gis_writes(page)
+        try:
+            save.click()
+            expect(page.locator('.inbox-review')).to_contain_text('Chưa lưu được kết quả')
+        finally:
+            restore_gis_writes(page)
+        save.click()
         expect(page.locator('.inbox-review')).to_contain_text('Đã lưu kết quả kiểm tra')
         page.goto(url+'/?map=2d&offline=1')
         nav.get_by_role('button',name='Đã gửi',exact=True).click()

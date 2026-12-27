@@ -51,6 +51,7 @@ import {
   savedRouteToSelections
 } from '../features/routes/savedRoutes';
 import type { RenameScenario } from '../features/access/ScenarioLabels';
+import type { GisBootstrap } from '../features/geodata/publishedGis';
 import type { DemoIdentity } from '../features/access/demoSession';
 import { submissionOf } from '../features/access/submissions';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -127,6 +128,7 @@ type Props = {
   identity: DemoIdentity;
   onSignOut: () => void;
   onRename: RenameScenario;
+  gisBootstrap: GisBootstrap;
   scenarioEdits?: ScenarioEdits;
   preferences: ReturnType<typeof useWorkspacePreferences>;
   interaction: ReturnType<typeof useWorkspaceInteraction>;
@@ -139,6 +141,7 @@ export function ResponseWorkspace({
   identity,
   onSignOut,
   onRename,
+  gisBootstrap,
   scenarioEdits,
   preferences,
   interaction,
@@ -195,7 +198,7 @@ export function ResponseWorkspace({
     revealPanel,
     otherMapTool
   } = tools;
-  const localGis = useGeometrySession({ prepared: runtime.fieldDataset });
+  const localGis = useGeometrySession({ prepared: runtime.fieldDataset, bootstrap: gisBootstrap });
   const signals = useDrillSignals(runtime.packet.datasetVersion, localGis.records, true);
   const gis = { ...localGis, records: signals.records };
   const [decisionSnapshot, setDecisionSnapshot] = useState<DecisionSnapshot | null>(null);
@@ -851,7 +854,8 @@ export function ResponseWorkspace({
     analysisModels,
     gis.records,
     hazards,
-    presence?.clusters
+    presence?.clusters,
+    workspaceCrs
   );
   const activeRescueOption = roadJourney.open && rescueApproaches.target ? rescueApproaches.selectedOption : null;
   const hybrid = useHouseholdApproach(
@@ -861,7 +865,8 @@ export function ResponseWorkspace({
     localNetwork.network,
     gis.records,
     hazards,
-    presence?.clusters
+    presence?.clusters,
+    workspaceCrs
   );
   const rescueStops = useMemo(() => {
     if (!activeRescueOption || !rescueApproaches.target) return null;
@@ -886,10 +891,10 @@ export function ResponseWorkspace({
     () =>
       roadJourney.open
         ? rescueStops
-          ? journeyMarkers(rescueStops, allStopsCovered)
-          : journeyMarkers(roadJourney.stops, hybrid.terrainCoveredStops)
+          ? journeyMarkers(rescueStops, allStopsCovered, workspaceCrs)
+          : journeyMarkers(roadJourney.stops, hybrid.terrainCoveredStops, workspaceCrs)
         : [],
-    [roadJourney.open, rescueStops, allStopsCovered, roadJourney.stops, hybrid.terrainCoveredStops]
+    [roadJourney.open, rescueStops, allStopsCovered, roadJourney.stops, hybrid.terrainCoveredStops, workspaceCrs]
   );
   useEffect(() => {
     if (activeRescueOption) roadJourney.fit();
@@ -931,7 +936,7 @@ export function ResponseWorkspace({
     terrainCoveredStops: activeRescueOption ? allStopsCovered : hybrid.terrainCoveredStops
   };
   const savedRoutes = useMemo(() => savedRouteRecords(gis.records), [gis.records]);
-  const saveCurrentRoute = (name: string): boolean => {
+  const saveCurrentRoute = async (name: string): Promise<boolean> => {
     const sourceStops = rescueStops ?? journey.stops.filter((stop): stop is NonNullable<typeof stop> => Boolean(stop));
     if (!journey.route || sourceStops.length < 2) return false;
     try {
@@ -945,7 +950,7 @@ export function ResponseWorkspace({
         crs: workspaceCrs
       });
       if (!record) return false;
-      gis.add([record]);
+      await gis.addPersisted([record]);
       setLayers((previous) => ({ ...previous, gis: true }));
       showToast([`Đã lưu đường đi: ${record.name}`, `Saved route: ${record.name}`]);
       return true;
@@ -966,8 +971,12 @@ export function ResponseWorkspace({
   const toggleSavedRoute = (id: string, visible: boolean) => {
     gis.update(id, { visible });
   };
-  const deleteSavedRoute = (id: string) => {
-    if (gis.remove(id)) showToast(['Đã xóa đường đi đã lưu.', 'Deleted saved route.']);
+  const deleteSavedRoute = async (id: string) => {
+    showToast(
+      (await gis.removePersisted(id))
+        ? ['Đã xóa đường đi đã lưu.', 'Deleted saved route.']
+        : ['Không xóa được đường đi.', 'Could not delete the route.']
+    );
   };
   const journeyTerrainEndpoints = useMemo(
     () =>
@@ -1687,6 +1696,7 @@ export function ResponseWorkspace({
               />
             ) : objectId.startsWith('team:') ? (
               <RescueTeamDetail
+                crs={workspaceCrs}
                 onRecall={
                   objectId.slice(5) === rescueDispatch.order?.teamId && !rescueDispatch.order?.recalledAt
                     ? async () => {
@@ -1881,14 +1891,20 @@ export function ResponseWorkspace({
                   interaction.dispatch({ type: 'close-tool', tool: 'draw' });
                   focusMapTool('.map-draw-trigger');
                 }}
-                onSaveDrawing={(record) => {
+                onSaveDrawing={async (record) => {
                   // A drawing is GIS reference data: it is listed and exported with imported layers.
-                  gis.add([record]);
+                  try {
+                    await gis.addPersisted([record]);
+                  } catch {
+                    showToast(['Chưa lưu được hình vẽ.', 'Could not save the drawing.']);
+                    return false;
+                  }
                   setLayers((previous) => ({ ...previous, gis: true }));
                   showToast([
                     drawingMessages.vi.saved.replace('{name}', record.name),
                     drawingMessages.en.saved.replace('{name}', record.name)
                   ]);
+                  return true;
                 }}
                 imageUrl={defaultTerrainData ? scenarioManifest?.terrain.image?.url : undefined}
                 viewportRef={map2DViewport}

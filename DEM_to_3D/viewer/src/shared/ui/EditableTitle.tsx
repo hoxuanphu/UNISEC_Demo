@@ -21,7 +21,7 @@ export function EditableTitle({
   bilingual?: boolean;
   headingLevel?: 1 | 2;
   locale: Locale;
-  onRename?: (names: [string, string]) => boolean;
+  onRename?: (names: [string, string]) => Promise<boolean>;
 }): JSX.Element {
   const renameButton = useRef<HTMLButtonElement>(null);
   const finish = () => {
@@ -60,11 +60,11 @@ export function EditableTitle({
     <form
       className="editable-title-form"
       aria-labelledby={id}
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
         const next: [string, string] = [vi.trim(), (bilingual ? en : vi).trim() || vi.trim()];
         if (!next[0]) return;
-        if (onRename?.(next)) finish();
+        if (await onRename?.(next)) finish();
         else setFailed(true);
       }}
       onKeyDown={(event) => {

@@ -14,7 +14,7 @@ export function ReportReviewForm({
   submission: Submission;
   reviewer: string;
   locale: Locale;
-  onSave: (review: Submission['review']) => boolean;
+  onSave: (review: Submission['review']) => Promise<boolean>;
 }): JSX.Element {
   const m = accessMessages[locale];
   const t = translator(locale);
@@ -23,6 +23,7 @@ export function ReportReviewForm({
   );
   const [note, setNote] = useState(submission.review.note);
   const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
   const needsNote = status === 'needs-info' || status === 'rejected';
   const noteLabel =
     status === 'needs-info'
@@ -33,22 +34,26 @@ export function ReportReviewForm({
   return (
     <form
       className="inbox-review"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
+        if (saving) return;
         if (needsNote && !note.trim()) {
           setMessage(m.recordYourFindingsOrTheInformationNeeded);
           return;
         }
-        setMessage(
-          onSave({
+        setMessage('');
+        setSaving(true);
+        try {
+          const saved = await onSave({
             status,
             note: note.trim(),
             reviewer,
             reviewedAt: new Date().toISOString()
-          })
-            ? m.reviewSaved
-            : m.couldNotSaveTheReview
-        );
+          });
+          setMessage(saved ? m.reviewSaved : m.couldNotSaveTheReview);
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <h3>{m.reviewReport}</h3>
@@ -56,6 +61,7 @@ export function ReportReviewForm({
         {m.result}
         <select
           aria-label={m.result}
+          disabled={saving}
           value={status}
           onChange={(event) => {
             setStatus(event.target.value as Submission['review']['status']);
@@ -75,6 +81,7 @@ export function ReportReviewForm({
           required={needsNote}
           maxLength={2000}
           rows={3}
+          disabled={saving}
           value={note}
           onChange={(event) => {
             setNote(event.target.value);
@@ -82,7 +89,7 @@ export function ReportReviewForm({
           }}
         />
       </label>
-      <button className="button primary" type="submit">
+      <button className="button primary" type="submit" disabled={saving}>
         {locale === 'vi' ? 'Lưu kết quả' : 'Save review'}
       </button>
       {message && <p role="status">{message}</p>}

@@ -1102,7 +1102,7 @@ export function GeometryMap(props: Props): JSX.Element {
           onPickPosition={() => props.onPickScenarioPosition?.()}
           onResponse={props.onResponseScenario ? () => props.onResponseScenario!(scenarioTarget) : undefined}
           onCancelMove={() => updateScenario({ moving: false, pending: null })}
-          onRecord={(change, note, name) => {
+          onRecord={async (change, note, name) => {
             const site =
               scenarioTarget.type === 'site'
                 ? props.scenario?.responseSites.find((s) => s.id === scenarioTarget.id)
@@ -1112,14 +1112,15 @@ export function GeometryMap(props: Props): JSX.Element {
                 ? { ...change, fromAssessment: site.assessment, toAssessment: 'candidate' as const }
                 : change;
             const saved =
-              props.scenarioEdits?.record({ target: { ...scenarioTarget, name }, change: reviewed, note }) ?? false;
+              (await props.scenarioEdits?.record({ target: { ...scenarioTarget, name }, change: reviewed, note })) ??
+              false;
             if (saved) {
               updateScenario({ moving: false, pending: null });
               props.onScenarioNotice?.(['Đã sửa đối tượng trong bản nháp.', 'Feature updated in draft.']);
             }
             return saved;
           }}
-          onRevert={(id, note) => props.scenarioEdits?.revert(id, note) ?? false}
+          onRevert={async (id, note) => (await props.scenarioEdits?.revert(id, note)) ?? false}
           onClose={() => props.onDetail(null)}
         />
       )}

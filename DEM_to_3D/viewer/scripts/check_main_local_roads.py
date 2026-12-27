@@ -89,12 +89,22 @@ def run(url, chrome, captures):
         alternatives=panel.locator('.journey-alternatives')
         if alternatives.count():
             alternatives.locator('summary').click()
-            alternatives.locator('.journey-alternative').first.click()
-            expect(panel.locator('.journey-result-heading')).to_contain_text('Đường bạn chọn')
-            alternatives.locator('.journey-alternative').first.click()
-            expect(panel.locator('.journey-result-heading')).to_contain_text('Đường nên đi')
+            distance = panel.locator('.journey-route-distance')
+            original = distance.inner_text()
+            alternative = alternatives.locator('.journey-alternative').first
+            chosen = alternative.locator('strong').inner_text()
+            assert chosen != original
+            alternative.click()
+            expect(distance).to_have_text(chosen)
+            expect(panel.locator('.journey-result-heading')).to_contain_text('Chỉ xem đối chiếu')
+            alternative.click()
+            expect(distance).to_have_text(original)
+            expect(panel.locator('.journey-result-heading')).to_contain_text('Chỉ xem đối chiếu')
         panel.get_by_role('combobox',name='Cách đi',exact=True).select_option('foot')
-        expect(panel.locator('.journey-result-heading')).to_contain_text('Phương án đi bộ')
+        expect(panel.get_by_role('combobox', name='Cách đi', exact=True)).to_have_value('foot')
+        # A walking route crossing a risk area must remain comparison-only.
+        expect(panel.locator('.journey-result-heading')).to_contain_text('Chỉ xem đối chiếu')
+        expect(panel.locator('.journey-result')).to_contain_text('Có nguy cơ sạt lở')
         expect(panel.get_by_role('checkbox',name='Tránh đoạn bị chặn',exact=True)).to_be_checked()
         expect(panel.locator('.journey-note').first).to_contain_text('đường mòn')
         assert page.locator('.map-road-route-line').evaluate_all('nodes=>nodes.every(n=>n.dataset.roadStatus!=="blocked")')

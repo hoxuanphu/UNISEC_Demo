@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis
 
 
 def run(url, captures, only=None, chrome=None):
@@ -83,6 +84,7 @@ def run(url, captures, only=None, chrome=None):
                 'target':{'type':'hazard','id':hazard['id'],'name':hazard['name'][0]},
                 'change':{'kind':'move','from':hazard['projected'],'to':{'x':hazard['projected']['x']+400,'y':hazard['projected']['y']}},'note':'Move regression'}
             page.evaluate('''edit=>{const value=JSON.parse(localStorage.getItem('dear.gis.v2'));value.scenarios['che-tao-2026-09-12-v0.3']=[edit];localStorage.setItem('dear.gis.v2',JSON.stringify(value));}''',edit)
+            adopt_legacy_gis(page)
             page.reload()
             ready(page)
             # The source station remains at its real coordinate after the incident moves.

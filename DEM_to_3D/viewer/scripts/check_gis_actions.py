@@ -5,6 +5,7 @@ from gis_browser_actions import gis_task, published_records, reviewed_records, c
 import argparse, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from gis_storage import block_gis_writes, restore_gis_writes
 
 
 def run(url, chrome, captures=None):
@@ -65,7 +66,7 @@ def run(url, chrome, captures=None):
         page.locator('.geodata-feature').filter(has_text='Điểm đã lưu').click()
         dismiss_notice()
         # Per-feature edits are drafts. Only whole-workspace publication touches storage.
-        page.evaluate("""() => { window.originalSetItem=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){if(k==='dear.gis.v2') throw new DOMException('Full','QuotaExceededError');return originalSetItem.call(this,k,v)} }""")
+        block_gis_writes(page)
         name=inspector.get_by_label('Tên đối tượng',exact=True)
         name.fill('Tên không lưu được');inspector.get_by_role('button',name='Lưu tên',exact=True).click()
         page.get_by_role('button',name='Áp dụng thay đổi',exact=True).click()
@@ -80,7 +81,7 @@ def run(url, chrome, captures=None):
         inspector.get_by_role('button',name='Sửa tọa độ',exact=True).click()
         coordinates=page.get_by_role('dialog',name='Sửa tọa độ',exact=True)
         coordinates.get_by_label('Vĩ độ (°)',exact=True).fill('21.781')
-        page.evaluate('() => { Storage.prototype.setItem=window.originalSetItem; }')
+        restore_gis_writes(page)
         coordinates.get_by_role('button',name='Lưu tọa độ',exact=True).click()
         expect(coordinates).to_have_count(0)
         assert read()[0]['feature']['geometry']['coordinates']==[104.05,21.781]

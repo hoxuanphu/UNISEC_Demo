@@ -57,7 +57,7 @@ type Props = Pick<
   mappedAreas?: GeometryRecord[];
   onOpenMappedArea?: (id: string) => void;
   onSetRoadStatus?: ComponentProps<typeof ObjectDetailView>['onSetRoadStatus'];
-  onRevertEdit?: (editId: string) => boolean;
+  onRevertEdit?: (editId: string) => Promise<boolean>;
   signals?: Record<string, CommunitySignal>;
   fieldPhotos?: Map<string, PreparedPhotoPoint>;
   /** Objects the workspace details itself, such as a rescue team; null for the others. */

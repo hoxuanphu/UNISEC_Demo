@@ -1,5 +1,6 @@
 """Interaction checks for measurement, map popovers and theme/locale variants."""
 from browser_preferences import use_vietnamese
+from network_browser_fixture import install_network_fixture
 from gis_browser_actions import map_tool, open_header_help
 import argparse
 from pathlib import Path
@@ -13,6 +14,8 @@ def run(url, chrome, captures):
         browser = p.chromium.launch(headless=True, executable_path=chrome)
         context = use_vietnamese(browser.new_context(viewport={'width': 1366, 'height': 768}))
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+        # This scenario requires the clustered communities and single base image.
+        install_network_fixture(context, url)
         page = use_vietnamese(context.new_page())
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -45,7 +48,7 @@ def run(url, chrome, captures):
         page.get_by_role('button', name='Close measurement', exact=True).click()
         expect(panel).to_have_count(0)
         page.get_by_role('button', name='Legend', exact=True).click()
-        expect(page.locator('.map-legend')).to_contain_text('Overlapping points')
+        expect(page.locator('.map-legend')).to_contain_text('Grouped points')
         if captures:
             page.screenshot(path=str(captures / 'workspace-dark-en.png'))
         # Closing and reopening resumes the current drawing without orphan layers.
@@ -54,7 +57,7 @@ def run(url, chrome, captures):
         page.get_by_role('button', name='Layers', exact=True).click()
         expect(panel).to_have_count(0)
         expect(page.locator('.layers-panel')).to_be_visible()
-        for label in ['Landslides', 'Road status', 'Staging point', 'Helicopter landing zones']:
+        for label in ['Landslides', 'Road status', 'Staging point', 'Bridges and crossings', 'Proposed landing sites']:
             page.locator('.layers-panel').get_by_role('checkbox', name=label, exact=True).uncheck()
         page.keyboard.press('Escape')
         page.get_by_role('button', name='Fit area', exact=True).click()
@@ -63,7 +66,7 @@ def run(url, chrome, captures):
             page.wait_for_timeout(150)
         cluster = page.locator('.map-pin.is-cluster:visible').first
         expect(cluster).to_be_visible()
-        assert 'communities' in cluster.get_attribute('aria-label')
+        assert 'communities' in cluster.get_attribute('aria-label').lower(), cluster.get_attribute('aria-label')
         expect(cluster.locator('.map-pin-icon')).to_be_visible()
         expect(cluster.locator('.map-pin-count')).to_be_visible()
         cluster.click()

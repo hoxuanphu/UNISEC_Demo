@@ -1,7 +1,57 @@
-"""A storage event must not let Undo delete another tab's newly published report."""
+"""A commit in another tab must not let Undo delete another tab's newly published report."""
 from browser_preferences import use_vietnamese
 import argparse
 from playwright.sync_api import sync_playwright, expect
+from gis_storage import write_local_ops
+
+
+def check_outbox(page):
+    """Real IndexedDB, controlled Drill transport and clock, including an abandoned lease."""
+    result = page.evaluate("""async () => {
+        const {createLocalOutbox} = await import('/src/repositories/local/outbox.ts');
+        let now = 1000, session = 'A';
+        const ownerId = crypto.randomUUID();
+        const create = () => createLocalOutbox({now: () => now, leaseMs: 500});
+        const box = create(), other = create();
+        const scope = ['fixture', ownerId];
+        const queue = id => box.enqueue({
+            id, ownerId, incidentVersion: scope[0], sessionId: session,
+            createdAt: new Date(now).toISOString(), idempotencyKey: id,
+            record: {id, feature: {type: 'Feature', geometry: {type: 'Point', coordinates: [104, 21]},
+                properties: {dearObservation: {schema: 'field-observation/v1', kind: 'help'},
+                             dearSubmission: {authorId: ownerId}}}}
+        });
+        await queue('first');
+        await queue('second');
+        const sent = [];
+        const transport = {send: async payload => {
+            sent.push([payload.record.id, payload.sessionId]);
+            session = 'B';
+            return {status: 'saved'};
+        }};
+        const first = await box.flush(...scope, () => session, transport);
+        const [stale] = await box.list(...scope);
+        await other.reconcileStale(stale.id, session);
+        const discard = await box.discardStale(stale, () => session);
+        const started = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(Error('No lease acquired')), 5000);
+            void other.flush(...scope, session, {send: () => {
+                clearTimeout(timer);
+                resolve();
+                return new Promise(() => {});
+            }}).catch(reject);
+        });
+        await started;
+        const blocked = await box.flush(...scope, session, transport);
+        now += 501;
+        const recovered = await box.flush(...scope, session, transport);
+        return {sent, first, stale: stale.status, discard, blocked, recovered, left: await box.list(...scope)};
+    }""")
+    assert result['first']['synced'] == ['first'] and result['first']['deferred'] == ['second'], result
+    assert result['stale'] == 'stale-session' and result['discard'] == 'refused', result
+    assert result['blocked']['nextLeaseExpiryMs'] == 1500 and not result['blocked']['synced'], result
+    assert result['sent'] == [['first', 'A'], ['second', 'B']], result
+    assert result['recovered']['synced'] == ['second'] and not result['left'], result
 
 
 def run(url, chrome):
@@ -32,16 +82,16 @@ def run(url, chrome):
         second = use_vietnamese(context.new_page()); second.goto(url + '/?offline=1&workspace=geodata')
         expect(second.locator('.geodata-workspace')).to_be_visible()
         # An unrelated scenario edit must not destroy a valid geometry Undo history.
-        second.evaluate("""() => {
-            const data = JSON.parse(localStorage.getItem('dear.gis.v2'));
-            data.scenarios.other = []; localStorage.setItem('dear.gis.v2', JSON.stringify(data));
+        second.evaluate("""async () => {
+            const {syncPublishedEditsToIdb} = await import('/src/repositories/migration/migrateLegacy.ts');
+            await syncPublishedEditsToIdb({datasetVersion: 'other', edits: []});
         }""")
         page.wait_for_timeout(100)
         expect(fixture.get_by_role('button', name='Undo fixture')).to_be_enabled()
-        second.evaluate("""() => {
-            const data = JSON.parse(localStorage.getItem('dear.gis.v2'));
-            data.records.push({...data.records[0], id:'external-report', name:'External report'});
-            localStorage.setItem('dear.gis.v2', JSON.stringify(data));
+        second.evaluate("""async () => {
+            const {readPublishedGisAsync, syncPublishedRecordsToIdb} = await import('/src/repositories/migration/migrateLegacy.ts');
+            const {records} = await readPublishedGisAsync();
+            await syncPublishedRecordsToIdb({base: records, records: [...records, {...records[0], id:'external-report', name:'External report'}]});
         }""")
         expect(fixture.locator('output')).to_contain_text('External report')
         expect(fixture.get_by_role('button', name='Undo fixture')).to_be_disabled()
@@ -64,13 +114,48 @@ def run(url, chrome):
         revision = page.locator('#revision-fixture')
         revision.get_by_role('button', name='Apply revision fixture').first.click()
         for output in revision.locator('output').all(): expect(output).to_contain_text('"applied":true')
-        second.evaluate("localStorage.setItem('dear.scenario-revision.v1:sync-fixture', JSON.stringify({applied:false,at:null}))")
+        write_local_ops(second, 'dear.scenario-revision.v1:sync-fixture', '{"applied":false,"at":null}')
         for output in revision.locator('output').all(): expect(output).to_contain_text('"applied":false')
-        second.evaluate("localStorage.setItem('dear.scenario-revision.v1:sync-fixture', JSON.stringify({applied:true,at:'2026-09-29T03:00:00Z'}))")
+        write_local_ops(second, 'dear.scenario-revision.v1:sync-fixture', '{"applied":true,"at":"2026-09-29T03:00:00Z"}')
         for output in revision.locator('output').all(): expect(output).to_contain_text('2026-09-29T03:00:00Z')
-        second.evaluate("localStorage.removeItem('dear.scenario-revision.v1:sync-fixture')")
+        write_local_ops(second, 'dear.scenario-revision.v1:sync-fixture', None)
         for output in revision.locator('output').all(): expect(output).to_contain_text('"applied":false')
         page.evaluate('revisionRoot.unmount()')
+        # Two independent consumers must atomically claim a single dispatch.
+        result = page.evaluate("""async () => {
+            const {createLocalRepositories} = await import('/src/repositories/local/index.ts');
+            const {storageKeys} = await import('/src/shared/storage/storageKeys.ts');
+            const scope = crypto.randomUUID();
+            const key = storageKeys.rescueOrder(scope);
+            const open = () => createLocalRepositories().ops.dispatch.store(scope, JSON.parse);
+            const a = open(), b = open();
+            const statuses = await Promise.all([a, b].map((store, i) =>
+                store.update(latest => latest ? null : {id: String(i)})));
+            const remove = Storage.prototype.removeItem;
+            Storage.prototype.removeItem = function (name) {
+                if (name === key) throw new DOMException('Denied', 'SecurityError');
+                remove.call(this, name);
+            };
+            let cleared;
+            try { cleared = await a.clear(); }
+            finally { Storage.prototype.removeItem = remove; }
+            const fresh = open();
+            const snapshot = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(Error('localOps hydration timeout')), 5000);
+                const stop = fresh.subscribe(() => {
+                    const state = fresh.snapshot();
+                    if (state.loading) return;
+                    clearTimeout(timer);
+                    stop();
+                    resolve(state);
+                });
+            });
+            return {statuses: statuses.sort(), cleared, mirror: localStorage.getItem(key), snapshot};
+        }""")
+        assert result['statuses'] == ['refused', 'saved'], result
+        assert result['cleared'] == 'saved' and result['mirror'], result
+        assert result['snapshot'] == {'value': None, 'error': False}, result
+        check_outbox(page)
         browser.close()
     print('GIS storage sync passed: external records reset stale Undo; scenario-only events retain it.')
 

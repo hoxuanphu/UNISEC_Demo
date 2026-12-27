@@ -1,5 +1,10 @@
 /** `error`: the saved record could not be read or written; `value` is what this window works with. */
-export type Stored<T> = { value: T; error: boolean };
+export type Stored<T> = {
+  value: T;
+  error: boolean;
+  /** The saved record has not been read yet, so `value` says nothing about what is stored. */
+  loading?: true;
+};
 
 /**
  * Strict acknowledged write outcome (`saved` = persisted/acknowledged by the active adapter,

@@ -4,6 +4,7 @@ from gis_browser_actions import map_tool
 import argparse, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from gis_browser_actions import published_records
 
 
 def run(url, chrome, captures=None):
@@ -77,7 +78,7 @@ def run(url, chrome, captures=None):
         expect(save).to_be_disabled()
         draw.get_by_role('textbox', name='Nội dung ghi chú', exact=True).fill('Cầu yếu, không cho xe tải')
         save.click()
-        records = page.evaluate("JSON.parse(localStorage.getItem('dear.gis.v2') || '{}').records || []")
+        records = published_records(page)
         circle = next(r for r in records if r['feature']['properties'].get('shape') == 'circle')
         assert circle['role'] == 'reference' and circle['source']['format'] == 'drawing', circle
         assert circle['feature']['geometry']['type'] == 'Polygon' and circle['feature']['properties']['radius_m'] > 0, circle

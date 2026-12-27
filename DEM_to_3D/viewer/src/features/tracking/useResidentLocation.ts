@@ -9,13 +9,14 @@ const noBases: readonly RescueBase[] = [];
 export function useResidentLocation(
   network: LocalNetwork | null,
   bases: readonly RescueBase[] = noBases,
-  guidance?: GuidedLocation
+  guidance?: GuidedLocation & { loading?: boolean }
 ) {
   const key = network ? storageKeys.residentLocation(network.source.sha256) : null;
   const [revision, setRevision] = useState(0);
   const feed = useMemo(
     () =>
-      network && key
+      // Wait for the shared instruction before publishing a simulated position.
+      network && key && !guidance?.loading
         ? createResidentLocation(
             network.roads,
             network.conditions?.areaLinks ?? [],
@@ -26,7 +27,7 @@ export function useResidentLocation(
             key ? key + ':progress' : ''
           )
         : null,
-    [network, key, revision, bases, guidance?.entry, guidance?.route]
+    [network, key, revision, bases, guidance?.loading, guidance?.entry, guidance?.route]
   );
   useEffect(() => {
     if (!feed || !key) return;

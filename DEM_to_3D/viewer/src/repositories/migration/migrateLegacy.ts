@@ -553,11 +553,11 @@ async function commitGis(
       const result = await migrateLegacyGis({ db, storage: options.storage });
       if (result.status === 'source-changed') throw new Error('GIS_CONFLICT');
     }
-    const committed = await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
+    const { committed, changed } = await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
       const { meta, snapshot } = await readIdbSnapshot(tx);
       if (meta?.activeStore !== 'indexeddb') throw new Error('GIS_CONFLICT');
       const proposed = change(snapshot);
-      if (proposed === snapshot) return snapshot;
+      if (proposed === snapshot) return { committed: snapshot, changed: false };
       const next = { ...proposed, version: meta.version + 1 };
       const recordsChanged = next.records !== snapshot.records;
       const tasks: Promise<unknown>[] = [];
@@ -573,8 +573,10 @@ async function commitGis(
         })
       );
       await Promise.all(tasks);
-      return next;
+      return { committed: next, changed: true };
     });
+    // Opening a workspace whose sources are installed is not a revision: no mirror, no announcement.
+    if (!changed) return committed;
     if (options.mirrorLegacy !== false) {
       try {
         mirrorToLegacyStorage(committed, options.storage ?? localStorage);

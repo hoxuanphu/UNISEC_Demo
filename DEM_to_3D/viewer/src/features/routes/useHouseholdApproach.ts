@@ -121,7 +121,8 @@ export function useHouseholdApproach(
   network: LocalNetwork | null,
   records: GeometryRecord[],
   hazards: readonly Hazard[] = noHazards,
-  clusters: readonly PresenceCluster[] = noClusters
+  clusters: readonly PresenceCluster[] = noClusters,
+  crs = network?.crs
 ): {
   route: ScenarioRoute | null;
   terrainStatus: TerrainApproachStatus;
@@ -132,12 +133,12 @@ export function useHouseholdApproach(
   const { open, selections, preference, avoidBlocked } = journey;
   const mode = normalizeTravelMode(preference);
   const reportedLandslides = useMemo(
-    () => collectReportedLandslidePoints(hazards, records, clusters),
-    [hazards, records, clusters]
+    () => collectReportedLandslidePoints(hazards, records, clusters, crs),
+    [hazards, records, clusters, crs]
   );
   const barriers = useMemo(
-    () => (avoidBlocked ? approachBarriers(network, records, reportedLandslides) : []),
-    [avoidBlocked, network, records, reportedLandslides]
+    () => (avoidBlocked ? approachBarriers(network, records, reportedLandslides, crs) : []),
+    [avoidBlocked, network, records, reportedLandslides, crs]
   );
   const plan = useMemo(() => {
     if (!open || preference === 'conditions') return null;
@@ -289,11 +290,17 @@ export function useHouseholdApproach(
         };
       }
       const stitched = stitchHybridRoute(plan.legs, new Map(), new Map(), mode, avoidBlocked);
+      // Resolve the choice against the plan that includes reported hazards.
+      // A route from the unfiltered road analysis may no longer be valid here.
+      const selected = plan.alternatives.find((route) => route.id === journey.choice);
       return {
-        route: stitched,
+        route: selected ?? stitched,
         terrainStatus: 'idle' as TerrainApproachStatus,
-        alternatives: plan.alternatives,
-        advised: true,
+        alternatives:
+          selected && stitched
+            ? [stitched, ...plan.alternatives.filter((route) => route !== selected)]
+            : plan.alternatives,
+        advised: !selected,
         terrainCoveredStops: EMPTY_SET
       };
     }
@@ -357,6 +364,7 @@ export function useHouseholdApproach(
     journey.route,
     journey.alternatives,
     journey.advised,
+    journey.choice,
     requests,
     result,
     mode,

@@ -2,22 +2,27 @@
 from browser_preferences import use_vietnamese
 from network_browser_fixture import install_network_fixture
 from gis_browser_actions import map_tool
+from zone49_fixture import install_zone49
 import argparse
+import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
-def run(url, chrome, captures):
+def run(url, chrome, captures, zone49=False):
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, **({'executable_path': chrome} if chrome else {}))
         context = use_vietnamese(browser.new_context(viewport={'width': 1366, 'height': 768}, permissions=['clipboard-read', 'clipboard-write']))
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
-        install_network_fixture(context,url)
+        (install_zone49 if zone49 else install_network_fixture)(context, url)
         page = use_vietnamese(context.new_page())
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(url+'/?map=2d&demoRole=manager')
-        expect(page.locator('.leaflet-image-layer')).to_have_count(1, timeout=25000)
+        if zone49:
+            expect(page.locator('.map-pin:visible').first).to_be_visible(timeout=30000)
+        else:
+            expect(page.locator('.leaflet-image-layer')).to_have_count(1, timeout=25000)
         page.get_by_role('button', name='Cài đặt', exact=True).click()
         page.get_by_role('button', name='English', exact=True).click()
         page.keyboard.press('Escape')
@@ -26,6 +31,8 @@ def run(url, chrome, captures):
         expect(page.locator('.map-bottom-bar')).to_be_hidden()
         initial_box = panel.bounding_box()
         panel.get_by_role('button', name='Measurement settings', exact=True).click()
+        if zone49:
+            expect(panel.locator('.measure-options')).to_contain_text('EPSG:32649')
         panel.get_by_role('checkbox', name='Snap to visible features', exact=True).uncheck()
         assert panel.bounding_box() == initial_box, (initial_box, panel.bounding_box())
         panel.get_by_role('button', name='Measurement settings', exact=True).click()
@@ -87,7 +94,20 @@ def run(url, chrome, captures):
         expect(panel).to_have_attribute('data-stage', 'finished')
         panel.get_by_role('button', name='Copy results', exact=True).click()
         expect(panel.get_by_role('button', name='Copied', exact=True)).to_be_visible()
-        assert 'EPSG:32648' in page.evaluate('navigator.clipboard.readText()')
+        report = page.evaluate('navigator.clipboard.readText()')
+        if zone49:
+            assert 'EPSG:32649' in report, report
+            points = re.findall(r'\d+: ([\d.]+), ([\d.]+) \| E ([\d.]+) m, N ([\d.]+) m', report)
+            assert len(points) == 2, report
+            for point in points:
+                lat, lon, east, north = map(float, point)
+                assert 21 < lat < 22 and 109.8 < lon < 110.3, report
+                assert 370000 < east < 430000 and 2300000 < north < 2450000, report
+            assert not errors, errors
+            browser.close()
+            print('Zone 49 measurement passed with geographic and projected coordinates.')
+            return
+        assert 'EPSG:32648' in report
         result = panel.locator('.map-measure-result').text_content()
         panel.get_by_role('button', name='Close measurement', exact=True).click()
         expect(page.locator('.map-measure-label')).to_have_count(1)
@@ -229,4 +249,5 @@ if __name__ == '__main__':
     parser.add_argument('--captures', type=Path)
     args = parser.parse_args()
     if args.captures: args.captures.mkdir(parents=True, exist_ok=True)
+    run(args.url.rstrip('/'), args.chrome, None, zone49=True)
     run(args.url.rstrip('/'), args.chrome, args.captures)

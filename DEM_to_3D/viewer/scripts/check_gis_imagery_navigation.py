@@ -5,6 +5,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from browser_preferences import use_vietnamese
 from gis_browser_actions import gis_task, map_tool, publish_draft
+from gis_storage import read_gis
 
 
 def run(url, chrome=None, captures=None):
@@ -23,7 +24,7 @@ def run(url, chrome=None, captures=None):
         map_tool(page, 'Dữ liệu GIS').click()
         workspace = page.locator('.geodata-workspace')
         expect(workspace.locator('.geodata-data-tools, [role=tab]')).to_have_count(0)
-        before = page.evaluate("localStorage.getItem('dear.gis.v2')")
+        before = read_gis(page)
         gis_task(page, 'imagery')
         expect(workspace.get_by_role('heading', name='Tìm ảnh vệ tinh', exact=True)).to_have_count(1)
         expect(page.get_by_role('button', name='Tìm ảnh', exact=True)).to_be_disabled()
@@ -36,7 +37,7 @@ def run(url, chrome=None, captures=None):
         surface.click(position={'x': 420, 'y': 360})
         expect(workspace.locator('.geodata-drawing-bar')).to_be_hidden()
         expect(page.get_by_role('button', name='Tìm ảnh', exact=True)).to_be_enabled()
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == before
+        assert read_gis(page) == before
         page.get_by_role('combobox', name='Bộ sản phẩm', exact=True).select_option('optical')
         page.get_by_role('spinbutton', name='Mây toàn cảnh', exact=True).fill('75')
         page.get_by_role('button', name='Về dữ liệu GIS', exact=True).click()
@@ -74,7 +75,7 @@ def run(url, chrome=None, captures=None):
         expect(workspace).to_be_visible()
         workspace.locator('.geodata-layers input[type=search]').fill('')
         publish_draft(page)
-        saved = json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))
+        saved = read_gis(page)
         assert [record['id'] for record in saved['records'] if record['role'] == 'aoi'] == [imported]
         # Both languages and display modes retain usable controls and a single scroll owner.
         for locale in ['vi', 'en']:

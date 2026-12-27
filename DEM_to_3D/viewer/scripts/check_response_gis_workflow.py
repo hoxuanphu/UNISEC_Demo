@@ -4,8 +4,10 @@ from network_browser_fixture import install_network_fixture
 from gis_browser_actions import map_tool
 from gis_browser_actions import gis_task, publish_draft, published_edits, scenario_properties
 import argparse,json
+from datetime import datetime,timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
+from gis_storage import block_gis_writes, read_gis, write_local_ops
 def run(url,chrome,captures=None):
  packet=json.loads((Path(__file__).parent.parent/'src/data/fixtures/che-tao-network.json').read_text(encoding='utf-8'))
  hazard=packet['hazards'][0];site=next(s for s in packet['responseSites'] if s['kind']=='hlz')
@@ -161,8 +163,8 @@ def run(url,chrome,captures=None):
   details.get_by_role('button',name='Sửa trong GIS',exact=True).click()
   expect(card.get_by_role('heading',level=2)).to_have_text('Sạt lở mới từ kiểm tra')
   # A storage failure retains the complete draft and never changes the published data.
-  saved=page.evaluate("localStorage.getItem('dear.gis.v2')")
-  page.evaluate("() => {Storage.prototype.setItem=()=>{throw new DOMException('Quota','QuotaExceededError')}}")
+  saved=read_gis(page)
+  block_gis_writes(page)
   card.get_by_role('button',name='Đổi tên',exact=True).click()
   card.get_by_label('Tên tiếng Việt',exact=True).fill('Không được lưu')
   card.get_by_role('button',name='Lưu',exact=True).click()
@@ -171,7 +173,7 @@ def run(url,chrome,captures=None):
   failure=page.get_by_role('dialog',name='Áp dụng thay đổi GIS?',exact=True)
   failure.get_by_role('button',name='Áp dụng',exact=True).click()
   expect(failure.get_by_role('alert')).to_be_visible()
-  assert page.evaluate("localStorage.getItem('dear.gis.v2')")==saved
+  assert read_gis(page)==saved
   failure.get_by_role('button',name='Hủy',exact=True).click()
   workspace.get_by_role('button',name='Bỏ bản nháp',exact=True).click()
   page.get_by_role('dialog',name='Bỏ bản nháp GIS?',exact=True).get_by_role('button',name='Bỏ bản nháp',exact=True).click()
@@ -198,7 +200,7 @@ def run(url,chrome,captures=None):
   # A past revision must not show later edits or expose a coordinate/metadata write flow.
   publish_draft(page)
   page.get_by_role('button',name='Đóng dữ liệu GIS',exact=True).click()
-  page.evaluate("(key)=>localStorage.setItem(key,JSON.stringify({applied:true,at:new Date().toISOString()}))",'dear.scenario-revision.v1:'+packet['datasetVersion'])
+  write_local_ops(page,'dear.scenario-revision.v1:'+packet['datasetVersion'],json.dumps({'applied':True,'at':datetime.now(timezone.utc).isoformat()}))
   page.reload();expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
   page.get_by_role('button',name='Sự kiện đang xem',exact=True).click()
   page.get_by_role('button',name='Nhật ký sự kiện',exact=True).click()

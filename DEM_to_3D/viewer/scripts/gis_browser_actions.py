@@ -1,6 +1,7 @@
 """Shared GIS steps for browser checks."""
 import re
 from playwright.sync_api import expect
+from gis_storage import adopt_legacy_gis, read_gis
 
 
 def gis_display(page):
@@ -69,18 +70,26 @@ def publish_draft(page):
     dialog = page.get_by_role('dialog', name=re.compile(r'^(Áp dụng thay đổi GIS\?|Apply GIS changes\?)$'))
     expect(dialog).to_be_visible()
     dialog.get_by_role('button', name=re.compile(r'^(Áp dụng|Apply)$')).click()
-    if dialog.get_by_role('alert').count():
-        raise AssertionError(dialog.get_by_role('alert').inner_text())
+    # Publication is a database commit: the dialog closes on success or stays with its reason.
+    outcome = dialog.get_by_role('alert')
+    page.wait_for_function(
+        "() => { const d = document.querySelector('dialog[open]'); return !d || d.querySelector('[role=alert]'); }", timeout=15000)
+    if outcome.count():
+        raise AssertionError(outcome.inner_text())
     expect(dialog).to_have_count(0)
     expect(bar).to_have_count(0)
 
 
 def published_records(page):
-    return page.evaluate("JSON.parse(localStorage.getItem('dear.gis.v2') || '{}').records || JSON.parse(localStorage.getItem('dear.geodata.v1') || '[]')")
+    return (read_gis(page) or {'records': []})['records']
 
 
 def published_edits(page):
-    return page.evaluate("Object.values(JSON.parse(localStorage.getItem('dear.gis.v2') || '{}').scenarios || {}).flat()")
+    return [edit for edits in (read_gis(page) or {'scenarios': {}})['scenarios'].values() for edit in edits]
+
+
+def resident_submissions(page):
+    return [record for record in published_records(page) if record['feature']['properties'].get('dearSubmission')]
 
 
 def reviewed_records(page):
@@ -114,9 +123,10 @@ def clear_prepared_survey(page):
         data.records=data.records.filter(r=>!r.feature.properties.sourceDatasetId);
         localStorage.setItem('dear.gis.v2',JSON.stringify(data));
     }""")
+    adopt_legacy_gis(page)
     page.reload()
     expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
-    return page.evaluate("localStorage.getItem('dear.gis.v2')")
+    return read_gis(page)
 
 
 def map_tool(page, name):

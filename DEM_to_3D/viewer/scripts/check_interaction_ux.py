@@ -6,6 +6,7 @@ from gis_browser_actions import gis_task, clear_prepared_survey, select_scenario
 import argparse, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from gis_storage import read_gis
 
 
 def run(url, chrome, captures=None):
@@ -71,10 +72,11 @@ def run(url, chrome, captures=None):
         coordinates.get_by_label('Kinh độ (°)',exact=True).fill('104.051')
         coordinates.get_by_role('button',name='Lưu tọa độ',exact=True).click()
         expect(inspector.locator('.geodata-coordinate').first).to_have_text('21.781000°')
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == baseline
+        assert read_gis(page) == baseline
         page.get_by_role('button', name='Áp dụng thay đổi', exact=True).click()
         page.get_by_role('dialog', name='Áp dụng thay đổi GIS?', exact=True).get_by_role('button', name='Áp dụng', exact=True).click()
-        records = json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))['records']
+        expect(page.get_by_role('dialog')).to_have_count(0)
+        records = read_gis(page)['records']
         record = next(item for item in records if item['name']=='Điểm đã đổi tên')
         assert record['feature']['geometry']['coordinates']==[104.051,21.781]
         assert record['feature']['properties']['editMethod']=='manual-coordinates-v1'

@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from gis_storage import read_gis
 
 DETAILS = '.geodata-inspector:visible, .geodata-scene-detail:visible, .geodata-map .field-map-card:visible'
 POINT_NAMES = ['081026.kml 1', '081026.kml 2', '081026.kml 3']
@@ -62,7 +63,7 @@ def run(url, chrome, captures=None):
         ) + '</Document></kml>'
         import_file('081026.kml', kml)
         expect(workspace.locator('.geodata-feature')).to_have_count(3)
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == baseline
+        assert read_gis(page) == baseline
         for _ in range(5):
             page.get_by_role('button', name='Thu nhỏ GIS', exact=True).click()
             page.wait_for_timeout(280)
@@ -129,7 +130,7 @@ def run(url, chrome, captures=None):
         gis_display(page)
         page.get_by_role('combobox', name='Hiển thị điểm', exact=True).select_option('group')
         expect(workspace.locator('.geodata-feature')).to_have_count(3)
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == baseline
+        assert read_gis(page) == baseline
 
         # Cursor updates must not recreate GIS points or restart their interactions.
         page.wait_for_timeout(500)

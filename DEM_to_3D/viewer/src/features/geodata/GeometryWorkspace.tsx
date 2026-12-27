@@ -1180,9 +1180,13 @@ function GeometryWorkspaceView({
             setDetail(null);
             setMobileTab('map');
           }}
-          onSave={(change, note) => {
+          onSave={async (change, note) => {
             const target: ScenarioTarget = { type: newDraft.type, id: change.feature.id };
-            const saved = scenarioEdits.record({ target: { ...target, name: newDraft.name.trim() }, change, note });
+            const saved = await scenarioEdits.record({
+              target: { ...target, name: newDraft.name.trim() },
+              change,
+              note
+            });
             if (saved) {
               selectScenario(target);
               notify(['Đã thêm đối tượng vào bản nháp.', 'Feature added to draft.']);

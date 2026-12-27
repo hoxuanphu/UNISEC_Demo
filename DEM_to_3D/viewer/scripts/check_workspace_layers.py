@@ -5,6 +5,7 @@ import argparse
 import copy
 import json
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis
 
 STAMP = '2026-09-29T02:00:00Z'
 VERSION = 'che-tao-2026-09-12-v0.3'
@@ -46,6 +47,7 @@ def run(url, chrome):
         assert all(not r['feature']['properties'].get('dearLandslideArea',{}).get('roadLinks') for r in survey['records'])
         survey['records']=fixture_records()
         page.evaluate('(d)=>localStorage.setItem("dear.gis.v2",JSON.stringify(d))',survey)
+        adopt_legacy_gis(page)
         page.reload()
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
         expect(page.get_by_role('button',name='Trình chiếu',exact=True)).to_have_count(0)

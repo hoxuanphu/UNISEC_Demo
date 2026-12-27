@@ -5,6 +5,7 @@ from gis_browser_actions import gis_task, download_geometry, published_records, 
 import argparse, base64, hashlib, json, struct, tempfile
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import block_gis_writes, restore_gis_writes
 
 # Local Windows convenience only; CI (Linux) uses the Playwright-managed Chromium.
 
@@ -109,7 +110,7 @@ def run(url, chrome, captures):
         page.locator('.field-map-card').get_by_role('button',name='Mở trong GIS',exact=True).click()
         form=page.locator('.field-observation');expect(form).to_contain_text(obs['note'])
         form.get_by_role('button',name='Sửa ghi nhận',exact=True).click();form.get_by_text('Thông tin bổ sung',exact=True).click();form.get_by_label('Ghi chú hiện trường',exact=True).fill('This change must not be retained')
-        page.evaluate("""()=>{window.__fieldSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='dear.gis.v2')throw new Error('QuotaExceeded');return window.__fieldSet.call(this,k,v);};}""")
+        block_gis_writes(page)
         form.get_by_role('button',name='Lưu ghi nhận',exact=True).click()
         page.get_by_role('button',name='Áp dụng thay đổi',exact=True).click()
         failure=page.get_by_role('dialog',name='Áp dụng thay đổi GIS?',exact=True)
@@ -117,7 +118,7 @@ def run(url, chrome, captures):
         expect(failure.get_by_role('alert')).to_be_visible()
         assert published_records(page)[0]['feature']['properties']['dearObservation']['note']==obs['note']
         failure.get_by_role('button',name='Hủy',exact=True).click()
-        page.evaluate('()=>{Storage.prototype.setItem=window.__fieldSet;}')
+        restore_gis_writes(page)
         page.get_by_role('button',name='Bỏ bản nháp',exact=True).click()
         page.get_by_role('dialog',name='Bỏ bản nháp GIS?',exact=True).get_by_role('button',name='Bỏ bản nháp',exact=True).click()
         form.get_by_role('button',name='Sửa ghi nhận',exact=True).click()

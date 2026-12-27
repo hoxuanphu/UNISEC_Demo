@@ -55,8 +55,8 @@ type Props = {
   workStorageError: boolean;
   appliedAt: string | null;
   onRecordWork: (task: ResponseWork, status: WorkStatus, note: string, owner: string) => void;
-  onVerifyRoad?: (roadId: string, status: 'open' | 'blocked', note: string) => boolean;
-  onVerifyHazard?: (hazardId: string, confirmed: boolean, note: string) => boolean;
+  onVerifyRoad?: (roadId: string, status: 'open' | 'blocked', note: string) => Promise<boolean>;
+  onVerifyHazard?: (hazardId: string, confirmed: boolean, note: string) => Promise<boolean>;
   comparisonPair: ComparisonPair | null;
   onComparisonPair: (pair: ComparisonPair | null) => void;
   decisionSnapshot: DecisionSnapshot | null;

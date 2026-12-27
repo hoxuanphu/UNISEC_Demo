@@ -59,8 +59,8 @@ type Props = {
   onOpenPriority: () => void;
 
   /** Present when the viewer may change road status here; returns false when not saved. */
-  onSetRoadStatus?: (road: RoadSegment, status: RoadStatus, note: string) => boolean;
-  onRevertEdit?: (editId: string) => boolean;
+  onSetRoadStatus?: (road: RoadSegment, status: RoadStatus, note: string) => Promise<boolean>;
+  onRevertEdit?: (editId: string) => Promise<boolean>;
   /** The road's open verification task, if any. */
   verification?: { taskId: string; status: WorkStatus; owner: string };
   onOpenWork?: (taskId: string) => void;
@@ -147,6 +147,7 @@ export const ObjectDetailView: React.FC<Props> = ({
   );
   const pending = change?.objectId === objectId ? change : null;
   const [failedFor, setFailedFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [kind, id] = objectId.split(':');
 
@@ -359,13 +360,19 @@ export const ObjectDetailView: React.FC<Props> = ({
                   </div>
                   <form
                     className="road-status-change"
-                    onSubmit={(event) => {
+                    onSubmit={async (event) => {
                       event.preventDefault();
-                      if (onSetRoadStatus(road, pending.status, pending.note.trim())) {
-                        setChange(null);
+                      if (saving) return;
+                      setSaving(true);
+                      const saved = await onSetRoadStatus(road, pending.status, pending.note.trim());
+                      setSaving(false);
+                      // Another object may have been opened while this one was being saved.
+                      const settle = (next: typeof change) =>
+                        setChange((current) => (current?.objectId === objectId ? next : current));
+                      if (saved) {
+                        settle(null);
                         restoreStatusFocus();
-                      } else
-                        setChange({ ...pending, error: t('Không lưu được thay đổi.', 'Could not save the change.') });
+                      } else settle({ ...pending, error: t('Không lưu được thay đổi.', 'Could not save the change.') });
                     }}
                   >
                     <details className="status-optional-note">
@@ -387,7 +394,11 @@ export const ObjectDetailView: React.FC<Props> = ({
                       </p>
                     )}
                     <div className="road-status-actions">
-                      <button className="button primary" type="submit" disabled={pending.status === road.status}>
+                      <button
+                        className="button primary"
+                        type="submit"
+                        disabled={saving || pending.status === road.status}
+                      >
                         {t('Lưu', 'Save')}
                       </button>
                       <button
@@ -423,7 +434,13 @@ export const ObjectDetailView: React.FC<Props> = ({
                       <button
                         type="button"
                         className="text-button"
-                        onClick={() => setFailedFor(onRevertEdit(edit.id) ? null : objectId)}
+                        disabled={saving}
+                        onClick={async () => {
+                          setSaving(true);
+                          const saved = await onRevertEdit(edit.id);
+                          setSaving(false);
+                          setFailedFor(saved ? null : objectId);
+                        }}
                       >
                         {t('Hoàn tác', 'Undo')}
                       </button>

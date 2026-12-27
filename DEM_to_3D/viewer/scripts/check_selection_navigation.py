@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis
 
 
 def run(url, chrome, captures):
@@ -117,6 +118,7 @@ def run(url, chrome, captures):
                 photos=[dict(id=f'photo-{i}',name='Ảnh hiện trường',mime='image/jpeg',bytes=photo_bytes,width=160,height=160,preview=preview,sha256='a'*64,addedAt=stamp,exif={})])
             records.append(dict(id=f'qa-inbox-{i}',name=f'Ghi nhận đoạn đường {i+1}',role='reference',visible=True,source=dict(name='Browser regression fixture',format='coordinate',importedAt=stamp),feature=dict(type='Feature',geometry=dict(type='Point',coordinates=[104.045,21.76+i*.001]),properties=dict(dearSubmission=submission,dearObservation=observation))))
         page.evaluate('''records => {const stored=JSON.parse(localStorage.getItem('dear.gis.v2'));stored.records.push(...records);localStorage.setItem('dear.gis.v2',JSON.stringify(stored));}''', records)
+        adopt_legacy_gis(page)
         page.reload(wait_until='domcontentloaded')
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=45000)
         page.get_by_role('button', name='Ghi nhận gửi đến', exact=True).click()

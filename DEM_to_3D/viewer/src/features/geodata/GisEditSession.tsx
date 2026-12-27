@@ -227,6 +227,7 @@ export function GisEditSession({
         scenario: pending.packet
           ? {
               datasetVersion: pending.packet.datasetVersion,
+              crs: scenario?.crs ?? pending.packet.crs,
               communities: pending.packet.communities.map((c) => ({
                 ...c,
                 prio: scenario?.communities.find((v) => v.id === c.id)?.prio ?? 2

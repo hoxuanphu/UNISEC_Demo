@@ -60,6 +60,31 @@ function makeMemoryStorage(): Storage {
 }
 
 describe('local multi-report outbox (T09)', () => {
+  it('refuses to discard an SOS reconciled by another tab or a changed session', async () => {
+    const db = createMemoryDearDatabase();
+    const box = createLocalOutbox({ db });
+    for (const id of ['reconciled', 'old']) {
+      await box.enqueue({
+        id,
+        incidentVersion: 'v1',
+        ownerId: 'user',
+        sessionId: 'A',
+        idempotencyKey: id,
+        createdAt: new Date().toISOString(),
+        record: makeSosRecord(id, 'user')
+      });
+    }
+    const [old, reconciled] = await box
+      .list('v1', 'user')
+      .then((rows) => ['old', 'reconciled'].map((id) => rows.find((r) => r.id === id)!));
+    await createLocalOutbox({ db }).reconcileStale('reconciled', 'B');
+    expect(await box.discardStale(reconciled, () => 'B')).toBe('refused');
+    expect(await box.discardStale(old, () => 'A')).toBe('refused');
+    expect(await box.discardStale(old, () => '')).toBe('refused');
+    expect(await box.discardStale(old, () => 'B')).toBe('saved');
+    expect((await box.list('v1', 'user')).map((r) => r.id)).toEqual(['reconciled']);
+  });
+
   it('queues multiple SOS reports per resident and distinguishes queued from saved', async () => {
     const db = createMemoryDearDatabase();
     const outbox = createLocalOutbox({ db });

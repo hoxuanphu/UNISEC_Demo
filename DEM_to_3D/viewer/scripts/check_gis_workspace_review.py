@@ -4,6 +4,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from browser_preferences import use_vietnamese
 from gis_browser_actions import gis_display, gis_task, map_tool, select_scenario_community
+from gis_storage import adopt_legacy_gis
 
 
 def run(url, chrome=None, captures=None):
@@ -27,6 +28,7 @@ def run(url, chrome=None, captures=None):
             data.records = records;
             localStorage.setItem('dear.gis.v2', JSON.stringify(data));
         }''', records)
+        adopt_legacy_gis(page)
         page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)

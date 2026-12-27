@@ -4,6 +4,7 @@ import type { MeasureUnits } from '../core/results';
 import { measurementMessages } from '../locales';
 
 type Props = {
+  crs: string;
   mode: MeasureMode;
   units: MeasureUnits;
   onUnits: (units: MeasureUnits) => void;
@@ -13,8 +14,10 @@ type Props = {
   onLabels: (value: boolean) => void;
   locale: Locale;
 };
-export function MeasurementOptions({ mode, units, onUnits, snap, onSnap, labels, onLabels, locale }: Props) {
+export function MeasurementOptions({ crs, mode, units, onUnits, snap, onSnap, labels, onLabels, locale }: Props) {
   const m = measurementMessages[locale];
+  const zone = Number(crs.slice(-2));
+  const grid = `UTM ${zone}${crs.startsWith('EPSG:327') ? 'S' : 'N'}`;
   return (
     <div className="measure-options">
       {!['location', 'angle'].includes(mode) && (
@@ -57,7 +60,7 @@ export function MeasurementOptions({ mode, units, onUnits, snap, onSnap, labels,
       <dl className="measure-method">
         <div>
           <dt>{m.method}</dt>
-          <dd>{mode === 'location' ? 'WGS84' : m.utmPlanar}</dd>
+          <dd>{mode === 'location' ? 'WGS84' : m.utmPlanar.replace('{grid}', grid) + ` (${crs})`}</dd>
         </div>
         {mode === 'bearing' && (
           <div>

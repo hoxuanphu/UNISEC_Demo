@@ -4,6 +4,7 @@ from gis_browser_actions import map_tool
 import argparse
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis, read_gis
 
 
 def run(url, chrome, captures):
@@ -26,12 +27,13 @@ def run(url, chrome, captures):
           const r=d.records.find(r=>r.feature.properties.dearLandslideArea);
           r.name='Vết sạt đã rà soát bên sườn đường vào khu dân cư';
           localStorage.setItem('dear.gis.v2',JSON.stringify(d));
-          return JSON.stringify(d);
+          return d;
         }""")
+        adopt_legacy_gis(page)
         page.reload()
         expect(page.locator('.landslide-area')).to_have_count(47, timeout=30000)
         expect(page.locator('.map-2d .leaflet-image-layer').first).to_be_visible(timeout=30000)
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == saved
+        assert read_gis(page)['records'] == saved['records']
         page.get_by_role('button',name='Chú giải',exact=True).click()
         expect(page.locator('.map-legend')).to_contain_text('Vết sạt lở chưa rà soát')
         if captures:
@@ -68,7 +70,7 @@ def run(url, chrome, captures):
                 page.screenshot(path=str(captures / f'layers-{width}.png'))
             page.keyboard.press('Escape')
             expect(panel).to_have_count(0)
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == saved
+        assert read_gis(page)['records'] == saved['records']
         page.set_viewport_size({'width': 1440, 'height': 960})
         page.get_by_role('button', name='Cài đặt', exact=True).click()
         page.get_by_role('button', name='Tối', exact=True).click()

@@ -9,7 +9,7 @@ export const vi = {
   kinds: { point: 'Điểm', line: 'Đường', polygon: 'Vùng', rectangle: 'Chữ nhật', circle: 'Hình tròn', note: 'Ghi chú' },
   name: 'Tên',
   note: 'Nội dung ghi chú',
-  hintOutside: 'Điểm nằm ngoài phạm vi UTM 48N.',
+  hintOutside: 'Điểm nằm ngoài phạm vi UTM.',
   hintPoint: 'Chọn vị trí trên bản đồ.',
   hintLine: 'Chọn các điểm của đường, nhấn Enter để kết thúc.',
   hintPolygon: 'Chọn ít nhất 3 điểm, nhấn Enter để khép vùng.',

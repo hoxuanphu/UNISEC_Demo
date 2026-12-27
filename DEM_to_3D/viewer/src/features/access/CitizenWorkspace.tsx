@@ -61,6 +61,7 @@ import type { OverlayHit, ViewControls, BasemapState } from '../../features/map/
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { useTerrainWorkspace } from '../terrain/useTerrainWorkspace';
 import type { DemoIdentity } from './demoSession';
+import type { GisBootstrap } from '../geodata/publishedGis';
 import { useGeometrySession } from '../geodata/useGeometrySession';
 import { useIncidentWorkspace } from '../incident/useIncidentWorkspace';
 import { useMeasurementSession } from '../measurement';
@@ -88,6 +89,7 @@ type Props = {
   identity: DemoIdentity;
   onSignOut: () => void;
   runtime: ReturnType<typeof useTerrainWorkspace> & { packet: IncidentPacket };
+  gisBootstrap: GisBootstrap;
 };
 type MapSelection = { kind: 'area' | 'hazard' | 'localArea' | 'road' | 'place'; id: string } | null;
 const noRoads: RoadSegment[] = [];
@@ -98,7 +100,8 @@ export function CitizenWorkspace({
   onChangeLocale,
   identity,
   onSignOut,
-  runtime
+  runtime,
+  gisBootstrap
 }: Props): JSX.Element {
   const { isDrill: drillEnabled } = useRepositoryConnection();
   const m = accessMessages[locale];
@@ -106,7 +109,7 @@ export function CitizenWorkspace({
   const { packet, defaultTerrain, manifest, offline } = runtime;
   const hasLocalNetwork = Boolean(manifest?.roadNetwork);
   const snapshot = useIncidentWorkspace(packet, published.applied, scenarioEdits, published.at),
-    localGis = useGeometrySession({ prepared: runtime.fieldDataset });
+    localGis = useGeometrySession({ prepared: runtime.fieldDataset, bootstrap: gisBootstrap });
   const signals = useDrillSignals(packet.datasetVersion, localGis.records, false, identity.id);
   const gis = { ...localGis, records: signals.records };
   const [openSubmission, setOpenSubmission] = useState<string | null>(null);
@@ -799,16 +802,21 @@ export function CitizenWorkspace({
     >
       {drillEnabled && (signals.pendingItems.length > 0 || signals.queueError) && (
         <div className="drill-outbox" role="alert">
-          {signals.previousSession || signals.queueError ? (
+          {signals.previousSession ? (
             <>
               {t(
                 'SOS cũ chưa gửi. Kiểm tra lại vị trí trước khi tạo yêu cầu mới.',
                 'Unsent SOS from a previous session. Check your location before retrying.'
               )}
-              <button type="button" className="button" onClick={() => void signals.discard()}>
+              <button type="button" className="button" onClick={() => void signals.discardStale()}>
                 {t('Bỏ bản chờ cũ', 'Discard old draft')}
               </button>
             </>
+          ) : signals.queueError ? (
+            t(
+              'Không thể kiểm tra hàng đợi SOS. Hãy tải lại trang để thử lại.',
+              'Unable to check the SOS queue. Reload to retry.'
+            )
           ) : signals.activePendingCount > 1 ? (
             t(
               `${signals.activePendingCount} SOS đang chờ gửi · Trung tâm chưa xác nhận.`,
@@ -1273,7 +1281,7 @@ export function CitizenWorkspace({
                                     ownerId={identity.id}
                                     compact
                                     onSave={(value) =>
-                                      gis.annotate(record.id, value, {
+                                      gis.annotatePersisted(record.id, value, {
                                         [submissionKey]: {
                                           ...s,
                                           review: {

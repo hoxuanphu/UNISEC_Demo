@@ -52,8 +52,8 @@ export function ScenarioFeatureCard({
   onRename?: RenameScenario;
   onStartMove: () => void;
   onCancelMove: () => void;
-  onRecord: (change: ScenarioChange, note: string, name: string) => boolean;
-  onRevert: (id: string, note: string) => boolean;
+  onRecord: (change: ScenarioChange, note: string, name: string) => Promise<boolean>;
+  onRevert: (id: string, note: string) => Promise<boolean>;
   onPreviewPosition: (point: Point) => void;
   onPickPosition: () => void;
   onResponse?: () => void;
@@ -123,12 +123,12 @@ export function ScenarioFeatureCard({
             : t('Cập nhật nhãn bản đồ', 'Map label updated');
     return t(`Đổi tên ${c.from} thành ${c.to}`, `Renamed ${c.from} to ${c.to}`);
   };
-  const save = (change: ScenarioChange) => {
+  const save = async (change: ScenarioChange) => {
     if (change.kind !== 'status' && !note.trim()) {
       setError(t('Ghi lý do thay đổi.', 'Add a reason for the change.'));
       return;
     }
-    if (onRecord(change, note.trim(), name)) {
+    if (await onRecord(change, note.trim(), name)) {
       setReview(null);
       setNote('');
       setStatus(null);
@@ -386,7 +386,7 @@ export function ScenarioFeatureCard({
               setError(t('Chọn tình trạng mới.', 'Choose a new status.'));
               return;
             }
-            save({ kind: 'status', from: road.status, to: status });
+            return save({ kind: 'status', from: road.status, to: status });
           }}
         >
           <p>{name}</p>

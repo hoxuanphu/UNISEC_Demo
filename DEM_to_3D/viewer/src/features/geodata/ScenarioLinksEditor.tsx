@@ -19,7 +19,7 @@ export function ScenarioLinksEditor({
   target: ScenarioTarget;
   locale: Locale;
   readOnly: boolean;
-  onSave: (change: ScenarioChange, note: string) => boolean;
+  onSave: (change: ScenarioChange, note: string) => Promise<boolean>;
   onSelect: (target: ScenarioTarget) => void;
 }) {
   const t = translator(locale);
@@ -45,7 +45,7 @@ export function ScenarioLinksEditor({
   const linked = options.filter((item) => original.includes(item.id));
   const needle = query.trim().toLocaleLowerCase(locale);
   const filtered = options.filter((item) => !needle || pick(item.name).toLocaleLowerCase(locale).includes(needle));
-  const save = () => {
+  const save = async () => {
     // A moved report can reaffirm the same links after reviewing the new position.
     if (sameLinks(original, draft) && !hazard?.roadLinksNeedReview) {
       setEditing(false);
@@ -55,7 +55,7 @@ export function ScenarioLinksEditor({
       setError(t('Ghi căn cứ liên kết.', 'Add supporting evidence.'));
       return;
     }
-    if (onSave({ kind: 'links', from: original, to: draft }, note.trim())) setEditing(false);
+    if (await onSave({ kind: 'links', from: original, to: draft }, note.trim())) setEditing(false);
     else setError(t('Không lưu được liên kết.', 'Could not save links.'));
   };
   return (

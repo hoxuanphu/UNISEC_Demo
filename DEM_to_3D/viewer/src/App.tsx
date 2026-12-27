@@ -7,6 +7,7 @@ import { useDemoSession } from './features/access/demoSession';
 import { DemoSignIn } from './features/access/DemoSignIn';
 import { RepositoryProvider, resolveRepositoryMode } from './app/RepositoryProvider';
 import { WorkspaceStartup } from './app/WorkspaceStartup';
+import { GisReady } from './features/geodata/GisReady';
 import { useWorkspaceInteraction } from './app/useWorkspaceInteraction';
 import { useWorkspacePreferences } from './app/useWorkspacePreferences';
 import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
@@ -102,15 +103,15 @@ function ResponseEntry({
   const edits = useScenarioEdits(labels.packet, session.identity);
   const packet = labels.packet;
   const published = useScenarioRevision(runtime.packet?.datasetVersion ?? '');
-  if (!runtime.packet || !packet)
-    return (
-      <WorkspaceStartup
-        locale={preferences.locale}
-        failed={runtime.startupError}
-        failure={runtime.startupFailure}
-        onRetry={runtime.retry}
-      />
-    );
+  const startup = (
+    <WorkspaceStartup
+      locale={preferences.locale}
+      failed={runtime.startupError}
+      failure={runtime.startupFailure}
+      onRetry={runtime.retry}
+    />
+  );
+  if (!runtime.packet || !packet || !edits.ready) return startup;
   if (!session.identity || surface === 'signin')
     return (
       <DemoSignIn
@@ -120,28 +121,39 @@ function ResponseEntry({
         onSignIn={signIn}
       />
     );
+  const identity = session.identity;
   if (surface === 'citizen')
     return (
-      <CitizenShell
-        onChangeLocale={preferences.setLocale}
-        published={published.revision}
-        locale={preferences.locale}
-        identity={session.identity}
-        onSignOut={switchRole}
-        runtime={{ ...runtime, packet }}
-        scenarioEdits={edits.edits}
-      />
+      <GisReady key="citizen" prepared={runtime.fieldDataset} fallback={startup}>
+        {(gisBootstrap) => (
+          <CitizenShell
+            onChangeLocale={preferences.setLocale}
+            published={published.revision}
+            locale={preferences.locale}
+            identity={identity}
+            onSignOut={switchRole}
+            runtime={{ ...runtime, packet }}
+            gisBootstrap={gisBootstrap}
+            scenarioEdits={edits.edits}
+          />
+        )}
+      </GisReady>
     );
   if (surface === 'team')
     return (
-      <RescueTeamShell
-        locale={preferences.locale}
-        revision={published.revision}
-        scenarioEdits={edits.edits}
-        runtime={{ ...runtime, packet }}
-      />
+      <GisReady key="team" prepared={runtime.fieldDataset} fallback={startup}>
+        {(gisBootstrap) => (
+          <RescueTeamShell
+            locale={preferences.locale}
+            revision={published.revision}
+            scenarioEdits={edits.edits}
+            runtime={{ ...runtime, packet }}
+            gisBootstrap={gisBootstrap}
+          />
+        )}
+      </GisReady>
     );
-  const rename = (type: ScenarioTargetType, id: string, names: [string, string]) => {
+  const rename = async (type: ScenarioTargetType, id: string, names: [string, string]) => {
     const current = edits.packet ?? packet;
     const feature = (
       type === 'community'
@@ -161,16 +173,21 @@ function ResponseEntry({
     });
   };
   return (
-    <CoordinatorShell
-      revision={published.revision}
-      onReportRevision={published.change}
-      identity={session.identity}
-      onSignOut={switchRole}
-      onRename={rename}
-      scenarioEdits={edits}
-      preferences={preferences}
-      interaction={interaction}
-      runtime={{ ...runtime, packet }}
-    />
+    <GisReady key="coordinator" prepared={runtime.fieldDataset} fallback={startup}>
+      {(gisBootstrap) => (
+        <CoordinatorShell
+          revision={published.revision}
+          onReportRevision={published.change}
+          identity={identity}
+          onSignOut={switchRole}
+          onRename={rename}
+          scenarioEdits={edits}
+          preferences={preferences}
+          interaction={interaction}
+          runtime={{ ...runtime, packet }}
+          gisBootstrap={gisBootstrap}
+        />
+      )}
+    </GisReady>
   );
 }

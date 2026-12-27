@@ -1,9 +1,11 @@
 """Emergency notification, controlled travel guidance and resident route proposals."""
 import argparse
+import json
 import math
 import re
 from pathlib import Path
 from playwright.sync_api import expect,sync_playwright
+from gis_storage import read_local_ops, write_local_ops
 
 
 def run(url,chrome=None,captures=None):
@@ -56,7 +58,10 @@ def run(url,chrome=None,captures=None):
    admin.bring_to_front();expect(tracked).not_to_have_attribute('data-motion','moving');assert math.dist(origin,point(tracked))<1
    mobile.bring_to_front();mobile.locator('.citizen-official-guidance').get_by_role('button',name='Start',exact=True).click()
    # Advance the current instruction's clock to exercise arrival without a long wait.
-   mobile.evaluate('''()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('dear.resident-guidance.v1:'));const entries=JSON.parse(localStorage.getItem(key));for(const entry of entries)if(entry.recipientId==='GPS-AP01'){entry.startedAt=Date.now()-86400000;delete entry.pausedAt;}localStorage.setItem(key,JSON.stringify(entries));window.dispatchEvent(new Event('dear:guidance-changed'));}''')
+   key,text=read_local_ops(mobile,'dear.resident-guidance.v1:')[0];entries=json.loads(text)
+   for entry in entries:
+    if entry['recipientId']=='GPS-AP01':entry['startedAt']-=86400000;entry.pop('pausedAt',None)
+   write_local_ops(mobile,key,json.dumps(entries))
    expect(own).to_have_attribute('data-motion','arrived');admin.bring_to_front();expect(tracked).to_have_attribute('data-motion','arrived')
    mobile.bring_to_front();mobile.get_by_role('button',name='My location',exact=True).click()
    expect(mobile.locator('.citizen-official-guidance')).to_be_visible();expect(own).not_to_have_attribute('data-motion','moving')

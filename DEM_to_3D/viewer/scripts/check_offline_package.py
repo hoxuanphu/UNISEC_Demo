@@ -67,6 +67,20 @@ def run(archive, chrome):
                 assert not errors, errors
                 external = [request for request in requests if request.startswith(('http:', 'https:')) and not request.startswith(base)]
                 assert not external, external
+                # Even with connectivity and a forced Drill URL, the package
+                # configuration must prevent all requests to the Drill API.
+                online = use_vietnamese(browser.new_context())
+                online.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base + '/') else route.abort())
+                drill = []
+                online.on('request', lambda request: drill.append(request.url) if '/api/drill' in request.url else None)
+                forced = use_vietnamese(online.new_page())
+                forced.on('pageerror', lambda error: errors.append(str(error)))
+                forced.goto(base + '/?drill=1&map=2d&demoRole=manager')
+                expect(forced.locator('.map-pin:visible').first).to_be_visible(timeout=30000)
+                assert forced.evaluate('navigator.onLine')
+                forced.wait_for_timeout(5000)  # Observe multiple polling intervals.
+                assert not drill, drill
+                assert not errors, errors
                 browser.close()
         finally:
             server.shutdown(); server.server_close(); thread.join()

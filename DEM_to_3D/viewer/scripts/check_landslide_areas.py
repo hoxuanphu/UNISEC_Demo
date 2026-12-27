@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis, read_gis
 
 
 def click_exposed_area(page, selector):
@@ -32,9 +33,10 @@ def run(url, chrome, captures):
         page.goto(url + '/?offline=1&map=2d&demoRole=manager')
         expect(page.locator('.map-pin:visible').first).to_be_visible(timeout=30000)
         page.evaluate("const d=JSON.parse(localStorage.getItem('dear.gis.v2'));d.records=[];localStorage.setItem('dear.gis.v2',JSON.stringify(d))")
+        adopt_legacy_gis(page)
         page.reload()
         expect(page.locator('.map-pin:visible').first).to_be_visible(timeout=30000)
-        baseline = page.evaluate("localStorage.getItem('dear.gis.v2')")
+        baseline = read_gis(page)
         map_tool(page, 'Dữ liệu GIS').click()
         workspace = page.locator('.geodata-workspace')
         tasks = workspace.locator('.geodata-task-nav')
@@ -77,14 +79,14 @@ def run(url, chrome, captures):
             dialog = page.get_by_role('dialog', name='Áp dụng thay đổi GIS?', exact=True)
             dialog.get_by_role('button', name='Áp dụng', exact=True).click()
             expect(dialog).to_have_count(0)
-            return json.loads(page.evaluate("localStorage.getItem('dear.gis.v2')"))
+            return read_gis(page)
         editor = draw('Khoanh vùng nguy cơ')
         # A new outline may remain in draft, but cannot publish without its mapping basis.
         workspace.get_by_role('button', name='Áp dụng thay đổi', exact=True).click()
         review = page.get_by_role('dialog', name='Áp dụng thay đổi GIS?', exact=True)
         review.get_by_role('button', name='Áp dụng', exact=True).click()
         expect(review).to_contain_text('Chọn nguồn và ghi căn cứ')
-        assert page.evaluate("localStorage.getItem('dear.gis.v2')") == baseline
+        assert read_gis(page) == baseline
         review.get_by_role('button', name='Hủy', exact=True).click()
         editor.get_by_label('Phản ánh người dân', exact=True).check()
         editor.get_by_label('Căn cứ khoanh vùng', exact=True).fill('TEST: Residents reported new ground cracks and cracking sounds on the slope. Extent is provisional.')

@@ -5,6 +5,7 @@ import argparse
 import tempfile
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis, read_gis
 
 
 def audit_text(page):
@@ -82,9 +83,10 @@ def run(url, chrome):
             feature:{type:'Feature',properties:{},geometry:{type:'Point',coordinates:[104.052,21.758]}}});
           localStorage.setItem('dear.gis.v2',JSON.stringify(data));
         }''',long_name)
+        adopt_legacy_gis(page)
         page.reload()
         expect(page.locator('.incident-overview-heading')).to_be_visible(timeout=30000)
-        baseline=page.evaluate("localStorage.getItem('dear.gis.v2')")
+        baseline=read_gis(page)
         map_tool(page, 'Dữ liệu GIS').click()
         workspace=page.locator('.geodata-workspace')
         expect(workspace.locator('.geodata-task-nav').get_by_role('button',name='Dữ liệu',exact=True)).to_have_attribute('aria-pressed','true')
@@ -119,7 +121,7 @@ def run(url, chrome):
         expect(workspace.locator('.geodata-data-tools, .geodata-tabs')).to_have_count(0)
         workspace.locator('.geodata-export > details > summary').click()
         expect(workspace.locator('.geodata-export').get_by_role('button',name='GeoJSON',exact=True)).to_be_visible()
-        assert baseline==page.evaluate("localStorage.getItem('dear.gis.v2')"), 'Viewing and filtering changed saved records'
+        assert baseline==read_gis(page), 'Viewing and filtering changed saved records'
         page.screenshot(path=str(Path(tempfile.gettempdir())/'dear-gis-layout-light.png'))
         page.get_by_role('button',name='Đóng dữ liệu GIS',exact=True).click()
         page.get_by_role('button',name='Cài đặt',exact=True).click()

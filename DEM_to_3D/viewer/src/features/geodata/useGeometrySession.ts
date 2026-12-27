@@ -1,12 +1,12 @@
 import type { FieldDataset } from '../landslides/fieldDataset';
 import {
-  loadGisSession,
-  preparedSources,
+  loadGisBootstrap,
   gisValueKey,
   publishedGisKey,
   readPublishedGisAsync,
   subscribeGisSync,
-  writePublishedRecordsAsync
+  writePublishedRecordsAsync,
+  type GisBootstrap
 } from './publishedGis';
 import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../../domain/landslides/landslideAreas';
 import { validateGeometryBudget } from '../../geo/vector/geometryBudget';
@@ -33,10 +33,12 @@ export function useGeometrySession(
     initialRecords?: GeometryRecord[];
     initialSelectedId?: string | null;
     prepared?: FieldDataset;
+    /** Records loaded before mounting, so no decision is made from an empty workspace. */
+    bootstrap?: GisBootstrap;
   } = {}
 ) {
-  const [initial] = useState(() => options.initialRecords ?? []);
-  const [ready, setReady] = useState(Boolean(options.draft));
+  const [initial] = useState(() => options.initialRecords ?? options.bootstrap?.records ?? []);
+  const [ready, setReady] = useState(Boolean(options.draft || options.bootstrap));
   const synced = useRef(initial);
   const pending = useRef(0);
   const write = (next: GeometryRecord[]) => {
@@ -56,15 +58,27 @@ export function useGeometrySession(
           setHistoryVersion((value) => value + 1);
         }
       })
-      .catch(() => {
-        if (alive.current) setError(new GeometryError('storage'));
+      .catch(async () => {
+        if (!alive.current) return;
+        setError(new GeometryError('storage'));
+        // Show what is really stored; an unsaved change must not look saved until the next reload.
+        if (synced.current !== next) return;
+        const stored = await readPublishedGisAsync().catch(() => null);
+        if (!stored || !alive.current || synced.current !== next) return;
+        synced.current = stored.records;
+        latest.current = stored.records;
+        past.current = [];
+        future.current = [];
+        setRecords(stored.records);
+        setSelectedId((id) => (stored.records.some((record) => record.id === id) ? id : null));
+        setHistoryVersion((value) => value + 1);
       })
       .finally(() => {
         pending.current--;
       });
   };
   const [records, setRecords] = useState(initial);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<unknown>(() => (options.bootstrap?.failed ? new GeometryError('storage') : null));
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(() => options.initialSelectedId ?? null);
   const [viewRequest, setViewRequest] = useState({
@@ -138,16 +152,12 @@ export function useGeometrySession(
         .catch(() => {
           if (active) setError(new GeometryError('storage'));
         });
-    void loadGisSession(options.prepared)
-      .then((snapshot) => applySnapshot(snapshot.records))
-      .catch(() => {
-        if (!active) return;
-        if (options.prepared) applySnapshot(preparedSources(options.prepared).flatMap((source) => source.records));
-        setError(new GeometryError('storage'));
-      })
-      .finally(() => {
-        if (active) setReady(true);
-      });
+    void loadGisBootstrap(options.prepared).then((loaded) => {
+      if (!active) return;
+      applySnapshot(loaded.records);
+      if (loaded.failed) setError(new GeometryError('storage'));
+      setReady(true);
+    });
     const sync = (event: StorageEvent) => {
       if (event.key === publishedGisKey) reload();
     };
@@ -175,14 +185,24 @@ export function useGeometrySession(
     setError(null);
     fit();
   };
+  /** Commits first and shows the result after; rejects when nothing was stored. */
+  const writePersisted = async (base: GeometryRecord[], next: GeometryRecord[]) => {
+    validateGeometryStorageBudget(next);
+    pending.current++;
+    try {
+      const committed = await writePublishedRecordsAsync(next, base);
+      if (!alive.current) return false;
+      synced.current = committed;
+      commit(committed);
+      return true;
+    } finally {
+      pending.current--;
+    }
+  };
   // Reports may only be acknowledged after their IndexedDB transaction commits.
   const addPersisted = async (additions: GeometryRecord[]) => {
     const base = latest.current;
-    const next = addGeometryRecords(base, additions);
-    const committed = await writePublishedRecordsAsync(next, base);
-    if (!alive.current) return;
-    synced.current = committed;
-    commit(committed);
+    if (!(await writePersisted(base, addGeometryRecords(base, additions)))) return;
     setSelectedId(additions[0]?.id ?? null);
     setError(null);
     fit();
@@ -264,21 +284,53 @@ export function useGeometrySession(
     if (selectedId === id) setSelectedId(null);
     return true;
   };
+  const annotated = (id: string, observation: FieldObservation, properties: Record<string, unknown>) => {
+    const target = latest.current.find((record) => record.id === id);
+    if (!target) return null;
+    const edited = annotateRecord(
+      {
+        ...target,
+        feature: {
+          ...target.feature,
+          properties: { ...target.feature.properties, ...properties }
+        }
+      },
+      observation
+    );
+    return latest.current.map((record) => (record.id === id ? edited : record));
+  };
+  /** Report edits outside a draft: true only once the change is stored. */
+  const annotatePersisted = async (
+    id: string,
+    observation: FieldObservation,
+    properties: Record<string, unknown> = {}
+  ): Promise<boolean> => {
+    try {
+      const next = annotated(id, observation, properties);
+      if (!next) return false;
+      await writePersisted(latest.current, next);
+      setError(null);
+      return true;
+    } catch {
+      if (alive.current) setError(new GeometryError('storage'));
+      return false;
+    }
+  };
+  const removePersisted = async (id: string): Promise<boolean> => {
+    try {
+      await writePersisted(latest.current, removeWithFieldAreas(latest.current, id));
+      if (selectedId === id) setSelectedId(null);
+      setError(null);
+      return true;
+    } catch {
+      if (alive.current) setError(new GeometryError('storage'));
+      return false;
+    }
+  };
   const annotate = (id: string, observation: FieldObservation, properties: Record<string, unknown> = {}): boolean => {
     try {
-      const target = latest.current.find((record) => record.id === id);
-      if (!target) return false;
-      const edited = annotateRecord(
-        {
-          ...target,
-          feature: {
-            ...target.feature,
-            properties: { ...target.feature.properties, ...properties }
-          }
-        },
-        observation
-      );
-      const next = latest.current.map((record) => (record.id === id ? edited : record));
+      const next = annotated(id, observation, properties);
+      if (!next) return false;
       validateGeometryStorageBudget(next);
       // Fail before changing the map if storage cannot retain the observation and photo previews.
       write(next);
@@ -290,21 +342,29 @@ export function useGeometrySession(
       return false;
     }
   };
+  const patchProperties = (id: string, properties: Record<string, unknown>) => {
+    const base = latest.current;
+    if (!base.some((r) => r.id === id)) return null;
+    return base.map((r) =>
+      r.id === id ? { ...r, feature: { ...r.feature, properties: { ...r.feature.properties, ...properties } } } : r
+    );
+  };
+  const updatePropertiesPersisted = async (id: string, properties: Record<string, unknown>) => {
+    const next = patchProperties(id, properties);
+    if (!next || options.draft) return false;
+    try {
+      if (!(await writePersisted(latest.current, next))) return false;
+      setError(null);
+      return true;
+    } catch {
+      setError(new GeometryError('storage'));
+      return false;
+    }
+  };
   const updateProperties = (id: string, properties: Record<string, unknown>): boolean => {
     try {
-      const target = latest.current.find((r) => r.id === id);
-      if (!target) return false;
-      const next = latest.current.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              feature: {
-                ...r.feature,
-                properties: { ...r.feature.properties, ...properties }
-              }
-            }
-          : r
-      );
+      const next = patchProperties(id, properties);
+      if (!next) return false;
       validateGeometryStorageBudget(next);
       write(next);
       commit(next);
@@ -354,9 +414,12 @@ export function useGeometrySession(
     accept,
     ready,
     addPersisted,
+    annotatePersisted,
+    removePersisted,
     draft: !!options.draft,
     batch,
     updateProperties,
+    updatePropertiesPersisted,
     annotate,
     records,
     selectedId,

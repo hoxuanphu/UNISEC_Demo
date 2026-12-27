@@ -11,7 +11,7 @@ export const en: DrawingMessages = {
   kinds: { point: 'Point', line: 'Line', polygon: 'Area', rectangle: 'Rectangle', circle: 'Circle', note: 'Note' },
   name: 'Name',
   note: 'Note text',
-  hintOutside: 'Point is outside the UTM 48N area.',
+  hintOutside: 'Point is outside the UTM area.',
   hintPoint: 'Select a position on the map.',
   hintLine: 'Select the points of the line, press Enter to finish.',
   hintPolygon: 'Select at least 3 points, press Enter to close the area.',

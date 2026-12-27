@@ -19,6 +19,22 @@ export async function loadGisSession(source?: PreparedGeometrySource) {
   if (result.status === 'source-changed') throw new Error('GIS_CONFLICT');
   return readPublishedGisAsync();
 }
+export type GisBootstrap = { records: GeometryRecord[]; failed: boolean };
+/** Records a workspace starts from. When the installation cannot be written, records that
+ * were already saved stay visible next to the prepared ones instead of being hidden by them. */
+export async function loadGisBootstrap(source?: PreparedGeometrySource): Promise<GisBootstrap> {
+  try {
+    return { records: (await loadGisSession(source)).records, failed: false };
+  } catch {
+    let saved: PublishedGis = { schema: 'dear-gis/v2', records: [], scenarios: {} };
+    try {
+      saved = await readPublishedGisAsync();
+    } catch {
+      /* Unreadable storage leaves only the prepared records. */
+    }
+    return { records: (source ? withPreparedRecords(source, saved) : saved).records, failed: true };
+  }
+}
 /** JSON object field order is not a data change; feature/edit array order still is. */
 export function gisValueKey(value: unknown): string {
   return JSON.stringify(value, (_key, item) =>

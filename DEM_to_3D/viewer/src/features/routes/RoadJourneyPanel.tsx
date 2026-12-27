@@ -57,7 +57,7 @@ export function RoadJourneyPanel({
     onDispatchOption: (option: RescueApproachOption) => void;
     onDismiss: () => void;
   };
-  onSaveRoute?: (name: string) => boolean;
+  onSaveRoute?: (name: string) => Promise<boolean>;
   onLoadSavedRoute?: (record: GeometryRecord) => void;
   onToggleSavedRoute?: (id: string, visible: boolean) => void;
   onDeleteSavedRoute?: (id: string) => void;
@@ -628,9 +628,9 @@ export function RoadJourneyPanel({
               (!rescuePlanning || rescuePlanning.options.some((o) => o.id === rescuePlanning.selectedId && o.safe)) && (
                 <form
                   className="journey-save-form"
-                  onSubmit={(event) => {
+                  onSubmit={async (event) => {
                     event.preventDefault();
-                    const saved = onSaveRoute(routeName.trim() || defaultRouteName);
+                    const saved = await onSaveRoute(routeName.trim() || defaultRouteName);
                     if (saved) setRouteName('');
                   }}
                 >

@@ -193,9 +193,9 @@ export function ReportInbox({
                     submission={submission}
                     reviewer={identity.name}
                     locale={locale}
-                    onSave={(review) =>
+                    onSave={async (review) =>
                       identity.role === 'manager' &&
-                      session.updateProperties(record.id, {
+                      session.updatePropertiesPersisted(record.id, {
                         [submissionKey]: { ...submission, review }
                       })
                     }

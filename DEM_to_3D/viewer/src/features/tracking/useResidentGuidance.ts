@@ -45,10 +45,10 @@ export function useResidentGuidance(
   const { ops } = useRepositories();
   const networkId = network?.source.sha256 ?? '';
   const store = useMemo(() => ops.guidance(networkId, decodeGuidance), [ops, networkId]);
-  const { value: entries } = useRecord(store);
+  const { value: entries, loading } = useRecord(store);
   const seed = useMemo(
-    () => (network && recipientId && bases.length ? initialGuidance(network, recipientId, bases) : null),
-    [network, recipientId, bases]
+    () => (!loading && network && recipientId && bases.length ? initialGuidance(network, recipientId, bases) : null),
+    [loading, network, recipientId, bases]
   );
   const savedEntry = latestFor(entries, recipientId);
   // The prepared instruction stays available when it cannot be saved.
@@ -105,5 +105,5 @@ export function useResidentGuidance(
       if (result !== 'saved') opened.current = '';
     });
   }, [networkId, routeId, options.restartOnOpen, restart]);
-  return { entry, route, issue, start, pause, restart };
+  return { entry, route, issue, start, pause, restart, loading };
 }

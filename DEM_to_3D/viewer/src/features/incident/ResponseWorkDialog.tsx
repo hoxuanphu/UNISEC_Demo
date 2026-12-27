@@ -1,5 +1,5 @@
 import { translator } from '../../shared/i18n/translate';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import type { Locale } from '../../types/dear';
 import { UiIcon } from '../../shared/ui/UiIcon';
@@ -36,8 +36,8 @@ export function ResponseWorkDialog({
   initialTaskId: string | null;
   onRecord: (task: ResponseWork, status: WorkStatus, note: string, owner: string) => void;
   /** Records a finished check against the road or hazard; absent when data cannot change here. */
-  onVerifyRoad?: (roadId: string, status: 'open' | 'blocked', note: string) => boolean;
-  onVerifyHazard?: (hazardId: string, confirmed: boolean, note: string) => boolean;
+  onVerifyRoad?: (roadId: string, status: 'open' | 'blocked', note: string) => Promise<boolean>;
+  onVerifyHazard?: (hazardId: string, confirmed: boolean, note: string) => Promise<boolean>;
   onInspect: (id: string) => void;
   onReport: () => void;
   onClose: () => void;
@@ -54,6 +54,7 @@ export function ResponseWorkDialog({
     ),
     [filter, setFilter] = useState('open');
   const [error, setError] = useState(false);
+  const submitting = useRef(false);
   const active = tasks.find((task) => task.id === selected);
   const state = active ? workState(active, entries) : null;
   const rows = tasks.filter((task) => filter === 'all' || workState(task, entries).status !== 'done');
@@ -184,7 +185,9 @@ export function ResponseWorkDialog({
                   locale={locale}
                   readOnly={readOnly}
                   onInvalid={() => setError(true)}
-                  onSubmit={(status, note, owner, outcome) => {
+                  onSubmit={async (status, note, owner, outcome) => {
+                    if (submitting.current) return;
+                    submitting.current = true;
                     try {
                       // A finished road check settles the road: the work log and road status agree.
                       const [kind, id] = [
@@ -194,15 +197,17 @@ export function ResponseWorkDialog({
                       const saved = !outcome
                         ? true
                         : kind === 'road'
-                          ? onVerifyRoad?.(id, outcome as 'open' | 'blocked', note.trim())
+                          ? await onVerifyRoad?.(id, outcome as 'open' | 'blocked', note.trim())
                           : kind === 'hazard'
-                            ? onVerifyHazard?.(id, outcome === 'confirmed', note.trim())
+                            ? await onVerifyHazard?.(id, outcome === 'confirmed', note.trim())
                             : true;
                       if (!saved) throw new Error('Check result not saved');
                       onRecord(active, status, note, owner);
                       setError(false);
                     } catch {
                       setError(true);
+                    } finally {
+                      submitting.current = false;
                     }
                   }}
                   error={error}

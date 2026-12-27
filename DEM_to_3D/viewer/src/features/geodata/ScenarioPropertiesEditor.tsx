@@ -15,7 +15,7 @@ export function ScenarioPropertiesEditor({
   type: ScenarioTargetType;
   locale: Locale;
   landingSite?: boolean;
-  onSave: (change: ScenarioChange, note: string) => boolean;
+  onSave: (change: ScenarioChange, note: string) => Promise<boolean>;
 }) {
   const t = translator(locale);
   const [draft, setDraft] = useState(value),
@@ -115,8 +115,8 @@ export function ScenarioPropertiesEditor({
           confirmLabel={t('Cập nhật', 'Update')}
           onCancel={() => setReview(false)}
           error={error}
-          onConfirm={() => {
-            if (onSave({ kind: 'properties', from: value, to: draft }, note.trim())) {
+          onConfirm={async () => {
+            if (await onSave({ kind: 'properties', from: value, to: draft }, note.trim())) {
               setReview(false);
               setNote('');
               setError('');

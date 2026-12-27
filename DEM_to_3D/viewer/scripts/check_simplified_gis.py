@@ -6,6 +6,7 @@ import argparse, base64, hashlib, json, uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from map_wait import settled_box
+from gis_storage import adopt_legacy_gis
 
 def run(url, chrome, heic, captures):
     source={'name':'field.kml','format':'KML','importedAt':'2026-10-12T00:00:00Z'}
@@ -26,7 +27,7 @@ def run(url, chrome, heic, captures):
           localStorage.setItem('dear.geodata.v1',JSON.stringify(records));
           const data=JSON.parse(localStorage.getItem('dear.gis.v2'));
           if(data){data.records=records;localStorage.setItem('dear.gis.v2',JSON.stringify(data));}
-        }''',records);page.reload()
+        }''',records);adopt_legacy_gis(page);page.reload()
         map_tool(page, 'Dữ liệu GIS').click()
         gis_task(page)
         expect(page.locator('.app-header')).to_be_visible()

@@ -134,6 +134,7 @@ def run(url: str, chrome: str | None):
         expect(quota_page.locator(".map-pin:visible").first).to_be_visible(timeout=30000)
         wait_for_idb_verified(quota_page)
 
+        stale = tab2.evaluate("JSON.parse(localStorage.getItem('dear.gis.v2'))")
         # Simulate localStorage hitting quota during publish of Record A.
         quota_page.evaluate("""() => {
           window.__origSetItem = Storage.prototype.setItem;
@@ -158,22 +159,41 @@ def run(url: str, chrome: str | None):
         after_a = read_idb_state(quota_page)
         assert any(r["name"] == "Bản ghi A khi hết quota" for r in after_a["gisLayers"]), "Record A missing after quota publish"
         # Restore localStorage writes, then add Record B through normal resident/non-draft path (Citizen -> gis.add).
-        quota_page.evaluate("Storage.prototype.setItem = window.__origSetItem;")
+        quota_page.evaluate("() => { Storage.prototype.setItem = window.__origSetItem; }")
         citizen_page = use_vietnamese(context.new_page())
         citizen_page.on("pageerror", lambda err: errors.append(str(err)))
-        citizen_page.goto(url + "/?offline=1&map=2d&demoRole=resident")
+        citizen_page.goto(url + "/?offline=1&map=2d")
+        citizen_page.get_by_role("button", name="Vào ứng dụng", exact=True).click()
         expect(citizen_page.locator(".citizen-workspace")).to_be_visible(timeout=30000)
-        citizen_page.get_by_role("button", name="Báo sự cố", exact=True).click()
-        citizen_page.get_by_label("Vĩ độ", exact=False).fill("21.67300")
-        citizen_page.get_by_label("Kinh độ", exact=False).fill("104.00500")
         citizen_page.get_by_role("button", name="Gửi ghi nhận", exact=True).click()
-        time.sleep(0.5)
+        form = citizen_page.locator(".citizen-report-form")
+        form.get_by_role("textbox").first.fill("Bản ghi B sau khi có chỗ trống")
+        village = form.locator(".citizen-position select")
+        village.select_option(village.locator("option").nth(1).get_attribute("value"))
+        form.get_by_role("button", name="Gửi ghi nhận", exact=True).click()
+        expect(citizen_page.locator(".citizen-submission")).to_have_count(1)
 
         after_b = read_idb_state(quota_page)
         assert any(r["name"] == "Bản ghi A khi hết quota" for r in after_b["gisLayers"]), (
             "FE-F01 regression: Record A was lost after localStorage recovered and Record B was written!"
         )
-        assert len(after_b["fieldReports"]) >= 1, "Record B field report missing from IndexedDB"
+        notes = [r["feature"]["properties"]["dearObservation"]["note"] for r in after_b["fieldReports"]]
+        assert "Bản ghi B sau khi có chỗ trống" in notes, "Record B field report missing from IndexedDB"
+        # The mirror catches up once the device has room again.
+        mirror = citizen_page.evaluate("JSON.parse(localStorage.getItem('dear.gis.v2')).records.map(r => r.name)")
+        assert "Bản ghi A khi hết quota" in mirror, mirror
+
+        # A legacy tab still holds the pre-quota snapshot. Its extra point must
+        # never replace newer layers or reports on the next migration.
+        tab2.evaluate("""snapshot => {
+            snapshot.records.push({...snapshot.records[0], id: 'stale-tab-point', name: 'Stale tab'});
+            localStorage.setItem('dear.gis.v2', JSON.stringify(snapshot));
+        }""", stale)
+        quota_page.reload()
+        expect(quota_page.locator(".map-pin:visible").first).to_be_visible(timeout=30000)
+        restored = wait_for_idb_verified(quota_page)
+        for store in ("gisLayers", "fieldReports"):
+            assert restored[store] == after_b[store], f"Stale mirror changed {store}"
 
         assert not errors, errors
         browser.close()

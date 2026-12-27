@@ -49,6 +49,7 @@ export interface LocalReportOutbox {
   enqueue(item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult>;
   list(incidentVersion: string, ownerId: string): Promise<ReportOutboxItem[]>;
   discard(id: string): Promise<SaveResult>;
+  discardStale(expected: ReportOutboxItem, activeSession: () => string): Promise<SaveResult>;
   reconcileStale(id: string, activeSessionId: string): Promise<SaveResult>;
   flush(
     incidentVersion: string,
@@ -148,6 +149,33 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
     async discard(id) {
       try {
         await db.transaction(['outbox'], 'readwrite', (tx) => tx.store('outbox').delete(id));
+        broadcastOutboxSync();
+        return 'saved';
+      } catch {
+        return 'failed';
+      }
+    },
+
+    async discardStale(expected, activeSession) {
+      try {
+        const deleted = await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const store = tx.store('outbox');
+          const current = await store.get<OutboxStoredRow>(expected.id);
+          const session = activeSession();
+          if (
+            !session ||
+            !current ||
+            current.sessionId === session ||
+            current.sessionId !== expected.sessionId ||
+            current.ownerId !== expected.ownerId ||
+            current.incidentVersion !== expected.incidentVersion ||
+            current.idempotencyKey !== expected.idempotencyKey
+          )
+            return false;
+          await store.delete(expected.id);
+          return true;
+        });
+        if (!deleted) return 'refused';
         broadcastOutboxSync();
         return 'saved';
       } catch {

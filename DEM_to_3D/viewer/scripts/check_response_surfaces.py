@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from gis_storage import adopt_legacy_gis
 
 
 def run(url, chrome=None, captures=None):
@@ -22,6 +23,7 @@ def run(url, chrome=None, captures=None):
     for(let i=0;i<2;i++)data.records.push({id:'surface-help-'+i,name:'Needs rescue GN-'+i,role:'reference',visible:true,source:{name:'Resident app',format:'coordinate',importedAt:at},feature:{type:'Feature',geometry:{type:'Point',coordinates},properties:{dearObservation:{schema:'field-observation/v1',kind:'help',note:'',observedAt:at,observer:'Resident '+i,accuracyM:null,status:'unreviewed',updatedAt:at,photos:[]},dearSubmission:{schema:'field-submission/v1',authorId:'surface-person-'+i,authorName:'Resident '+i,role:'resident',homeCommunityId:null,submittedAt:at,locationSource:'map',review:{status:'pending',note:'',reviewer:'',reviewedAt:''}}}}});
     localStorage.setItem('dear.gis.v2',JSON.stringify(data));
    }""")
+   adopt_legacy_gis(page)
    page.goto(url+'/?offline=1&map=2d&demoRole=manager&lang=en&gisPoint=surface-help-0')
    detail=page.locator('#response-details');expect(detail.get_by_role('heading',name='Resident 0',exact=True)).to_be_visible(timeout=30000)
    expect(detail.get_by_role('button',name='Dispatch team',exact=True)).to_be_visible()

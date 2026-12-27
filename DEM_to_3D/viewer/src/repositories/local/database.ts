@@ -135,7 +135,11 @@ export function openDearDatabase(options: { indexedDB?: IDBFactory; name?: strin
           return {
             get: <V = unknown>(key: string) => requestPromise<V | undefined>(os.get(key) as IDBRequest<V | undefined>),
             getAll: <V = unknown>() => requestPromise<V[]>(os.getAll() as IDBRequest<V[]>),
-            put: (value: Record<string, unknown>) => requestPromise(os.put(value)) as unknown as Promise<void>,
+            // A synchronous put error must join the same Promise.all as preceding clears.
+            // Otherwise their abort errors escape the transaction's error handler.
+            put: async (value: Record<string, unknown>) => {
+              await requestPromise(os.put(value));
+            },
             delete: (key: string) => requestPromise(os.delete(key)) as unknown as Promise<void>,
             clear: () => requestPromise(os.clear()) as unknown as Promise<void>
           };
