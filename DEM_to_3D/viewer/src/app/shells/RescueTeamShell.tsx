@@ -31,7 +31,10 @@ export function RescueTeamShell({ locale, revision, scenarioEdits, runtime }: Re
   const workspaceCrs = manifest?.crs ?? packet.crs;
   const localGis = useGeometrySession({ prepared: fieldDataset });
   const signals = useDrillSignals(packet.datasetVersion, localGis.records, true);
-  const surveyAreas = useMemo(() => surveyConditionAreas(signals.records), [signals.records]);
+  const surveyAreas = useMemo(
+    () => surveyConditionAreas(signals.records, workspaceCrs),
+    [signals.records, workspaceCrs]
+  );
   const snapshot = useIncidentWorkspace(packet, revision.applied, scenarioEdits, revision.at, surveyAreas);
   const localNetwork = useLocalNetwork(manifest?.roadNetwork?.url, signals.records, workspaceCrs);
   const network = localNetwork.network;
@@ -50,10 +53,11 @@ export function RescueTeamShell({ locale, revision, scenarioEdits, runtime }: Re
       approachBarriers(
         network,
         signals.records,
-        collectReportedLandslidePoints(snapshot.hazards, signals.records, presence?.clusters)
+        collectReportedLandslidePoints(snapshot.hazards, signals.records, presence?.clusters, workspaceCrs),
+        workspaceCrs
       ),
-    [network, signals.records, snapshot.hazards, presence]
+    [network, signals.records, snapshot.hazards, presence, workspaceCrs]
   );
   const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
-  return <DrillMission team locale={locale} mission={rescueDispatch} />;
+  return <DrillMission team locale={locale} mission={rescueDispatch} crs={workspaceCrs} />;
 }

@@ -13,7 +13,20 @@ import { addAreaRoadSections } from '../landslides/leafletAreaRoads';
 import type { RoadSegment } from '../../types/dear';
 import { fieldAreaOwner } from './fieldAreas';
 import { useEffect, useMemo, useRef } from 'react';
-import { leaflet as L, type LeafletGeoJSON, type LeafletMap, type LeafletPolygon } from '../../map-engine/leaflet';
+import {
+  createCircleMarker,
+  createDivIcon,
+  createGeoJsonLayer,
+  createLayerGroup,
+  createMarker,
+  isPathLayer,
+  isPolygonLayer,
+  stopMapEventPropagation,
+  toLatLng,
+  type LeafletGeoJSON,
+  type LeafletMap,
+  type LeafletPolygon
+} from '../../map-engine/leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { Locale } from '../../types/dear';
 import { observationOf } from './model';
@@ -105,13 +118,13 @@ export function ResponseGisLayer({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !enabled) return;
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const disposeLabels = avoidAreaLabelCollisions(map);
     const minorAreas: LeafletPolygon[] = [];
     const collectMinor = (layer: LeafletGeoJSON, keep: boolean) => {
       if (!keep)
         layer.eachLayer((item) => {
-          if (item instanceof L.Polygon) minorAreas.push(item);
+          if (isPolygonLayer(item)) minorAreas.push(item);
         });
     };
     for (const record of shapeRecords) {
@@ -139,7 +152,7 @@ export function ResponseGisLayer({
                   ? '#3186bc'
                   : '#b87919';
       const render = () => {
-        const layer = L.geoJSON(record.feature, {
+        const layer = createGeoJsonLayer(record.feature, {
           pane: mapPane(mappedArea ? 'landslides' : 'reference'),
           interactive,
           style: () =>
@@ -166,13 +179,13 @@ export function ResponseGisLayer({
         });
         if (interactive)
           layer.on('click', (event) => {
-            L.DomEvent.stopPropagation(event.originalEvent);
+            stopMapEventPropagation(event.originalEvent);
             action.current(mappedArea ? record.id : (owner?.id ?? record.id));
           });
         return layer;
       };
       if (savedRoute)
-        L.geoJSON(record.feature, {
+        createGeoJsonLayer(record.feature, {
           pane: mapPane('reference'),
           interactive: false,
           style: {
@@ -184,7 +197,7 @@ export function ResponseGisLayer({
           }
         }).addTo(group);
       if (referenceRoad)
-        L.geoJSON(record.feature, {
+        createGeoJsonLayer(record.feature, {
           pane: mapPane('reference'),
           interactive: false,
           style: {
@@ -197,7 +210,7 @@ export function ResponseGisLayer({
         }).addTo(group);
       if (mappedArea)
         collectMinor(
-          L.geoJSON(record.feature, {
+          createGeoJsonLayer(record.feature, {
             pane: mapPane('landslides'),
             interactive: false,
             style: {
@@ -215,7 +228,7 @@ export function ResponseGisLayer({
       if (mappedArea) collectMinor(displayed, selected || pinned);
       if (mappedArea)
         displayed.eachLayer((item) => {
-          if (item instanceof L.Path) item.getElement()?.setAttribute('data-landslide-area', record.id);
+          if (isPathLayer(item)) item.getElement()?.setAttribute('data-landslide-area', record.id);
         });
     }
     const disposeLegibility = keepAreasLegible(map, minorAreas);
@@ -231,7 +244,7 @@ export function ResponseGisLayer({
     const record = records.find((r) => r.visible && r.id === selectedId);
     const mappedArea = record && landslideAreaOf(record);
     if (!mappedArea || mappedArea.networkVersion !== networkVersion) return;
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     addAreaRoadSections(group, mappedArea, roads, mapPane('boundary'));
     return () => {
       group.remove();
@@ -240,7 +253,7 @@ export function ResponseGisLayer({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !enabled) return;
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const clustered: ClusterablePoint[] = [];
     for (const { record, ownerId } of pointRecords) {
       if (record.feature.geometry.type !== 'Point') continue;
@@ -254,19 +267,19 @@ export function ResponseGisLayer({
             ? '#3186bc'
             : '#b87919';
       const render = () => {
-        const layer = L.geoJSON(record.feature, {
+        const layer = createGeoJsonLayer(record.feature, {
           pane: mapPane('reference'),
           interactive,
           // Leaflet applies style after pointToLayer; a static style would repaint point markers.
           style: () => ({}),
           pointToLayer: (_, position) => {
             if (!observation && (selected || record.feature.properties.sourceDatasetId)) {
-              return L.marker(position, {
+              return createMarker(position, {
                 pane: mapPane('selection'),
                 interactive,
                 keyboard: interactive,
                 zIndexOffset: selected ? 1000 : 0,
-                icon: L.divIcon({
+                icon: createDivIcon({
                   html: surveyPointSvg(selected),
                   className: 'survey-reference-point ' + (selected ? 'map-selected-reference' : 'map-reference-point'),
                   iconSize: [28, 28],
@@ -276,7 +289,7 @@ export function ResponseGisLayer({
               });
             }
             if (!observation)
-              return L.circleMarker(position, {
+              return createCircleMarker(position, {
                 pane: mapPane('selection'),
                 radius: selected ? 6 : 4,
                 className: selected ? 'map-selected-reference' : 'map-reference-point',
@@ -303,7 +316,7 @@ export function ResponseGisLayer({
         });
         if (interactive)
           layer.on('click', (event) => {
-            L.DomEvent.stopPropagation(event.originalEvent);
+            stopMapEventPropagation(event.originalEvent);
             action.current(ownerId ?? record.id);
           });
         return layer;
@@ -312,7 +325,7 @@ export function ResponseGisLayer({
       clustered.push({
         id: ownerId ?? record.id,
         name: record.name,
-        latlng: L.latLng(lat, lng),
+        latlng: toLatLng(lat, lng),
         color,
         selected,
         active: groupIds.includes(record.id),
@@ -346,7 +359,7 @@ export function ResponseGisLayer({
     if (!request.id) return;
     const record = records.find((r) => r.id === request.id && r.visible);
     if (!record) return;
-    const bounds = L.geoJSON(record.feature).getBounds();
+    const bounds = createGeoJsonLayer(record.feature).getBounds();
     if (bounds.isValid()) {
       const reserve = detailInset(map.getContainer()).right;
       stopCamera(map);

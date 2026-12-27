@@ -1,6 +1,7 @@
 import { createProjector } from '../../../geo/projection/projector';
 import type { Hazard, Locale, RoadSegment } from '../../../types/dear';
-import { createLeafletEngine, leaflet } from '../LeafletEngine';
+import * as leaflet from 'leaflet';
+import { createLeafletEngine } from '../LeafletEngine';
 
 export type PublicWarningPin = {
   latitude: number;

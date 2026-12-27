@@ -1,7 +1,11 @@
 import { localeTag } from '../../shared/i18n/translate';
 import { useEffect, type MutableRefObject } from 'react';
 import {
-  leaflet as L,
+  createDivIcon,
+  createLayerGroup,
+  createMarker,
+  createPolyline,
+  toLatLng,
   type LeafletLatLng,
   type LeafletMap,
   type LeafletMarker,
@@ -16,14 +20,14 @@ import { roadConditionSvg } from './roadConditionSvg';
 import { roadColors } from '../../terrain/roadStyle';
 import { routeStatus } from '../../domain/roads/roadConditions';
 import { uncutRoadId } from '../../domain/roads/roadSections';
-import './resident-route-extras.css';
+import '../../map-engine/core/resident-route-extras.css';
 import { roadConditionSigns, roadConditionSignLabel } from './roadConditionSigns';
 
 type Point = { x: number; y: number };
 const latLngs = (points: Point[], metadata: TerrainMetadata) =>
   points.flatMap((point) => {
     const p = projectedToWgs84(metadata, point);
-    return p.latitude === undefined || p.longitude === undefined ? [] : [L.latLng(p.latitude, p.longitude)];
+    return p.latitude === undefined || p.longitude === undefined ? [] : [toLatLng(p.latitude, p.longitude)];
   });
 /** The point halfway along a line, by length. */
 function midway(points: LeafletLatLng[], map: LeafletMap): LeafletLatLng {
@@ -32,7 +36,7 @@ function midway(points: LeafletLatLng[], map: LeafletMap): LeafletLatLng {
   for (let i = 0; i < lengths.length; i++) {
     if (half <= lengths[i]) {
       const t = lengths[i] ? half / lengths[i] : 0;
-      return L.latLng(
+      return toLatLng(
         points[i].lat + (points[i + 1].lat - points[i].lat) * t,
         points[i].lng + (points[i + 1].lng - points[i].lng) * t
       );
@@ -81,7 +85,7 @@ export function ResidentRouteExtras({
     if (!map || !metadata) return;
     // Between the road network and the advised route, so the chosen line always stays on top.
     if (!map.getPane(ALTERNATIVE_PANE)) map.createPane(ALTERNATIVE_PANE).style.zIndex = '305';
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const roadId = uncutRoadId;
     const selectedIds = new Set(selected?.segs.map((road) => roadId(road.id)));
     // Shared sections belong to the blue route. A quiet route and its hit target
@@ -93,7 +97,7 @@ export function ResidentRouteExtras({
         .filter((points) => points.length >= 2);
     const pins: Array<{ marker: LeafletMarker; roadId: string }> = [];
     for (const link of showAreaLinks ? (areaLinks ?? []) : []) {
-      const line = L.polyline(latLngs([link.roadPoint, link.areaPoint], metadata), {
+      const line = createPolyline(latLngs([link.roadPoint, link.areaPoint], metadata), {
         pane: mapPane('roadStatus'),
         color: '#e4b943',
         weight: 1.5,
@@ -106,7 +110,7 @@ export function ResidentRouteExtras({
     }
     if (comparison?.status === 'blocked') {
       const points = otherPaths(comparison);
-      L.polyline(points, {
+      createPolyline(points, {
         pane: ALTERNATIVE_PANE,
         color: OTHER_ROUTE.casing,
         weight: 7,
@@ -115,7 +119,7 @@ export function ResidentRouteExtras({
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(group);
-      L.polyline(points, {
+      createPolyline(points, {
         pane: ALTERNATIVE_PANE,
         color: OTHER_ROUTE.color,
         weight: 4.5,
@@ -133,7 +137,7 @@ export function ResidentRouteExtras({
       const points = otherPaths(route);
       if (!points.length) continue;
       const choose = () => onChoose?.(route.id);
-      L.polyline(points, {
+      createPolyline(points, {
         pane: ALTERNATIVE_PANE,
         color: OTHER_ROUTE.casing,
         weight: 7,
@@ -142,7 +146,7 @@ export function ResidentRouteExtras({
         lineJoin: 'round',
         interactive: false
       }).addTo(group);
-      L.polyline(points, {
+      createPolyline(points, {
         pane: ALTERNATIVE_PANE,
         color: OTHER_ROUTE.color,
         weight: 4.5,
@@ -152,7 +156,7 @@ export function ResidentRouteExtras({
         interactive: false,
         className: 'resident-route-alternative'
       }).addTo(group);
-      const target = L.polyline(points, {
+      const target = createPolyline(points, {
         pane: ALTERNATIVE_PANE,
         color: 'transparent',
         weight: 22,
@@ -169,10 +173,10 @@ export function ResidentRouteExtras({
           path.slice(1).reduce((sum, p, i) => sum + map.distance(path[i], p), 0);
         return length(b) - length(a);
       })[0];
-      const marker = L.marker(midway(labelPath, map), {
+      const marker = createMarker(midway(labelPath, map), {
         pane: mapPane('selection'),
         keyboard: false,
-        icon: L.divIcon({
+        icon: createDivIcon({
           className: 'resident-route-alternative-label',
           iconSize: [0, 0],
           iconAnchor: [0, 0],
@@ -190,12 +194,12 @@ export function ResidentRouteExtras({
       if (!at) continue;
       const landslide = road.landslide === 'closure';
       const label = roadConditionSignLabel(condition, locale);
-      const marker = L.marker(at, {
+      const marker = createMarker(at, {
         pane: mapPane('selection'),
         title: label,
         keyboard: true,
         bubblingMouseEvents: false,
-        icon: L.divIcon({
+        icon: createDivIcon({
           className: `road-condition-sign ${condition === 'blocked' ? 'road-closure-sign' : 'road-risk-sign'}${landslide ? ' is-landslide' : ''}${road.id.startsWith('local-') ? ' is-local-road' : ''}`,
           iconSize: [44, 44],
           iconAnchor: [22, 22],

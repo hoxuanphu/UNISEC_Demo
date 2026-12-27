@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { createMemoryDearDatabase } from './database';
 import { createLocalOutbox, createSimulatedFieldReportTransport, migrateLegacyPendingSos } from './outbox';
+import { createDrillClient } from '../drill/drillClient';
 import { storageKeys } from '../../shared/storage/storageKeys';
 
 function makeSosRecord(id: string, authorId: string, note = 'Need rescue'): GeometryRecord {
@@ -436,5 +437,158 @@ describe('local multi-report outbox (T09)', () => {
     });
     expect(migratedAgain).toBe(0);
     expect(await outbox.list('che-tao-v0.3', 'resident-a')).toEqual([]);
+  });
+
+  it('FE-F02: refuses to send SOS2 into Session B when Drill session switches between SOS1 and SOS2', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    const sos1 = makeSosRecord('sos-1', 'resident-a', 'SOS 1 in Session A');
+    const sos2 = makeSosRecord('sos-2', 'resident-a', 'SOS 2 in Session A');
+
+    await outbox.enqueue({
+      id: 'sos-1',
+      idempotencyKey: 'report:sos-1',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'session-A',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: sos1
+    });
+    await outbox.enqueue({
+      id: 'sos-2',
+      idempotencyKey: 'report:sos-2',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'session-A',
+      createdAt: '2026-10-15T01:00:01Z',
+      record: sos2
+    });
+
+    // Mock Drill server that starts in session-A, accepts SOS1, then switches to session-B.
+    let serverSession = 'session-A';
+    let serverRevision = 1;
+    const recordsBySession: Record<string, string[]> = { 'session-A': [], 'session-B': [] };
+    const postedSessions: Array<{ session: string; ids: string[] }> = [];
+
+    const fetchImpl: typeof fetch = (async (_input, init) => {
+      if (!init || init.method !== 'POST') {
+        return new Response(
+          JSON.stringify({
+            session: serverSession,
+            revision: serverRevision,
+            records: {
+              'dear.signals.v1:che-tao-v0.3': {
+                version: serverRevision,
+                value: JSON.stringify(recordsBySession[serverSession].map((id) => makeSosRecord(id, 'resident-a')))
+              }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      const body = JSON.parse(String(init.body)) as { session: string; value: string };
+      const parsed = JSON.parse(body.value) as GeometryRecord[];
+      postedSessions.push({ session: body.session, ids: parsed.map((r) => r.id) });
+      if (body.session !== serverSession) {
+        return new Response(
+          JSON.stringify({
+            session: serverSession,
+            revision: serverRevision,
+            records: {}
+          }),
+          { status: 409 }
+        );
+      }
+      recordsBySession[serverSession] = parsed.map((r) => r.id);
+      serverRevision += 1;
+      const acceptedResponse = new Response(
+        JSON.stringify({
+          session: serverSession,
+          revision: serverRevision,
+          records: {
+            'dear.signals.v1:che-tao-v0.3': {
+              version: serverRevision,
+              value: body.value
+            }
+          }
+        }),
+        { status: 200 }
+      );
+      // Immediately switch server to session-B right after SOS1 is committed.
+      if (recordsBySession['session-A'].includes('sos-1')) {
+        serverSession = 'session-B';
+        serverRevision = 1;
+      }
+      return acceptedResponse;
+    }) as typeof fetch;
+
+    const drill = createDrillClient({ fetchImpl, pollIntervalMs: 5 });
+    const stop = drill.connection.subscribe(() => undefined);
+    // Wait for initial poll to reach session-A.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(drill.connection.sessionId()).toBe('session-A');
+
+    const signalsStore = drill.recordStore<GeometryRecord[]>('dear.signals.v1:che-tao-v0.3', [], (t) => JSON.parse(t));
+    const flushSession = drill.connection.sessionId();
+    const summary = await outbox.flush('che-tao-v0.3', 'resident-a', () => drill.connection.sessionId(), {
+      async send(payload) {
+        // Allow background poll to observe session-B before sending SOS2 (simulating real Chrome timing).
+        if (payload.record.id === 'sos-2') await new Promise((r) => setTimeout(r, 25));
+        const status = await signalsStore.update(
+          (current) => (current.some((r) => r.id === payload.record.id) ? current : [...current, payload.record]),
+          { expectedSessionId: payload.sessionId }
+        );
+        return { status };
+      }
+    });
+    stop();
+
+    expect(flushSession).toBe('session-A');
+    expect(summary.synced).toEqual(['sos-1']);
+    expect(summary.deferred).toEqual(['sos-2']);
+    expect(summary.failed).toEqual([]);
+    expect(recordsBySession['session-B']).toEqual([]);
+    expect(postedSessions.some((p) => p.session === 'session-B')).toBe(false);
+
+    const remaining = await outbox.list('che-tao-v0.3', 'resident-a');
+    expect(remaining.map((r) => r.id)).toEqual(['sos-2']);
+    expect(remaining[0].status).toBe('stale-session');
+  });
+
+  it('FE-F04: reports nextLeaseExpiryMs when an active lease from a closed tab blocks flushing so retry can auto-schedule', async () => {
+    let now = 500_000;
+    const db = createMemoryDearDatabase();
+    const tab1 = createLocalOutbox({ db, tabId: 'tab-closed', leaseMs: 15_000, now: () => now });
+    const tab2 = createLocalOutbox({ db, tabId: 'tab-alive', leaseMs: 15_000, now: () => now });
+
+    await tab1.enqueue({
+      id: 'sos-stuck',
+      idempotencyKey: 'report:sos-stuck',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: makeSosRecord('sos-stuck', 'resident-a')
+    });
+
+    // Tab 1 acquires lease and never finishes (simulates tab closing mid-flight).
+    void tab1.flush('che-tao-v0.3', 'resident-a', 'sess-1', {
+      send: () => new Promise(() => undefined)
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Tab 2 flushes 2 seconds later while lease is still active.
+    now += 2_000;
+    const transport = createSimulatedFieldReportTransport();
+    const blocked = await tab2.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport);
+    expect(blocked.synced).toEqual([]);
+    expect(blocked.failed).toEqual([]);
+    expect(blocked.nextLeaseExpiryMs).toBe(515_000);
+
+    // After lease expires, Tab 2 retries and delivers the SOS cleanly.
+    now = 515_200;
+    const recovered = await tab2.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport);
+    expect(recovered.synced).toEqual(['sos-stuck']);
+    expect(recovered.nextLeaseExpiryMs).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GeometryRecord } from '../../geo/vector/types';
-import type { QueuedMutationResult, ReportOutboxItem } from '../../repositories/contracts';
+import type { Locale } from '../../types/dear';
+import type { OutboxFlushSummary, QueuedMutationResult, ReportOutboxItem } from '../../repositories/contracts';
 import { createLocalOutbox, migrateLegacyPendingSos } from '../../repositories/local/outbox';
 import { useRepositories, useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { useRecord } from '../../shared/hooks/useRecord';
@@ -28,6 +29,43 @@ export function stripMediaForDrill(record: GeometryRecord): GeometryRecord | nul
       }
     }
   };
+}
+
+/**
+ * Compute when the outbox scheduler should run the next retry attempt:
+ * - Immediate fixed backoff (3 s) if any send failed;
+ * - Just after the earliest active lease expires if an item was blocked by a closed/sibling tab's lease;
+ * - `null` when no automatic retry is needed.
+ */
+export function computeOutboxRetryDelayMs(summary: OutboxFlushSummary, nowMs: number = Date.now()): number | null {
+  let delay: number | null = summary.failed.length > 0 ? 3000 : null;
+  if (summary.nextLeaseExpiryMs !== undefined) {
+    const leaseWait = Math.max(250, summary.nextLeaseExpiryMs - nowMs + 200);
+    delay = delay === null ? leaseWait : Math.min(delay, leaseWait);
+  }
+  return delay;
+}
+
+/**
+ * Select ONLY stale-session items to discard when clearing old unsent drafts.
+ * Active items belonging to the current session are never included even if `queueError` is set.
+ */
+export function selectStaleDiscardIds(
+  items: ReadonlyArray<Pick<ReportOutboxItem, 'id' | 'sessionId'>>,
+  activeSessionId: string
+): string[] {
+  if (!activeSessionId) return [];
+  return items.filter((item) => item.sessionId !== activeSessionId).map((item) => item.id);
+}
+
+/** Truthful delivery message for a field report fallback queue attempt in Drill mode. */
+export function drillSubmitStatusMessage(queueResult: QueuedMutationResult, locale: Locale): string {
+  if (queueResult === 'queued' || queueResult === 'saved') {
+    return locale === 'vi' ? 'Đã lưu cục bộ và xếp hàng chờ đồng bộ.' : 'Saved locally and queued for sync.';
+  }
+  return locale === 'vi'
+    ? 'Đã lưu trên máy nhưng chưa xếp được vào hàng đợi đồng bộ.'
+    : 'Saved on this device, but could not queue for sync.';
 }
 
 /**
@@ -62,15 +100,17 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   );
 
   const send = useCallback(
-    async (record: GeometryRecord) => {
+    async (record: GeometryRecord, expectedSessionId?: string) => {
       if (!isDrill) return 'refused' as const;
+      if (expectedSessionId && connection.sessionId() !== expectedSessionId) return 'refused' as const;
       const brief = stripMediaForDrill(record);
       if (!brief) return 'refused' as const;
-      return store.update((current) =>
-        current.some((r) => r.id === record.id) ? current : [...current, brief].slice(-200)
+      return store.update(
+        (current) => (current.some((r) => r.id === record.id) ? current : [...current, brief].slice(-200)),
+        expectedSessionId ? { expectedSessionId } : undefined
       );
     },
-    [isDrill, store]
+    [isDrill, connection, store]
   );
 
   const legacyPendingStore = useMemo(
@@ -165,13 +205,13 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       if (id) {
         await getOutbox().discard(id);
       } else {
-        const targets = staleItems.length ? staleItems : pendingItems;
-        for (const item of targets) await getOutbox().discard(item.id);
+        const targets = selectStaleDiscardIds(pendingItems, session);
+        for (const staleId of targets) await getOutbox().discard(staleId);
         await legacyPendingStore.clear();
       }
       await refreshOutbox();
     },
-    [staleItems, pendingItems, legacyPendingStore, refreshOutbox, getOutbox]
+    [pendingItems, session, legacyPendingStore, refreshOutbox, getOutbox]
   );
 
   const reconcile = useCallback(
@@ -190,16 +230,27 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     let timer: number | undefined;
     const retry = async () => {
       if (stopped || connection.sessionId() !== session) return;
-      const summary = await getOutbox().flush(version, owner, session, {
-        async send(payload) {
-          const status = await send(payload.record);
-          return { status };
+      const summary = await getOutbox().flush(
+        version,
+        owner,
+        () => connection.sessionId(),
+        {
+          async send(payload) {
+            if (stopped || connection.sessionId() !== payload.sessionId) return { status: 'refused' };
+            const status = await send(payload.record, payload.sessionId);
+            return { status };
+          }
+        },
+        {
+          getActiveOwnerId: () => owner,
+          getActiveIncidentVersion: () => version
         }
-      });
+      );
       if (stopped) return;
       await refreshOutbox();
-      if (summary.failed.length > 0) {
-        timer = window.setTimeout(() => void retry(), 3000);
+      const nextDelay = computeOutboxRetryDelayMs(summary, Date.now());
+      if (nextDelay !== null) {
+        timer = window.setTimeout(() => void retry(), nextDelay);
       }
     };
     void retry();

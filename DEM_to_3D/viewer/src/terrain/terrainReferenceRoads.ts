@@ -9,7 +9,7 @@ import type { GeometryRecord } from '../geo/vector/types';
 import type { TerrainMetadata } from '../types/terrain';
 import { projectedToScene } from './coordinate';
 import { roadColors, roadSurfaceOffsetM } from './roadStyle';
-import { savedRouteOf } from '../features/routes/savedRoutes';
+import { savedRouteOf } from '../contracts/savedRoute';
 import { terrainDrapePoints, terrainSurfaceElevation } from './terrainSurface';
 
 type Surface = { model: { metadata?: TerrainMetadata | null; grid?: Float32Array | null }; group: THREE.Object3D };

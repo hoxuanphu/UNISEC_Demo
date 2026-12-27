@@ -9,10 +9,10 @@ import {
   type MapRescueCoverage,
   type ViewControls
 } from '../../core';
+import * as leaflet from 'leaflet';
 import {
   addCoverageFog,
   createLeafletEngine,
-  leaflet,
   stopCamera,
   type LeafletLatLng,
   type LeafletMap,

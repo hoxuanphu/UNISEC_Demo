@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { observationKey } from '../observations/model';
-import { mergeDrillSignals, stripMediaForDrill } from './useDrillSignals';
+import {
+  computeOutboxRetryDelayMs,
+  drillSubmitStatusMessage,
+  mergeDrillSignals,
+  selectStaleDiscardIds,
+  stripMediaForDrill
+} from './useDrillSignals';
 
 function makePhotoReport(id: string, authorId: string): GeometryRecord {
   return {
@@ -86,5 +92,29 @@ describe('field-reports useDrillSignals helpers (T09)', () => {
     const localObs = localOne.feature.properties[observationKey] as { photos: unknown[]; voice?: unknown };
     expect(localObs.photos).toHaveLength(1);
     expect(localObs.voice).toBeDefined();
+  });
+
+  it('FE-F04: schedules retry for active lease expiry, never discards current-session SOS, and reports queue failures truthfully', () => {
+    // 1. Lease retry scheduling
+    expect(computeOutboxRetryDelayMs({ synced: [], deferred: [], failed: [] }, 10_000)).toBeNull();
+    expect(computeOutboxRetryDelayMs({ synced: [], deferred: [], failed: ['a'] }, 10_000)).toBe(3000);
+    expect(computeOutboxRetryDelayMs({ synced: [], deferred: [], failed: [], nextLeaseExpiryMs: 15_000 }, 10_000)).toBe(
+      5200
+    );
+
+    // 2. Discard-stale never deletes active current-session SOS even when staleItems is empty (e.g. queueError=true)
+    const activeItem = { id: 'sos-now', sessionId: 'sess-current' };
+    const staleItem = { id: 'sos-old', sessionId: 'sess-prev' };
+    expect(selectStaleDiscardIds([activeItem], 'sess-current')).toEqual([]);
+    expect(selectStaleDiscardIds([activeItem, staleItem], 'sess-current')).toEqual(['sos-old']);
+    expect(selectStaleDiscardIds([activeItem], '')).toEqual([]);
+
+    // 3. Citizen submit status distinguishes queued from refused/failed
+    const queuedMsg = drillSubmitStatusMessage('queued', 'vi');
+    const failedMsg = drillSubmitStatusMessage('failed', 'vi');
+    const refusedMsg = drillSubmitStatusMessage('refused', 'vi');
+    expect(queuedMsg).toContain('xếp hàng');
+    expect(failedMsg).not.toContain('xếp hàng chờ đồng bộ');
+    expect(refusedMsg).not.toContain('xếp hàng chờ đồng bộ');
   });
 });

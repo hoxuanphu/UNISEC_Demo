@@ -8,6 +8,7 @@ import { vertexTable } from '../core/vertices';
 import { measurementMessages } from '../locales';
 
 type Props = {
+  crs?: string;
   mode: SketchMode;
   points: MeasurePoint[];
   selected: number | null;
@@ -21,6 +22,7 @@ type Props = {
 
 /** Every vertex with its coordinates and lengths. Rows and map vertices select each other. */
 export function VertexTable({
+  crs,
   mode,
   points,
   selected,
@@ -41,7 +43,7 @@ export function VertexTable({
   const commit = () => {
     if (!editing) return;
     const pair = parseCoordinatePair(editing.text);
-    const point = pair && measurementPoint(pair.latitude, pair.longitude);
+    const point = pair && measurementPoint(pair.latitude, pair.longitude, crs);
     if (!point) {
       setEditing({ ...editing, invalid: true });
       return;

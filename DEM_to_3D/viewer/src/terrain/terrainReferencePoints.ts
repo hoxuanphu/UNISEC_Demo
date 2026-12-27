@@ -6,8 +6,7 @@ import type { TerrainMetadata } from '../types/terrain';
 import { terrainSurfaceElevation } from './terrainSurface';
 import { projectedToScene } from './coordinate';
 import { markerSize, poiMetrics, surveyPointSvg } from './poiFrame';
-import { observationOf } from '../features/observations/model';
-import { observationSymbol } from '../features/observations/observationSymbol';
+import { observationKindOf, observationSymbol } from './observationSymbol';
 
 type Surface = {
   model: { metadata?: TerrainMetadata | null; grid?: Float32Array | null };
@@ -52,14 +51,14 @@ export function terrainReferencePoints(
     if (!anchor) return [];
 
     const selected = record.id === selectedId;
-    const observation = observationOf(record);
-    const metrics = observation ? poiMetrics(markerSize(false, selected), selected) : poiMetrics(28);
+    const observationKind = observationKindOf(record);
+    const metrics = observationKind ? poiMetrics(markerSize(false, selected), selected) : poiMetrics(28);
     const button = document.createElement('button');
     button.className =
       'terrain-reference-point' +
-      (observation
+      (observationKind
         ? ' field-map-marker' +
-          (observation.kind === 'survey' ? ' is-survey' : observation.kind === 'help' ? ' is-help' : '')
+          (observationKind === 'survey' ? ' is-survey' : observationKind === 'help' ? ' is-help' : '')
         : '') +
       (selected ? ' is-selected' : '');
     button.style.width = `${metrics.half * 2}px`;
@@ -67,7 +66,7 @@ export function terrainReferencePoints(
     button.setAttribute('aria-label', record.name);
     button.setAttribute('aria-pressed', String(selected));
     button.dataset.mapReference = record.id;
-    if (observation) button.append(observationSymbol(record.id, observation, selected));
+    if (observationKind) button.append(observationSymbol(record.id, { kind: observationKind }, selected));
     else button.innerHTML = surveyPointSvg(selected);
     const label = document.createElement('span');
     label.className = 'terrain-reference-label';

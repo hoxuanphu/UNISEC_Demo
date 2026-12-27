@@ -1,17 +1,14 @@
 import type { FieldDataset } from '../landslides/fieldDataset';
 import {
-  ensureGisMigrated,
+  loadGisSession,
   preparedSources,
-  installPreparedRecords,
   gisValueKey,
   publishedGisKey,
-  readPublishedGis,
   readPublishedGisAsync,
   subscribeGisSync,
-  writePublishedRecords
+  writePublishedRecordsAsync
 } from './publishedGis';
 import { landslideAreaKey, landslideAreaOf, revisedLandslideBoundary } from '../../domain/landslides/landslideAreas';
-import { GEOMETRY_LIMITS, textBytes } from '../../geo/vector/limits';
 import { validateGeometryBudget } from '../../geo/vector/geometryBudget';
 import { importGeometryFiles } from './importGeometryFiles';
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +18,6 @@ import { parseSpatialInput } from './parseSpatialInput';
 import {
   addGeometryRecords,
   createGeometryRecords,
-  restoreGeometryRecords,
   validateGeometryStorageBudget,
   type ImportRole
 } from './geometrySession';
@@ -31,33 +27,6 @@ import { annotateRecord, type FieldObservation } from '../observations/model';
 
 import { removeWithFieldAreas, fieldAreaOf } from '../observations/fieldAreas';
 
-function read(prepared?: FieldDataset) {
-  try {
-    const text = JSON.stringify((prepared ? installPreparedRecords(prepared) : readPublishedGis()).records);
-    if (text && textBytes(text) > GEOMETRY_LIMITS.storageBytes) throw new GeometryError('storage');
-    return {
-      records: text ? restoreGeometryRecords(JSON.parse(text)) : [],
-      error: null as unknown
-    };
-  } catch {
-    // A failed source installation must not hide records that were already saved.
-    let records = prepared ? preparedSources(prepared).flatMap((source) => source.records) : ([] as GeometryRecord[]);
-    try {
-      const saved = readPublishedGis();
-      const ids = new Set(saved.records.map((record) => record.id));
-      const pending = prepared
-        ? preparedSources(prepared)
-            .filter((source) => !saved.installedSources?.includes(source.id))
-            .flatMap((source) => source.records)
-        : [];
-      records = [...saved.records, ...pending.filter((record) => !ids.has(record.id))];
-    } catch {
-      /* Invalid or inaccessible storage remains read-only. */
-    }
-    return { records, error: new GeometryError('storage') };
-  }
-}
-
 export function useGeometrySession(
   options: {
     draft?: boolean;
@@ -66,26 +35,40 @@ export function useGeometrySession(
     prepared?: FieldDataset;
   } = {}
 ) {
-  const [initial] = useState(() =>
-    options.initialRecords ? { records: options.initialRecords, error: null } : read(options.prepared)
-  );
-  // Records as last read from or written to storage; writes merge against it (see mergeRecords).
-  const synced = useRef(initial.records);
-  // Set when a write had to merge in another tab's changes; the next commit adopts it.
-  const merged = useRef<GeometryRecord[] | null>(null);
+  const [initial] = useState(() => options.initialRecords ?? []);
+  const [ready, setReady] = useState(Boolean(options.draft));
+  const synced = useRef(initial);
+  const pending = useRef(0);
   const write = (next: GeometryRecord[]) => {
     validateGeometryStorageBudget(next);
     if (options.draft) return;
-    const written = writePublishedRecords(next, synced.current);
-    synced.current = written;
-    merged.current = written === next ? null : written;
+    const base = synced.current;
+    synced.current = next;
+    pending.current++;
+    void writePublishedRecordsAsync(next, base)
+      .then((committed) => {
+        if (!alive.current || synced.current !== next) return;
+        synced.current = committed;
+        if (gisValueKey(committed) !== gisValueKey(latest.current)) {
+          latest.current = committed;
+          setRecords(committed);
+          setSelectedId((id) => (committed.some((record) => record.id === id) ? id : null));
+          setHistoryVersion((value) => value + 1);
+        }
+      })
+      .catch(() => {
+        if (alive.current) setError(new GeometryError('storage'));
+      })
+      .finally(() => {
+        pending.current--;
+      });
   };
-  const [records, setRecords] = useState(initial.records);
-  const [error, setError] = useState<unknown>(initial.error);
+  const [records, setRecords] = useState(initial);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(() => options.initialSelectedId ?? null);
   const [viewRequest, setViewRequest] = useState({
-    version: initial.records.length ? 1 : 0,
+    version: initial.length ? 1 : 0,
     id: options.initialSelectedId ?? (null as string | null)
   });
   const latest = useRef(records);
@@ -94,8 +77,8 @@ export function useGeometrySession(
     future = useRef<GeometryRecord[][]>([]);
   const [, setHistoryVersion] = useState(0);
   const commit = (proposed: GeometryRecord[]) => {
-    const next = merged.current ?? proposed;
-    merged.current = null;
+    const next = proposed;
+
     if (next === latest.current) return;
     past.current = [...past.current, latest.current].slice(-25);
     future.current = [];
@@ -122,8 +105,8 @@ export function useGeometrySession(
   const travel = (action: 'undo' | 'redo') => {
     const next = geometryHistory(past.current, latest.current, future.current, action);
     if (!store(next.present)) return;
-    const present = merged.current ?? next.present;
-    merged.current = null;
+    const present = next.present;
+
     past.current = next.past;
     future.current = next.future;
     latest.current = present;
@@ -137,11 +120,11 @@ export function useGeometrySession(
     if (options.draft) return;
     let active = true;
     const applySnapshot = (nextRecords: GeometryRecord[]) => {
-      if (!active) return;
+      if (!active || pending.current) return;
       if (gisValueKey(nextRecords) === gisValueKey(latest.current)) return;
       synced.current = nextRecords;
       latest.current = nextRecords;
-      merged.current = null;
+
       // An undo snapshot predating another tab's report must never erase that report.
       past.current = [];
       future.current = [];
@@ -149,28 +132,33 @@ export function useGeometrySession(
       setSelectedId((id) => (nextRecords.some((record) => record.id === id) ? id : null));
       setHistoryVersion((value) => value + 1);
     };
-    void ensureGisMigrated().then(() =>
-      readPublishedGisAsync()
-        .then((snapshot) => applySnapshot(snapshot.records))
-        .catch(() => undefined)
-    );
-    const sync = (event: StorageEvent) => {
-      if (event.key !== publishedGisKey) return;
-      const stored = read();
-      if (!stored.error) applySnapshot(stored.records);
-    };
-    const unsubscribeBroadcast = subscribeGisSync(() => {
+    const reload = () =>
       void readPublishedGisAsync()
         .then((snapshot) => applySnapshot(snapshot.records))
-        .catch(() => undefined);
-    });
+        .catch(() => {
+          if (active) setError(new GeometryError('storage'));
+        });
+    void loadGisSession(options.prepared)
+      .then((snapshot) => applySnapshot(snapshot.records))
+      .catch(() => {
+        if (!active) return;
+        if (options.prepared) applySnapshot(preparedSources(options.prepared).flatMap((source) => source.records));
+        setError(new GeometryError('storage'));
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    const sync = (event: StorageEvent) => {
+      if (event.key === publishedGisKey) reload();
+    };
+    const unsubscribeBroadcast = subscribeGisSync(reload);
     window.addEventListener('storage', sync);
     return () => {
       active = false;
       unsubscribeBroadcast();
       window.removeEventListener('storage', sync);
     };
-  }, [options.draft]);
+  }, [options.draft, options.prepared]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -183,6 +171,18 @@ export function useGeometrySession(
     const combined = addGeometryRecords(latest.current, additions);
     write(combined);
     commit(combined);
+    setSelectedId(additions[0]?.id ?? null);
+    setError(null);
+    fit();
+  };
+  // Reports may only be acknowledged after their IndexedDB transaction commits.
+  const addPersisted = async (additions: GeometryRecord[]) => {
+    const base = latest.current;
+    const next = addGeometryRecords(base, additions);
+    const committed = await writePublishedRecordsAsync(next, base);
+    if (!alive.current) return;
+    synced.current = committed;
+    commit(committed);
     setSelectedId(additions[0]?.id ?? null);
     setError(null);
     fit();
@@ -352,6 +352,8 @@ export function useGeometrySession(
   };
   return {
     accept,
+    ready,
+    addPersisted,
     draft: !!options.draft,
     batch,
     updateProperties,

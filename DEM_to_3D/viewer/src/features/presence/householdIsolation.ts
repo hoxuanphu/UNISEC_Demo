@@ -63,9 +63,11 @@ const cutKey = (item: HouseholdCut) =>
  * reported. A reading of the mapped network, not a field confirmation of passage.
  */
 export function assessHouseholdAccess(
-  network: Pick<LocalNetwork, 'roads' | 'places'>,
-  clusters: PresenceCluster[]
+  network: Pick<LocalNetwork, 'roads' | 'places'> & { crs?: string },
+  clusters: PresenceCluster[],
+  crs?: string
 ): HouseholdAccess[] {
+  const effectiveCrs = crs ?? network.crs;
   const roads = network.roads.filter((road) => road.points.length >= 2);
   const edges = new Map<string, Array<{ road: RoadSegment; to: string }>>();
   for (const road of roads) {
@@ -84,14 +86,14 @@ export function assessHouseholdAccess(
     }
   }
   return clusters.map((cluster) => {
-    const projected = roadProjected(cluster.latitude, cluster.longitude);
+    const projected = roadProjected(cluster.latitude, cluster.longitude, effectiveCrs);
     const hit = nearestRoad(roads, projected);
     if (!hit || hit.distanceM > householdAccessMaxM)
       return { cluster, projected, isolated: false, access: null, cutBy: [] };
     // Slides the residents reported, placed on the road they lie on.
     const reports = new Map<string, Array<{ station: number; item: HouseholdCut }>>();
     for (const report of cluster.reportedCuts ?? []) {
-      const at = roadProjected(report.latitude, report.longitude),
+      const at = roadProjected(report.latitude, report.longitude, effectiveCrs),
         on = nearestRoad(roads, at);
       if (!on || on.distanceM > reportOnRoadM) continue;
       reports.set(on.road.id, [

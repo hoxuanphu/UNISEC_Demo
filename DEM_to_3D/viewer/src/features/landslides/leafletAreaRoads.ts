@@ -1,4 +1,4 @@
-import { leaflet as L, type LeafletLayerGroup } from '../../map-engine/leaflet';
+import { createPolyline, toLatLng, type LeafletLayerGroup } from '../../map-engine/leaflet';
 import type { RoadSegment } from '../../types/dear';
 import { roadGeographic } from '../../geo/projection';
 import { roadAreaSection, type LandslideArea } from '../../domain/landslides/landslideAreas';
@@ -8,17 +8,18 @@ export function addAreaRoadSections(
   group: LeafletLayerGroup,
   area: LandslideArea,
   roads: RoadSegment[],
-  pane: string
+  pane: string,
+  crs?: string
 ): void {
   for (const link of area.roadLinks) {
     const road = roads.find((r) => r.id === link.roadId);
     if (!road) continue;
     const points = roadAreaSection(road, link).map((p) => {
-      const v = roadGeographic(p);
-      return L.latLng(v.latitude, v.longitude);
+      const v = roadGeographic(p, crs);
+      return toLatLng(v.latitude, v.longitude);
     });
     if (points.length > 1)
-      L.polyline(points, {
+      createPolyline(points, {
         pane,
         color: landslideAreaStyle(area).color,
         weight: 9,

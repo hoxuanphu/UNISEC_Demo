@@ -7,19 +7,21 @@ import { GeometryInputDialog } from './GeometryInputDialog';
 import { CoordinateFields } from './CoordinateFields';
 export function ScenarioCoordinatesDialog({
   point,
+  crs,
   locale,
   onPreview,
   onPick,
   onClose
 }: {
   point: { x: number; y: number };
+  crs?: string;
   locale: Locale;
   onPreview: (point: { x: number; y: number }) => void;
   onPick: () => void;
   onClose: () => void;
 }) {
   const t = translator(locale);
-  const initial = roadGeographic(point);
+  const initial = roadGeographic(point, crs);
   const initialLat = initial.latitude.toFixed(6),
     initialLon = initial.longitude.toFixed(6);
   const [lat, setLat] = useState(initialLat),
@@ -42,7 +44,7 @@ export function ScenarioCoordinatesDialog({
               onClose();
               return;
             }
-            const next = roadProjected(latitude, longitude);
+            const next = roadProjected(latitude, longitude, crs);
             if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) throw new Error();
             onPreview(next);
             onClose();

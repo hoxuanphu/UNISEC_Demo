@@ -173,6 +173,7 @@ export function WorkspaceDialogs({
           onResponse={onGisResponse}
           scenario={{
             datasetVersion: packet.datasetVersion,
+            crs: packet.crs,
             communities: snapshot.communities,
             responseSites: snapshot.responseSites,
             hazards,

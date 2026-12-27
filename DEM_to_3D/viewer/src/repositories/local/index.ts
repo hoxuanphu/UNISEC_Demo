@@ -15,6 +15,7 @@ import {
 
 import { createLocalMediaRepo } from './mediaStore';
 import { getDefaultDearDatabase, type DearLocalDatabase } from './database';
+import { createLocalOpsStore } from './localOpsStore';
 
 export type LocalRepositoryOptions = {
   storage?: () => StorageLike;
@@ -41,9 +42,11 @@ function createLocalPublicAlertsRepo(): PublicAlertsRepo {
 
 /**
  * Browser-local repository adapter for static Vercel demo and offline package mode.
- * Never initiates network polling or calls `/api/drill` endpoints.
+ * Persists operational records authoritatively in IndexedDB (`localOps`) with legacy migration,
+ * and never initiates network polling or calls `/api/drill` endpoints.
  */
 export function createLocalRepositories(options: LocalRepositoryOptions = {}): WorkspaceRepositories {
+  const db = options.db ?? getDefaultDearDatabase();
   const storage = options.storage ?? (() => localStorage);
   const events = options.events ?? (() => window);
 
@@ -56,7 +59,8 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
 
   const ops: OpsRepo = {
     work: (datasetVersion, decode) =>
-      createMemoryRecordStore<WorkEntry[]>({
+      createLocalOpsStore<WorkEntry[]>({
+        db,
         key: storageKeys.responseWork(datasetVersion),
         empty: emptyWork,
         keepUnsaved: true,
@@ -65,7 +69,8 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
         events
       }),
     scenarioRevision: (datasetVersion, decode) =>
-      createMemoryRecordStore<ScenarioRevision>({
+      createLocalOpsStore<ScenarioRevision>({
+        db,
         key: storageKeys.scenarioRevision(datasetVersion),
         empty: emptyRevision,
         keepUnsaved: true,
@@ -75,7 +80,8 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
       }),
     dispatch: {
       store: (scope, decode) =>
-        createMemoryRecordStore<DispatchOrder | null>({
+        createLocalOpsStore<DispatchOrder | null>({
+          db,
           key: storageKeys.rescueOrder(scope),
           empty: null,
           decode,
@@ -84,7 +90,8 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
         })
     },
     guidance: (networkId, decode) =>
-      createMemoryRecordStore<ResidentGuidance[]>({
+      createLocalOpsStore<ResidentGuidance[]>({
+        db,
         key: storageKeys.residentGuidance(networkId),
         empty: emptyGuidance,
         decode,
@@ -92,7 +99,8 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
         events
       }),
     signals: (datasetVersion, decode) =>
-      createMemoryRecordStore<GeometryRecord[]>({
+      createLocalOpsStore<GeometryRecord[]>({
+        db,
         key: storageKeys.signals(datasetVersion),
         empty: emptySignals,
         decode,
@@ -113,6 +121,6 @@ export function createLocalRepositories(options: LocalRepositoryOptions = {}): W
     connection,
     ops,
     publicAlerts: createLocalPublicAlertsRepo(),
-    media: createLocalMediaRepo(options.db ?? getDefaultDearDatabase())
+    media: createLocalMediaRepo(db)
   };
 }

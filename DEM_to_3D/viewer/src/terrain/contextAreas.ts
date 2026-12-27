@@ -35,7 +35,8 @@ export function createContextAreaOverlay(
   surface: (p: XY) => THREE.Vector3 | null,
   locale: 'vi' | 'en',
   interactive: () => boolean,
-  resolution: { width: number; height: number }
+  resolution: { width: number; height: number },
+  crs?: string
 ) {
   const group = new THREE.Group();
   group.name = 'reference-context-areas';
@@ -46,7 +47,7 @@ export function createContextAreaOverlay(
   const lines: LineMaterial[] = [];
   const styles = new Map<string, { fill?: THREE.MeshBasicMaterial; lines?: LineMaterial[] }>();
   for (const area of data.areas) {
-    const ring = area.coordinates.map(([lon, lat]) => roadProjected(lat, lon));
+    const ring = area.coordinates.map(([lon, lat]) => roadProjected(lat, lon, crs));
     const selected = area.id === selectedId;
     const contour = ring.slice(0, -1);
     const triangles = THREE.ShapeUtils.triangulateShape(

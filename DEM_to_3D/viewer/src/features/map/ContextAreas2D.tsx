@@ -1,5 +1,12 @@
 import { useEffect } from 'react';
-import { leaflet as L, type LeafletMap, type LeafletPolygon } from '../../map-engine/leaflet';
+import {
+  createLayerGroup,
+  createPolygon,
+  stopMapEventPropagation,
+  toLatLng,
+  type LeafletMap,
+  type LeafletPolygon
+} from '../../map-engine/leaflet';
 import type { MapContextGeometry } from './contextGeometry';
 import { landslideAreaStyle } from '../landslides/landslideAppearance';
 import { useLandslideAppearance } from '../landslides/useLandslideAppearance';
@@ -30,15 +37,15 @@ export function ContextAreas2D({
   const { fillOpacity } = useLandslideAppearance();
   useEffect(() => {
     if (!map || !geometry) return;
-    const group = L.layerGroup();
-    const pinned = L.layerGroup().addTo(map);
+    const group = createLayerGroup();
+    const pinned = createLayerGroup().addTo(map);
     const minor: LeafletPolygon[] = [];
     for (const area of geometry.areas) {
       const water = area.kind === 'water',
         selected = area.id === selectedId;
       const style = landslideAreaStyle({ state: 'occurred', review: 'unreviewed' }, selected, fillOpacity, compact);
-      const polygon = L.polygon(
-        area.coordinates.map(([lon, lat]) => L.latLng(lat, lon)),
+      const polygon = createPolygon(
+        area.coordinates.map(([lon, lat]) => toLatLng(lat, lon)),
         {
           pane: mapPane(water ? 'boundary' : 'landslides'),
           color: water ? '#6497a2' : style.color,
@@ -55,7 +62,7 @@ export function ContextAreas2D({
         minor.push(polygon);
       if (!water && interactive)
         polygon.on('click', (event) => {
-          L.DomEvent.stopPropagation(event.originalEvent);
+          stopMapEventPropagation(event.originalEvent);
           onSelect?.(area.id);
         });
     }

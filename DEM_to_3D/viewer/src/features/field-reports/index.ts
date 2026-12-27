@@ -1,1 +1,8 @@
-export { mergeDrillSignals, stripMediaForDrill, useDrillSignals } from './useDrillSignals';
+export {
+  computeOutboxRetryDelayMs,
+  drillSubmitStatusMessage,
+  mergeDrillSignals,
+  selectStaleDiscardIds,
+  stripMediaForDrill,
+  useDrillSignals
+} from './useDrillSignals';

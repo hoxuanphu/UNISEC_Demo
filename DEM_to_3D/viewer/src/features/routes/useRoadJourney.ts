@@ -24,7 +24,8 @@ function resolveSlotIndex(target: 'start' | 'end' | string, slots: readonly Stop
 export function useRoadJourney(
   roads: RoadSegment[],
   accessLimitM?: number,
-  initialPreference: JourneyPreference = 'distance'
+  initialPreference: JourneyPreference = 'distance',
+  crs?: string
 ) {
   const nextStopId = useRef(1);
   const [preference, setPreference] = useState<JourneyPreference>(initialPreference);
@@ -73,7 +74,7 @@ export function useRoadJourney(
     if (picking)
       setPoint(
         picking,
-        roadProjected(latitude, longitude),
+        roadProjected(latitude, longitude, crs),
         'map',
         undefined,
         roadId && roads.some((road) => road.id === roadId) ? [roadId] : undefined
@@ -132,7 +133,7 @@ export function useRoadJourney(
   }, [analysis, choice]);
   const { stops } = analysis;
   const stopIds = useMemo(() => stopSlots.map((slot) => slot.id), [stopSlots]);
-  const markers = useMemo(() => (open ? journeyMarkers(stops) : []), [open, stops]);
+  const markers = useMemo(() => (open ? journeyMarkers(stops, undefined, crs) : []), [open, stops, crs]);
   return {
     markers,
     open,
@@ -180,7 +181,8 @@ export function useRoadJourney(
 /** A/B/C... stay at the chosen coordinates, including a failed network match. */
 export function journeyMarkers(
   stops: ReadonlyArray<JourneyEndpoint | null>,
-  terrainCoveredStops?: ReadonlySet<number>
+  terrainCoveredStops?: ReadonlySet<number>,
+  crs?: string
 ) {
   return stops.flatMap((endpoint, index) => {
     if (!endpoint) return [];
@@ -188,7 +190,7 @@ export function journeyMarkers(
     const hideConnector = terrainCoveredStops?.has(index) || endpoint.source.startsWith('household:');
     return [
       {
-        ...roadGeographic(endpoint.origin),
+        ...roadGeographic(endpoint.origin, crs),
         label: String.fromCharCode(65 + index),
         role,
         name: endpoint.label,
@@ -197,7 +199,7 @@ export function journeyMarkers(
         place: /^(community|site):/.test(endpoint.source),
         road:
           !hideConnector && endpoint.anchor && endpoint.anchor.distance > 1
-            ? roadGeographic(endpoint.anchor.point)
+            ? roadGeographic(endpoint.anchor.point, crs)
             : undefined
       }
     ];

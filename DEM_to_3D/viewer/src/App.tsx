@@ -10,7 +10,8 @@ import { WorkspaceStartup } from './app/WorkspaceStartup';
 import { useWorkspaceInteraction } from './app/useWorkspaceInteraction';
 import { useWorkspacePreferences } from './app/useWorkspacePreferences';
 import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
-import { lazy, Suspense } from 'react';
+import { workspaceConfiguration } from './data/workspaceConfiguration';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   CitizenShell,
   CoordinatorShell,
@@ -27,8 +28,31 @@ const RouteFilmWorkspace = lazy(() =>
 
 export default function App(): JSX.Element {
   const preferences = useWorkspacePreferences();
-  const mode = resolveRepositoryMode(window.location.search);
-  const topSurface = resolveWorkspaceSurface({ mode, search: window.location.search, role: null });
+  const search = window.location.search;
+  const wantsDrill = resolveRepositoryMode(search) === 'drill';
+  const [mode, setMode] = useState<RepositoryMode | null>(() => (wantsDrill ? null : 'local'));
+
+  useEffect(() => {
+    if (!wantsDrill) return;
+    const controller = new AbortController();
+    void workspaceConfiguration(controller.signal)
+      .then((config) => {
+        if (!controller.signal.aborted) {
+          setMode(resolveRepositoryMode(search, { offlineConfig: config.offline }));
+        }
+      })
+      .catch(() => {
+        // Fail safe to local mode if workspace config cannot be verified, avoiding stray Drill polling.
+        if (!controller.signal.aborted) setMode('local');
+      });
+    return () => controller.abort();
+  }, [wantsDrill, search]);
+
+  if (mode === null) {
+    return <p role="status">{preferences.locale === 'vi' ? 'Đang khởi tạo phiên…' : 'Initializing session…'}</p>;
+  }
+
+  const topSurface = resolveWorkspaceSurface({ mode, search, role: null });
   const content =
     topSurface === 'public' ? (
       <PublicAlertsShell locale={preferences.locale} />

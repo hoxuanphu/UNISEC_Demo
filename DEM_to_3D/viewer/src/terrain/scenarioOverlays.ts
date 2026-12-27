@@ -1,4 +1,4 @@
-import { hazardLayerVisible } from '../features/map/visibleMapRecords';
+import { hazardLayerVisible } from '../map-engine/core/sceneVisibility';
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { surfaceLineGeometry, stabiliseSurfaceLine } from './surfaceLine';

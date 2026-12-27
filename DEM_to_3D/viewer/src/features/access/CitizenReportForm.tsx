@@ -31,7 +31,7 @@ export function CitizenReportForm({
   locationControl: ReactNode;
   accuracy: number | null;
   active: boolean;
-  onSave: (o: FieldObservation) => boolean;
+  onSave: (o: FieldObservation) => Promise<boolean>;
   onPhotosChange: (photos: FieldPhoto[]) => void;
 }): JSX.Element {
   const t = translator(locale);
@@ -42,6 +42,7 @@ export function CitizenReportForm({
     [observed, setObserved] = useState(''),
     [unknownZone, setUnknownZone] = useState(false),
     [busy, setBusy] = useState(false),
+    [saving, setSaving] = useState(false),
     [voiceBusy, setVoiceBusy] = useState(false),
     [error, setError] = useState(''),
     [preview, setPreview] = useState<FieldPhoto | null>(null),
@@ -132,9 +133,9 @@ export function CitizenReportForm({
   return (
     <form
       className="citizen-report-form"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (busy || voiceBusy) return;
+        if (busy || voiceBusy || saving) return;
         if (!photos.length && !voice && !note.trim()) {
           setError(t('Thêm ảnh, ghi âm hoặc viết điều bạn thấy.', 'Add a photo, a recording or a message.'));
           return;
@@ -161,7 +162,9 @@ export function CitizenReportForm({
           photos,
           ...(voice ? { voice } : {})
         };
-        if (onSave(value)) setError('');
+        setSaving(true);
+        const saved = await onSave(value).finally(() => setSaving(false));
+        if (saved) setError('');
         else
           setError(
             t(
@@ -308,7 +311,7 @@ export function CitizenReportForm({
         </p>
       )}
       <div className="field-form-actions">
-        <button type="submit" className="button primary" disabled={busy || voiceBusy}>
+        <button type="submit" className="button primary" disabled={busy || voiceBusy || saving}>
           <UiIcon name="send" size={18} />
           {t('Gửi ghi nhận', 'Send report')}
         </button>

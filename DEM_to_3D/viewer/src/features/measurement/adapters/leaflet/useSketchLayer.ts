@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
-  leaflet as L,
+  createCircleMarker,
+  createDivIcon,
+  createLayerGroup,
+  createMapTooltip,
+  createMarker,
+  createPolygon,
+  createPolyline,
+  isPolygonLayer,
+  toLatLng,
   type LeafletLatLng,
   type LeafletLayerGroup,
   type LeafletMap,
@@ -32,6 +40,7 @@ import { positionMeasurementLabels } from './labelLayout';
 
 export type SketchResult = { id: number; mode: SketchMode; points: MeasurePoint[]; visible: boolean };
 type Props = {
+  crs?: string;
   /** Names the map classes, e.g. map-measure-vertex or map-draw-vertex. */
   tool: 'measure' | 'draw';
   mapRef: MutableRefObject<LeafletMap | null>;
@@ -57,10 +66,11 @@ const afterDrag = (time: number) => performance.now() - time < 350;
 /** The outline drawn for a sketch: ring for circles and rectangles, polygon for areas, line otherwise. */
 function outline(mode: SketchMode, points: MeasurePoint[]): { positions: LeafletLatLng[]; closed: boolean } {
   const ring = mode === 'radius' ? radiusRing(points) : mode === 'rectangle' ? rectangleRing(points) : [];
-  if (ring.length) return { positions: ring.map((p) => L.latLng(p.lat, p.lng)), closed: true };
-  return { positions: points.map((p) => L.latLng(p.lat, p.lng)), closed: mode === 'area' && points.length >= 3 };
+  if (ring.length) return { positions: ring.map((p) => toLatLng(p.lat, p.lng)), closed: true };
+  return { positions: points.map((p) => toLatLng(p.lat, p.lng)), closed: mode === 'area' && points.length >= 3 };
 }
-const midpoint = (a: MeasurePoint, b: MeasurePoint) => projectedMeasurementPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+const midpoint = (a: MeasurePoint, b: MeasurePoint) =>
+  projectedMeasurementPoint((a.x + b.x) / 2, (a.y + b.y) / 2, a.crs);
 /** Edges a vertex can be inserted into: each segment, plus the closing edge of an area. */
 function edges(
   mode: SketchMode,
@@ -98,8 +108,8 @@ export function useSketchLayer(props: Props) {
     if (!map) return;
     const pane = map.getPane('measurementPane') ?? map.createPane('measurementPane');
     pane.style.zIndex = '450';
-    ink.current = L.layerGroup().addTo(map);
-    preview.current = L.layerGroup().addTo(map);
+    ink.current = createLayerGroup().addTo(map);
+    preview.current = createLayerGroup().addTo(map);
     let frame = 0;
     const schedule = () => {
       if (!frame)
@@ -138,7 +148,7 @@ export function useSketchLayer(props: Props) {
       nextHover: { point: MeasurePoint; name?: string } | null = null;
     // Alt places a point freely, without snapping to visible features.
     const pick = (position: LeafletLatLng, free = false) => {
-      const point = measurementPoint(position.lat, position.lng);
+      const point = measurementPoint(position.lat, position.lng, live.current.crs);
       if (!point) return null;
       return live.current.snap && !free
         ? snapMeasurement(point, live.current.sources, (p) => map.latLngToContainerPoint([p.lat, p.lng]))
@@ -256,12 +266,12 @@ export function useSketchLayer(props: Props) {
         dashArray: finished ? undefined : '5 4'
       };
       let path: LeafletPolyline | LeafletPolygon | undefined;
-      if (closed) path = L.polygon(positions, { ...style, fillOpacity: 0.08 }).addTo(layer);
-      else if (positions.length >= 2) path = L.polyline(positions, style).addTo(layer);
+      if (closed) path = createPolygon(positions, { ...style, fillOpacity: 0.08 }).addTo(layer);
+      else if (positions.length >= 2) path = createPolyline(positions, style).addTo(layer);
       const canEdit = !finished || sketch.editing;
       points.forEach((point, index) => {
         if (!active || !enabled) {
-          L.circleMarker([point.lat, point.lng], {
+          createCircleMarker([point.lat, point.lng], {
             ...style,
             radius: 3,
             color: '#fff',
@@ -280,14 +290,14 @@ export function useSketchLayer(props: Props) {
           .filter(Boolean)
           .join(' ');
         const number = mode === 'location' ? '' : String(index + 1);
-        const icon = L.divIcon({
+        const icon = createDivIcon({
           className: classes,
           html: `<span>${number}</span>`,
           iconSize: [24, 24],
           iconAnchor: [12, 12]
         });
         let draggedAt = -Infinity;
-        const marker = L.marker([point.lat, point.lng], {
+        const marker = createMarker([point.lat, point.lng], {
           icon,
           draggable: canEdit,
           keyboard: true,
@@ -295,15 +305,15 @@ export function useSketchLayer(props: Props) {
           title: (canEdit ? m.dragVertex : m.selectVertex).replace('{n}', String(index + 1))
         }).addTo(layer);
         marker.on('drag', () => {
-          const moved = points.map((p) => L.latLng(p.lat, p.lng));
+          const moved = points.map((p) => toLatLng(p.lat, p.lng));
           moved[index] = marker.getLatLng();
-          const draft = moved.map((p) => measurementPoint(p.lat, p.lng));
+          const draft = moved.map((p) => measurementPoint(p.lat, p.lng, live.current.crs));
           if (draft.every((p): p is MeasurePoint => p !== null)) path?.setLatLngs(outline(mode, draft).positions);
         });
         marker.on('dragend', () => {
           draggedAt = performance.now();
           const position = marker.getLatLng(),
-            updated = measurementPoint(position.lat, position.lng);
+            updated = measurementPoint(position.lat, position.lng, live.current.crs);
           if (!updated) {
             marker.setLatLng([point.lat, point.lng]);
             path?.setLatLngs(positions);
@@ -339,12 +349,12 @@ export function useSketchLayer(props: Props) {
             m.insertVertex.replace('{n}', String(insertAt)) +
             ', ' +
             formatDistance(horizontalLength([a, b]), units, locale);
-          const handle = L.marker([mid.lat, mid.lng], {
+          const handle = createMarker([mid.lat, mid.lng], {
             draggable: true,
             keyboard: true,
             bubblingMouseEvents: false,
             title: label,
-            icon: L.divIcon({
+            icon: createDivIcon({
               className: `map-sketch-midpoint map-${tool}-midpoint`,
               html: '<span></span>',
               iconSize: [18, 18],
@@ -358,7 +368,7 @@ export function useSketchLayer(props: Props) {
           handle.on('dragend', () => {
             draggedAt = performance.now();
             const position = handle.getLatLng(),
-              point = measurementPoint(position.lat, position.lng);
+              point = measurementPoint(position.lat, position.lng, live.current.crs);
             if (point) live.current.dispatch({ type: 'insert', index: insertAt, point });
             else setOutside(true);
           });
@@ -368,7 +378,7 @@ export function useSketchLayer(props: Props) {
         edges(mode, points).forEach(({ a, b }) => {
           const mid = midpoint(a, b);
           if (!mid) return;
-          const tooltip = L.tooltip({
+          const tooltip = createMapTooltip({
             permanent: true,
             direction: 'top',
             className: `map-sketch-segment map-${tool}-segment`,
@@ -386,8 +396,8 @@ export function useSketchLayer(props: Props) {
           (title ? title + '  ' : '') +
           (mode === 'location' ? `${points[0].lat.toFixed(5)}°, ${points[0].lng.toFixed(5)}°` : result?.[1]);
         label.title = result?.[0] ?? '';
-        const anchor = closed && path instanceof L.Polygon ? path.getCenter() : positions.at(-1)!;
-        const tooltip = L.tooltip({
+        const anchor = closed && isPolygonLayer(path) ? path.getCenter() : positions.at(-1)!;
+        const tooltip = createMapTooltip({
           permanent: true,
           direction: 'auto',
           className: `map-sketch-label map-${tool}-label`,
@@ -429,10 +439,10 @@ export function useSketchLayer(props: Props) {
     const points = measurementPreviewPoints(sketch.mode, sketch.points, hover.point);
     const { positions, closed } = outline(sketch.mode, points);
     const style = { pane: 'measurementPane', color: colors[tool], weight: 1.5, interactive: false, dashArray: '4 5' };
-    if (closed) L.polygon(positions, { ...style, fillOpacity: 0.04 }).addTo(layer);
-    else if (positions.length >= 2) L.polyline(positions, style).addTo(layer);
+    if (closed) createPolygon(positions, { ...style, fillOpacity: 0.04 }).addTo(layer);
+    else if (positions.length >= 2) createPolyline(positions, style).addTo(layer);
     if (hover.name)
-      L.circleMarker([hover.point.lat, hover.point.lng], { ...style, radius: 7, weight: 2, fillOpacity: 0 }).addTo(
+      createCircleMarker([hover.point.lat, hover.point.lng], { ...style, radius: 7, weight: 2, fillOpacity: 0 }).addTo(
         layer
       );
     const last = sketch.points.at(-1);
@@ -450,7 +460,7 @@ export function useSketchLayer(props: Props) {
           : sketch.mode === 'radius'
             ? `${m.radius} ${formatDistance(segment, units, locale)}, ${formatArea(Math.PI * segment ** 2, units, locale)}`
             : formatDistance(segment, units, locale);
-    L.tooltip({ permanent: true, direction: 'right', offset: [16, 0], className: 'map-sketch-cursor' })
+    createMapTooltip({ permanent: true, direction: 'right', offset: [16, 0], className: 'map-sketch-cursor' })
       .setLatLng([hover.point.lat, hover.point.lng])
       .setContent(text)
       .addTo(layer);

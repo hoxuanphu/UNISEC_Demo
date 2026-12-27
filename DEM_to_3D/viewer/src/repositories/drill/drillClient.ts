@@ -101,8 +101,9 @@ export function createDrillClient(options: DrillClientOptions = {}): DrillClient
       return saved;
     };
 
-    async function write(value: T | null): Promise<SaveResult> {
+    async function write(value: T | null, expectedSessionId?: string): Promise<SaveResult> {
       if (!state || status !== 'online') return 'failed';
+      if (expectedSessionId && state.session !== expectedSessionId) return 'refused';
       const { session, records } = state;
       const version = records[key]?.version ?? 0;
       try {
@@ -111,7 +112,7 @@ export function createDrillClient(options: DrillClientOptions = {}): DrillClient
           headers: { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(5000),
           body: JSON.stringify({
-            session,
+            session: expectedSessionId ?? session,
             key,
             version,
             revision: state.revision,
@@ -120,7 +121,10 @@ export function createDrillClient(options: DrillClientOptions = {}): DrillClient
         });
         if (!res.ok && res.status !== 409) return 'failed';
         const next: DrillState = await res.json();
-        if (next.session !== session || state.session !== session) return 'failed';
+        if (next.session !== session || state.session !== session) {
+          if (next.session && next.records) publish('online', next);
+          return expectedSessionId ? 'refused' : 'failed';
+        }
         publish('online', next);
         return res.ok ? 'saved' : 'refused';
       } catch {
@@ -133,11 +137,18 @@ export function createDrillClient(options: DrillClientOptions = {}): DrillClient
       snapshot,
       subscribe,
       clear: () => write(null),
-      async update(change) {
+      async update(change, updateOptions) {
         const current = snapshot();
         if (current.error || status !== 'online') return 'failed';
+        if (updateOptions?.expectedSessionId && state?.session !== updateOptions.expectedSessionId) {
+          return 'refused';
+        }
         const next = change(current.value);
-        return next === null ? 'refused' : next === current.value ? 'saved' : write(next);
+        return next === null
+          ? 'refused'
+          : next === current.value
+            ? 'saved'
+            : write(next, updateOptions?.expectedSessionId);
       }
     };
   }

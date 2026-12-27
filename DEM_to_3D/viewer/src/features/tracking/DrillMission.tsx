@@ -10,26 +10,28 @@ import './drill.css';
 
 type Mission = ReturnType<typeof useRescueDispatch>;
 const none = () => () => {};
-function MissionMap({ mission, order }: { mission: Mission; order: DispatchOrder }) {
+function MissionMap({ mission, order, crs }: { mission: Mission; order: DispatchOrder; crs?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const feed = mission.order?.id === order.id ? mission.feed : null;
   useEffect(() => {
     if (!ref.current) return;
-    const mounted = mountMissionMap(ref.current, { order, feed });
+    const mounted = mountMissionMap(ref.current, { order, feed, crs });
     return () => mounted.dispose();
-  }, [feed, order]);
+  }, [feed, order, crs]);
   return <div className="drill-map" ref={ref} />;
 }
 export function DrillMission({
   mission,
   locale,
   team = false,
-  resident = false
+  resident = false,
+  crs
 }: {
   mission: Mission;
   locale: Locale;
   team?: boolean;
   resident?: boolean;
+  crs?: string;
 }) {
   const { order, online, feed, invalid } = mission;
   const { isDrill } = useRepositoryConnection();
@@ -97,7 +99,7 @@ export function DrillMission({
               <p>
                 {preview.routeLabel?.[lang]} · {new Date(order.phaseAt ?? order.at).toLocaleTimeString()}
               </p>
-              <MissionMap mission={mission} order={preview} />
+              <MissionMap mission={mission} order={preview} crs={crs} />
               <p>
                 {t(
                   'Xanh · đường hiện hữu. Cam đứt nét · lối DEM chưa xác minh.',

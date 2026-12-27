@@ -15,6 +15,7 @@ export type FieldReportSendPayload = {
   idempotencyKey: string;
   incidentVersion: string;
   ownerId: string;
+  sessionId: string;
   record: GeometryRecord;
   mediaIds: string[];
 };
@@ -40,6 +41,8 @@ export type OutboxFlushOptions = {
   verifiedMediaIds?: ReadonlySet<string>;
   allowMinimalSos?: boolean;
   waitForMedia?: boolean;
+  getActiveOwnerId?: () => string;
+  getActiveIncidentVersion?: () => string;
 };
 
 export interface LocalReportOutbox {
@@ -50,7 +53,7 @@ export interface LocalReportOutbox {
   flush(
     incidentVersion: string,
     ownerId: string,
-    activeSessionId: string,
+    activeSessionId: string | (() => string),
     transport: FieldReportTransport,
     options?: OutboxFlushOptions
   ): Promise<OutboxFlushSummary>;
@@ -107,6 +110,8 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
     async enqueue(item) {
       if (!item.incidentVersion || !item.ownerId || !item.sessionId || !item.idempotencyKey) return 'refused';
       if (!isObservationRecord(item.record)) return 'refused';
+      const submission = item.record.feature?.properties?.dearSubmission as { authorId?: unknown } | undefined;
+      if (typeof submission?.authorId === 'string' && submission.authorId !== item.ownerId) return 'refused';
       try {
         await db.transaction(['outbox'], 'readwrite', async (tx) => {
           const existing = await tx.store('outbox').getAll<OutboxStoredRow>();
@@ -175,34 +180,69 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
 
     async flush(incidentVersion, ownerId, activeSessionId, transport, flushOptions = {}) {
       const summary: OutboxFlushSummary = { synced: [], deferred: [], failed: [] };
-      if (!incidentVersion || !ownerId || !activeSessionId) return summary;
+      const resolveSession = () => (typeof activeSessionId === 'function' ? activeSessionId() : activeSessionId);
+      const resolveOwner = () => flushOptions.getActiveOwnerId?.() ?? ownerId;
+      const resolveIncident = () => flushOptions.getActiveIncidentVersion?.() ?? incidentVersion;
+      if (!incidentVersion || !ownerId || !resolveSession()) return summary;
 
+      const markStale = async (id: string, leaseToken?: string) => {
+        await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const current = await tx.store('outbox').get<OutboxStoredRow>(id);
+          if (!current) return;
+          if (leaseToken && current.leaseOwner !== leaseToken) return;
+          const live = resolveSession();
+          if (live && current.sessionId === live) return;
+          await tx.store('outbox').put({
+            ...current,
+            status: 'stale-session',
+            leaseOwner: undefined,
+            leaseExpiresAt: undefined
+          } as unknown as Record<string, unknown>);
+        });
+        broadcastOutboxSync();
+      };
+
+      let earliestLeaseExpiry: number | undefined;
       const scoped = await this.list(incidentVersion, ownerId);
       for (const candidate of scoped) {
-        if (candidate.sessionId !== activeSessionId) {
-          await db.transaction(['outbox'], 'readwrite', async (tx) => {
-            const current = await tx.store('outbox').get<OutboxStoredRow>(candidate.id);
-            if (!current || current.sessionId === activeSessionId) return;
-            await tx.store('outbox').put({
-              ...current,
-              status: 'stale-session',
-              leaseOwner: undefined,
-              leaseExpiresAt: undefined
-            } as unknown as Record<string, unknown>);
-          });
+        const liveSession = resolveSession();
+        const liveOwner = resolveOwner();
+        const liveIncident = resolveIncident();
+        if (!liveSession || liveOwner !== ownerId || liveIncident !== incidentVersion) {
+          break;
+        }
+        const embeddedAuthor = (
+          candidate.record.feature?.properties?.dearSubmission as { authorId?: unknown } | undefined
+        )?.authorId;
+        if (typeof embeddedAuthor === 'string' && embeddedAuthor !== ownerId) {
+          summary.deferred.push(candidate.id);
+          continue;
+        }
+        if (candidate.sessionId !== liveSession) {
+          await markStale(candidate.id);
           summary.deferred.push(candidate.id);
           continue;
         }
 
         // Atomically acquire a unique per-attempt finite lease before touching the network.
-        // Rejects any active lease (including another concurrent flush in the same tab).
+        // Rejects any active lease (including another concurrent flush in the same tab) and re-verifies live session/owner.
         const leaseToken = `${tabId}:${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`;
         const claimed = await db.transaction(['outbox'], 'readwrite', async (tx) => {
           const current = await tx.store('outbox').get<OutboxStoredRow>(candidate.id);
           if (!current || current.ownerId !== ownerId || current.incidentVersion !== incidentVersion) return null;
-          if (current.sessionId !== activeSessionId) return null;
+          const currentLiveSession = resolveSession();
+          if (
+            !currentLiveSession ||
+            current.sessionId !== currentLiveSession ||
+            resolveOwner() !== ownerId ||
+            resolveIncident() !== incidentVersion
+          ) {
+            return null;
+          }
           const timestamp = now();
           if (current.leaseOwner && (current.leaseExpiresAt ?? 0) > timestamp) {
+            const expiry = current.leaseExpiresAt!;
+            earliestLeaseExpiry = earliestLeaseExpiry === undefined ? expiry : Math.min(earliestLeaseExpiry, expiry);
             return null;
           }
           const prevStatus = current.status;
@@ -216,7 +256,14 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           await tx.store('outbox').put(next as unknown as Record<string, unknown>);
           return { row: next, prevStatus };
         });
-        if (!claimed) continue;
+        if (!claimed) {
+          const postClaimSession = resolveSession();
+          if (postClaimSession && candidate.sessionId !== postClaimSession) {
+            await markStale(candidate.id);
+            summary.deferred.push(candidate.id);
+          }
+          continue;
+        }
 
         const { row: claimedRow, prevStatus } = claimed;
         const allMediaIds = claimedRow.mediaIds ?? [];
@@ -313,11 +360,38 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           continue;
         }
 
+        // Final live scope check right before touching the network.
+        const preSendSession = resolveSession();
+        if (
+          !preSendSession ||
+          preSendSession !== claimedRow.sessionId ||
+          resolveOwner() !== ownerId ||
+          resolveIncident() !== incidentVersion
+        ) {
+          if (preSendSession && preSendSession !== claimedRow.sessionId) {
+            await markStale(claimedRow.id, leaseToken);
+          } else {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'queued',
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+          }
+          summary.deferred.push(claimedRow.id);
+          continue;
+        }
+
         try {
           const response = await transport.send({
             idempotencyKey: claimedRow.idempotencyKey,
             incidentVersion: claimedRow.incidentVersion,
             ownerId: claimedRow.ownerId,
+            sessionId: claimedRow.sessionId,
             record: claimedRow.record,
             mediaIds: verifiedIds
           });
@@ -345,6 +419,9 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
             }
             summary.synced.push(claimedRow.id);
             broadcastOutboxSync();
+          } else if (response.status === 'refused' && resolveSession() !== claimedRow.sessionId) {
+            await markStale(claimedRow.id, leaseToken);
+            summary.deferred.push(claimedRow.id);
           } else {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
               const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
@@ -373,6 +450,9 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
         }
       }
 
+      if (earliestLeaseExpiry !== undefined) {
+        summary.nextLeaseExpiryMs = earliestLeaseExpiry;
+      }
       return summary;
     },
 

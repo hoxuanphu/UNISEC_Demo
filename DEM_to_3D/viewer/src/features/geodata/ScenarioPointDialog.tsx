@@ -34,6 +34,7 @@ export function newPointDraft(type: ScenarioPointDraft['type']): ScenarioPointDr
 }
 export function ScenarioPointDialog({
   draft,
+  crs,
   onDraft,
   locale,
   onPick,
@@ -41,6 +42,7 @@ export function ScenarioPointDialog({
   onClose
 }: {
   draft: ScenarioPointDraft;
+  crs?: string;
   onDraft: (value: ScenarioPointDraft) => void;
   locale: Locale;
   onPick: () => void;
@@ -69,7 +71,7 @@ export function ScenarioPointDialog({
       const id = crypto.randomUUID(),
         name: [string, string] = [draft.name.trim(), draft.name.trim()],
         source: [string, string] = [draft.source.trim(), draft.source.trim()];
-      const projected = roadProjected(Number(draft.latitude), Number(draft.longitude));
+      const projected = roadProjected(Number(draft.latitude), Number(draft.longitude), crs);
       if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y))
         throw new Error(t('Tọa độ không hợp lệ.', 'Invalid coordinates.'));
       if (draft.type === 'site') {

@@ -22,7 +22,8 @@ export function areaDisplayName(record: GeometryRecord, locale: Locale): string 
 export function areaPhotoEvidence(
   record: GeometryRecord,
   records: GeometryRecord[],
-  photos?: Map<string, PreparedPhotoPoint>
+  photos?: Map<string, PreparedPhotoPoint>,
+  crs?: string
 ) {
   const area = landslideAreaOf(record);
   if (!area || !photos?.size) return;
@@ -31,7 +32,7 @@ export function areaPhotoEvidence(
   const geometry = record.feature.geometry;
   if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') return;
   const projected = ([longitude, latitude]: number[]) => {
-    const { x, y } = roadProjected(latitude, longitude);
+    const { x, y } = roadProjected(latitude, longitude, crs);
     return [x, y];
   };
   const rings = (geometry.type === 'Polygon' ? geometry.coordinates : geometry.coordinates.flat()).map((ring) =>

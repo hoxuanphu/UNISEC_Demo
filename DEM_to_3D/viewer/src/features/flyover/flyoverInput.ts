@@ -1,5 +1,4 @@
 import { roadProjected } from '../../geo/projection';
-import type { MapContextGeometry } from '../map/contextGeometry';
 import { geometryPositions, type GeometryRecord } from '../../geo/vector/types';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import type { Community, Hazard, ResponseSite, ScenarioRoutePair } from '../../types/dear';
@@ -8,44 +7,13 @@ import {
   selectedRasters,
   acquisitionLabel,
   type AnalysisLayer,
-  type AnalysisSelection,
-  type ImageryRaster
+  type AnalysisSelection
 } from '../imagery/analysisImagery';
 import { roadHazardIds } from '../../domain/roads/roadHazards';
+import type { FlyoverInput } from '../../terrain/flyover/flyoverTypes';
 
+export type { FlyoverInput };
 type Localized = [vi: string, en: string];
-export type FlyoverInput = {
-  /** Changes whenever the route, its stops or their status change. */
-  key: string;
-  cameraMode?: 'corridor' | 'network';
-  retainContext?: boolean;
-  context?: MapContextGeometry;
-  route: Array<{ x: number; y: number }>;
-  overviewPoints?: Array<{ x: number; y: number }>;
-  start: Localized;
-  end: Localized;
-  stops: Array<{
-    id: string;
-    name: Localized;
-    projected: { x: number; y: number };
-    areaHa?: number;
-    status: 'reported' | 'suspected';
-    photo?: PreparedPhoto;
-    photoRole?: 'evidence' | 'illustrative';
-    photoCaption?: Localized;
-  }>;
-  /** Actual mapped extents used to frame neighbouring scars, never generated evidence. */
-  areas: Array<{ id: string; center: { x: number; y: number }; radius: number }>;
-  imagery: ImageryRaster[];
-  imageryOpacity: number;
-  imageryLabel: Localized;
-  /** Named places drawn into every frame, so an exported video reads like the map. */
-  places?: Array<{ name: Localized; kind: 'community' | 'staging' | 'hlz'; projected: { x: number; y: number } }>;
-  /** People cut off, from the resident app: drawn wherever they come into view. */
-  alerts?: Array<{ id: string; projected: { x: number; y: number }; people: number }>;
-  /** The closing card: what the route is and what is on it. */
-  summary?: { title: Localized; stats: Array<{ value: Localized; label: Localized }> };
-};
 
 const day = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split('-');
@@ -70,6 +38,7 @@ export function buildFlyoverInput(options: {
   fieldPhotos?: Map<string, PreparedPhotoPoint>;
   imageryLayers: AnalysisLayer[];
   imagerySelection?: AnalysisSelection;
+  crs?: string;
 }): FlyoverInput | null {
   const { communities, routes, hazards, responseSites, fieldPhotos, imageryLayers } = options;
   if (options.imagerySelection?.layer && !imageryLayers.length) return null;
@@ -109,7 +78,7 @@ export function buildFlyoverInput(options: {
   const areas = (options.mappedAreas ?? []).flatMap((record) => {
     if (!record.visible || !landslideAreaOf(record)) return [];
     const points = geometryPositions(record.feature.geometry).map(([longitude, latitude]) =>
-      roadProjected(latitude, longitude)
+      roadProjected(latitude, longitude, options.crs)
     );
     const left = Math.min(...points.map((p) => p.x)),
       right = Math.max(...points.map((p) => p.x));

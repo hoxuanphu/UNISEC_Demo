@@ -82,17 +82,18 @@ export function useCommuneResponse({
       approachBarriers(
         network,
         gisRecords,
-        collectReportedLandslidePoints(snapshot.hazards, gisRecords, presence?.clusters)
+        collectReportedLandslidePoints(snapshot.hazards, gisRecords, presence?.clusters, workspaceCrs),
+        workspaceCrs
       ),
-    [network, gisRecords, snapshot.hazards, presence]
+    [network, gisRecords, snapshot.hazards, presence, workspaceCrs]
   );
   const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
   const households = useMemo(
     () =>
       !historical && scope && presence
-        ? assessHouseholdAccess(network ?? { places: [], roads: [] }, presence.clusters)
+        ? assessHouseholdAccess(network ?? { places: [], roads: [] }, presence.clusters, workspaceCrs)
         : [],
-    [historical, scope, network, presence]
+    [historical, scope, network, presence, workspaceCrs]
   );
   // Teams sent to the isolated huts move in the same feed as the other rescue and resident dots.
   const householdTeams = useMemo(

@@ -1,4 +1,4 @@
-import { hazardLayerVisible } from '../features/map/visibleMapRecords';
+import { hazardLayerVisible } from '../map-engine/core/sceneVisibility';
 import {
   absorbedCondition,
   mapLayoutMutation,

@@ -1,4 +1,4 @@
-import type { FlyoverMoment } from '../../features/flyover/flyoverPlan';
+import type { FlyoverMoment } from './flyoverPlan';
 
 export type ScreenPoint = { x: number; y: number; visible: boolean; occluded: boolean };
 export type OverlayStop = {

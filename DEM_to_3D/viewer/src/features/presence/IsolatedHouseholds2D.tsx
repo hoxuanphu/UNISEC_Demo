@@ -1,5 +1,14 @@
 import { useEffect, type MutableRefObject } from 'react';
-import { leaflet as L, type LeafletMap, type LeafletPopup } from '../../map-engine/leaflet';
+import {
+  createDivIcon,
+  createLayerGroup,
+  createMapPopup,
+  createMarker,
+  toLatLng,
+  toLatLngBounds,
+  type LeafletMap,
+  type LeafletPopup
+} from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
@@ -36,9 +45,9 @@ export function IsolatedHouseholds2D({
     if (!map || !metadata) return;
     const at = (point: { x: number; y: number }) => {
       const p = projectedToWgs84(metadata, point);
-      return p.latitude === undefined || p.longitude === undefined ? null : L.latLng(p.latitude, p.longitude);
+      return p.latitude === undefined || p.longitude === undefined ? null : toLatLng(p.latitude, p.longitude);
     };
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const vi = locale !== 'en';
     const isolated = households.flatMap((item) => {
       const point = item.status !== 'clear' ? at(item.projected) : null;
@@ -64,11 +73,11 @@ export function IsolatedHouseholds2D({
           for (const cut of item.cutBy) {
             const place = cut.kind === 'report' ? at(cut.point) : null;
             if (place)
-              L.marker(place, {
+              createMarker(place, {
                 pane: mapPane('selection'),
                 interactive: false,
                 keyboard: false,
-                icon: L.divIcon({
+                icon: createDivIcon({
                   className: 'household-reported-cut',
                   iconSize: [22, 22],
                   iconAnchor: [11, 11],
@@ -82,13 +91,13 @@ export function IsolatedHouseholds2D({
         const label = multiple
           ? `${members.length} ${vi ? 'cụm hộ' : 'household groups'}, ${count}`
           : `${name}, ${count}, ${householdStatusText[status][vi ? 0 : 1].toLocaleLowerCase(vi ? 'vi' : 'en')}`;
-        const marker = L.marker(point, {
+        const marker = createMarker(point, {
           pane: mapPane('selection'),
           keyboard: true,
           title: label,
           bubblingMouseEvents: false,
           zIndexOffset: selected ? 2000 : 1000,
-          icon: L.divIcon({
+          icon: createDivIcon({
             className: `household-alert is-${status}${multiple ? ' household-aggregate' : ''}${selected ? ' is-selected' : ''}`,
             iconSize: [SIZE, SIZE],
             iconAnchor: [SIZE / 2, SIZE / 2],
@@ -101,7 +110,7 @@ export function IsolatedHouseholds2D({
               return;
             }
             if (map.getZoom() < Math.min(map.getMaxZoom(), 18)) {
-              map.flyToBounds(L.latLngBounds(members.map((entry) => entry.point)), {
+              map.flyToBounds(toLatLngBounds(members.map((entry) => entry.point)), {
                 padding: [80, 80],
                 maxZoom: 18,
                 duration: 0.5,
@@ -122,7 +131,7 @@ export function IsolatedHouseholds2D({
               list.append(button);
             }
             popup?.remove();
-            popup = L.popup({ maxWidth: 280 }).setLatLng(point).setContent(list).openOn(map);
+            popup = createMapPopup({ maxWidth: 280 }).setLatLng(point).setContent(list).openOn(map);
           })
           .addTo(group);
         marker.getElement()?.setAttribute('aria-label', label);

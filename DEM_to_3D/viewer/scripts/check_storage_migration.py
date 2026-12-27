@@ -125,9 +125,59 @@ def run(url: str, chrome: str | None):
         final_state = read_idb_state(page)
         assert any(r["name"] == "Điểm tab 1" for r in final_state["gisLayers"])
         assert not any(r["name"] == "Điểm tab 2" for r in final_state["gisLayers"])
+
+        # FE-F01 real Chromium regression: localStorage quota exhaustion -> publish Record A ->
+        # restore localStorage -> add Record B -> IndexedDB must preserve Record A alongside Record B.
+        quota_page = use_vietnamese(context.new_page())
+        quota_page.on("pageerror", lambda err: errors.append(str(err)))
+        quota_page.goto(url + "/?offline=1&map=2d&demoRole=manager")
+        expect(quota_page.locator(".map-pin:visible").first).to_be_visible(timeout=30000)
+        wait_for_idb_verified(quota_page)
+
+        # Simulate localStorage hitting quota during publish of Record A.
+        quota_page.evaluate("""() => {
+          window.__origSetItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(k, v) {
+            if (k === 'dear.gis.v2') throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+            return window.__origSetItem.call(this, k, v);
+          };
+        }""")
+        map_tool(quota_page, "Dữ liệu GIS").click()
+        gis_task(quota_page)
+        qws = quota_page.locator(".geodata-workspace")
+        qws.get_by_role("button", name="Thêm điểm tọa độ", exact=True).click()
+        qdlg = quota_page.get_by_role("dialog", name="Thêm điểm tọa độ", exact=True)
+        qdlg.get_by_label("Tên điểm", exact=True).fill("Bản ghi A khi hết quota")
+        qdlg.get_by_label("Vĩ độ (°)", exact=True).fill("21.67200")
+        qdlg.get_by_label("Kinh độ (°)", exact=True).fill("104.00400")
+        qdlg.get_by_role("button", name="Đánh dấu điểm", exact=True).click()
+        qws.get_by_role("button", name="Áp dụng thay đổi", exact=True).click()
+        quota_page.get_by_role("dialog", name="Áp dụng thay đổi GIS?").get_by_role("button", name="Áp dụng", exact=True).click()
+        expect(quota_page.locator(".notice-toast:visible")).to_have_count(1, timeout=10000)
+
+        after_a = read_idb_state(quota_page)
+        assert any(r["name"] == "Bản ghi A khi hết quota" for r in after_a["gisLayers"]), "Record A missing after quota publish"
+        # Restore localStorage writes, then add Record B through normal resident/non-draft path (Citizen -> gis.add).
+        quota_page.evaluate("Storage.prototype.setItem = window.__origSetItem;")
+        citizen_page = use_vietnamese(context.new_page())
+        citizen_page.on("pageerror", lambda err: errors.append(str(err)))
+        citizen_page.goto(url + "/?offline=1&map=2d&demoRole=resident")
+        expect(citizen_page.locator(".citizen-workspace")).to_be_visible(timeout=30000)
+        citizen_page.get_by_role("button", name="Báo sự cố", exact=True).click()
+        citizen_page.get_by_label("Vĩ độ", exact=False).fill("21.67300")
+        citizen_page.get_by_label("Kinh độ", exact=False).fill("104.00500")
+        citizen_page.get_by_role("button", name="Gửi ghi nhận", exact=True).click()
+        time.sleep(0.5)
+
+        after_b = read_idb_state(quota_page)
+        assert any(r["name"] == "Bản ghi A khi hết quota" for r in after_b["gisLayers"]), (
+            "FE-F01 regression: Record A was lost after localStorage recovered and Record B was written!"
+        )
+        assert len(after_b["fieldReports"]) >= 1, "Record B field report missing from IndexedDB"
+
         assert not errors, errors
         browser.close()
-        print("Storage migration passed: resumable IndexedDB cutover, idempotent reload, async publish and two-tab conflict.")
+        print("Storage migration passed: resumable IndexedDB cutover, idempotent reload, async publish, two-tab conflict and FE-F01 quota-recovery durability.")
 
 
 if __name__ == "__main__":

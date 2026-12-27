@@ -3,7 +3,7 @@ import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { DrillMission } from '../tracking/DrillMission';
 import { useRepositoryConnection } from '../../repositories/RepositoryContext';
-import { useDrillSignals } from '../field-reports';
+import { drillSubmitStatusMessage, useDrillSignals } from '../field-reports';
 import { approachBarriers, collectReportedLandslidePoints } from '../routes/useHouseholdApproach';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
 import { useResidentPresence } from '../presence/residentPresence';
@@ -224,8 +224,8 @@ export function CitizenWorkspace({
   const viewport = useRef<{ center: [number, number]; zoom: number } | null>(null),
     controls = useRef<ViewControls | null>(null);
   const { session: measure, dispatch } = useMeasurementSession('2d', false);
-  const incidentJourney = useRoadJourney(snapshot.roads, undefined, 'conditions');
-  const localJourney = useRoadJourney(local.network?.roads ?? noRoads, 250, 'conditions');
+  const incidentJourney = useRoadJourney(snapshot.roads, undefined, 'conditions', workspaceCrs);
+  const localJourney = useRoadJourney(local.network?.roads ?? noRoads, 250, 'conditions', workspaceCrs);
   const journey = roadMode === 'local' ? localJourney : incidentJourney;
   const gps = useDeviceLocation();
   const guidance = useResidentGuidance(local.network, residentDeviceId, bases, { restartOnOpen: true });
@@ -248,8 +248,8 @@ export function CitizenWorkspace({
   );
   const presence = useResidentPresence(scope ? manifest?.residentPresence : undefined, presenceBounds);
   const households = useMemo(
-    () => (local.network && presence ? assessHouseholdAccess(local.network, presence.clusters) : []),
-    [local.network, presence]
+    () => (local.network && presence ? assessHouseholdAccess(local.network, presence.clusters, workspaceCrs) : []),
+    [local.network, presence, workspaceCrs]
   );
   const teamMissions = useMemo(
     () => (local.network ? householdRescues(local.network, households, bases).map((team) => team.plan) : []),
@@ -265,9 +265,10 @@ export function CitizenWorkspace({
       approachBarriers(
         local.network,
         gis.records,
-        collectReportedLandslidePoints(snapshot.hazards, gis.records, presence?.clusters)
+        collectReportedLandslidePoints(snapshot.hazards, gis.records, presence?.clusters, workspaceCrs),
+        workspaceCrs
       ),
-    [local.network, gis.records, snapshot.hazards, presence]
+    [local.network, gis.records, snapshot.hazards, presence, workspaceCrs]
   );
   const rescueDispatch = useRescueDispatch(scope, bases, barriers, teamRoads);
   const rescueTeams = useMemo(() => {
@@ -281,7 +282,7 @@ export function CitizenWorkspace({
   const selfHeading = heading.heading ?? movement;
   const selfPoint = () =>
     residentLocation?.getSnapshot()[0]?.point ??
-    (gps.location ? roadProjected(gps.location.latitude, gps.location.longitude) : null);
+    (gps.location ? roadProjected(gps.location.latitude, gps.location.longitude, workspaceCrs) : null);
   const nearestTeam = useNearestTeam(rescueTeams, selfPoint, residentLocation, residentDeviceId);
   // Where the resident can walk to safety, and the road they are on: re-read on a change of road or state, not every step.
   const safePlaces = useSafePlaces(local.network?.roads ?? noRoads, bases, selfPoint, residentLocation),
@@ -339,7 +340,7 @@ export function CitizenWorkspace({
                 'Could not queue SOS. Connect to the drill first.'
               )
             );
-        } else gis.add([report]);
+        } else await gis.addPersisted([report]);
       } catch {
         setMessage(m.couldNotSaveTheReportCheckCoordinates);
       }
@@ -351,14 +352,14 @@ export function CitizenWorkspace({
   useEffect(() => {
     setProposalSent(false);
   }, [localJourney.route?.id]);
-  const sendProposal = () => {
+  const sendProposal = async () => {
     const chosen = localJourney.route,
       origin = selfPoint();
     if (!chosen || !origin) return;
     const end = localJourney.end;
     try {
-      gis.add([
-        routeProposal({ ...sender, deviceId: residentDeviceId }, roadGeographic(origin), {
+      await gis.addPersisted([
+        routeProposal({ ...sender, deviceId: residentDeviceId }, roadGeographic(origin, workspaceCrs), {
           name: [end?.label ?? chosen.name[0], end?.label ?? chosen.name[1]],
           roadIds: chosen.segs.map((road) => road.id),
           end: end?.origin
@@ -412,7 +413,7 @@ export function CitizenWorkspace({
   }, [local.network, residentLocation]);
   const currentResidentPosition = () => {
     const device = residentLocation?.getSnapshot()[0];
-    return device ? { ...roadGeographic(device.point), accuracy: 15, timestamp: device.updatedAt } : null;
+    return device ? { ...roadGeographic(device.point, workspaceCrs), accuracy: 15, timestamp: device.updatedAt } : null;
   };
   const navigationGps = residentLocation
     ? { ...gps, busy: false, error: null, request: async () => currentResidentPosition() }
@@ -558,15 +559,15 @@ export function CitizenWorkspace({
       (road) => road.landslideAreaIds?.includes(localArea.id) || road.landslideAreaId === localArea.id
     );
     if (linkedRoad) return { road: linkedRoad };
-    const ring = localArea.coordinates.map(([lon, lat]) => roadProjected(lat, lon));
+    const ring = localArea.coordinates.map(([lon, lat]) => roadProjected(lat, lon, workspaceCrs));
     const near = local.network.roads
       .map((road) => ({ road, d: roadAreaContact(road.points, ring)?.distanceM ?? Infinity }))
       .filter((item) => item.d < 150)
       .sort((a, b) => a.d - b.d)[0];
     return near && { road: near.road, nearby: true };
-  }, [localArea, local.network]);
+  }, [localArea, local.network, workspaceCrs]);
   const reportAt = (point: { x: number; y: number }) => {
-    const p = roadGeographic(point);
+    const p = roadGeographic(point, workspaceCrs);
     setMapSelection(null);
     gps.cancel();
     setPicking(false);
@@ -706,7 +707,7 @@ export function CitizenWorkspace({
     setPicking(false);
     setMapOnMobile(false);
   };
-  const submit = (observation: FieldObservation): boolean => {
+  const submit = async (observation: FieldObservation): Promise<boolean> => {
     if (!lat || !lon) {
       setMessage(m.chooseAReportLocationBeforeSubmitting);
       return false;
@@ -719,12 +720,12 @@ export function CitizenWorkspace({
         { locationSource: source, ...(source === 'community' ? { locationCommunityId: locationCommunity } : {}) },
         observation
       );
-      gis.add([record]);
+      await gis.addPersisted([record]);
       if (drillEnabled)
-        void signals.send(record).then((result) => {
+        void signals.send(record).then(async (result) => {
           if (result !== 'saved') {
-            void signals.queue(record);
-            setMessage(t('Đã lưu cục bộ và xếp hàng chờ đồng bộ.', 'Saved locally and queued for sync.'));
+            const queued = await signals.queue(record);
+            setMessage(drillSubmitStatusMessage(queued, locale));
           }
         });
       gps.cancel();
@@ -818,7 +819,7 @@ export function CitizenWorkspace({
           )}
         </div>
       )}
-      {drillEnabled && <DrillMission mission={rescueDispatch} locale={locale} resident />}
+      {drillEnabled && <DrillMission mission={rescueDispatch} locale={locale} resident crs={workspaceCrs} />}
       <header className="citizen-header">
         <div className="citizen-brand">
           <strong>DEAR</strong>
@@ -940,6 +941,7 @@ export function CitizenWorkspace({
                   </section>
                 ) : roadMode === 'journey' ? (
                   <CitizenDirections
+                    crs={workspaceCrs}
                     journey={journey}
                     communities={snapshot.communities}
                     sites={snapshot.responseSites.filter((site) => site.kind === 'staging')}
@@ -996,6 +998,7 @@ export function CitizenWorkspace({
                         )}
                         <h3>{t('Tìm đường', 'Directions')}</h3>
                         <CitizenDirections
+                          crs={workspaceCrs}
                           journey={localJourney}
                           communities={localCommunities}
                           sites={localSites}
@@ -1141,7 +1144,7 @@ export function CitizenWorkspace({
                         onChange={(e) => {
                           const c = snapshot.communities.find((c) => c.id === e.target.value);
                           if (c) {
-                            const p = roadGeographic(c.projected);
+                            const p = roadGeographic(c.projected, workspaceCrs);
                             position(p.latitude, p.longitude, 'community');
                             setLocationCommunity(c.id);
                           } else {
@@ -1340,6 +1343,7 @@ export function CitizenWorkspace({
           )}
           <div className="map-canvas">
             <Map2D
+              crs={workspaceCrs}
               selectedDeviceId={residentLocation ? residentDeviceId : null}
               selfDeviceId={residentLocation ? residentDeviceId : null}
               selfHeading={selfHeading}

@@ -35,7 +35,8 @@ const noHazards: readonly Hazard[] = [];
 export function collectReportedLandslidePoints(
   hazards: readonly Hazard[] = noHazards,
   records: readonly GeometryRecord[] = [],
-  clusters: ReadonlyArray<Pick<PresenceCluster, 'reportedCuts'>> = []
+  clusters: ReadonlyArray<Pick<PresenceCluster, 'reportedCuts'>> = [],
+  crs?: string
 ): ReportedLandslidePoint[] {
   const points: ReportedLandslidePoint[] = [];
   for (const hazard of hazards) {
@@ -46,11 +47,11 @@ export function collectReportedLandslidePoints(
     const obs = observationOf(record);
     if (!obs || !['suspected-landslide', 'water', 'road-damage'].includes(obs.kind)) continue;
     const [lon, lat] = record.feature.geometry.coordinates;
-    points.push(roadProjected(lat, lon));
+    points.push(roadProjected(lat, lon, crs));
   }
   for (const cluster of clusters) {
     for (const cut of cluster.reportedCuts ?? []) {
-      points.push(roadProjected(cut.latitude, cut.longitude));
+      points.push(roadProjected(cut.latitude, cut.longitude, crs));
     }
   }
   return points;
@@ -59,9 +60,11 @@ export function collectReportedLandslidePoints(
 export function approachBarriers(
   network: LocalNetwork | null,
   records: GeometryRecord[],
-  reportedLandslides: readonly ReportedLandslidePoint[] = []
+  reportedLandslides: readonly ReportedLandslidePoint[] = [],
+  crs?: string
 ): FootBarrier[] {
-  const project = (ring: number[][]) => ring.map(([lon, lat]) => roadProjected(lat, lon));
+  const effectiveCrs = crs ?? network?.crs;
+  const project = (ring: number[][]) => ring.map(([lon, lat]) => roadProjected(lat, lon, effectiveCrs));
   return [
     ...(network?.areas ?? []).map((area) => ({ ring: project(area.coordinates) })),
     ...localConditionAreas(records).map((area) => ({

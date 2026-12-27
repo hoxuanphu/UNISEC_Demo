@@ -1,7 +1,14 @@
 import { translator } from '../../shared/i18n/translate';
 import { poiGeometry } from './poiGeometry';
 import {
-  leaflet as L,
+  createDivIcon,
+  createLayerGroup,
+  createMarker,
+  createPolygon,
+  createPolyline,
+  stopMapEvent,
+  stopMapEventPropagation,
+  toLatLng,
   type LeafletKeyboardEvent,
   type LeafletLatLng,
   type LeafletLayer,
@@ -49,7 +56,7 @@ export function attachPointClusters(
   options: Options
 ): () => void {
   const t = translator(options.locale);
-  const layer = L.layerGroup().addTo(parent);
+  const layer = createLayerGroup().addTo(parent);
   let hull: LeafletLayer | null = null;
   const clearHull = () => {
     hull?.remove();
@@ -60,7 +67,7 @@ export function attachPointClusters(
     const selected = members.find((member) => member.selected);
     // The selected record always remains anchored at its actual coordinate.
     const mean = selected?.latlng ?? centroid(latlngs);
-    const centre = L.latLng(mean.lat, mean.lng);
+    const centre = toLatLng(mean.lat, mean.lng);
     const site = groundSpread(latlngs) <= SAME_SITE_METERS;
     const active = !!selected || members.some((member) => member.active);
     const size = 28;
@@ -90,13 +97,13 @@ export function attachPointClusters(
       : site
         ? t(`${members.length} điểm gần cùng vị trí`, `${members.length} nearby records`)
         : t(`${members.length} điểm`, `${members.length} points`);
-    const marker = L.marker(centre, {
+    const marker = createMarker(centre, {
       pane: options.pane,
       interactive: options.interactive,
       keyboard: options.interactive,
       riseOnHover: true,
       zIndexOffset: active ? 1000 : 0,
-      icon: L.divIcon({
+      icon: createDivIcon({
         html: badge,
         className:
           'map-point-cluster' +
@@ -131,13 +138,13 @@ export function attachPointClusters(
     if (!options.interactive) return marker;
     marker.on('keydown', (event: LeafletKeyboardEvent) => {
       if (!['Enter', ' '].includes(event.originalEvent.key)) return;
-      L.DomEvent.stop(event.originalEvent);
+      stopMapEvent(event.originalEvent);
       marker.fire('click', { originalEvent: event.originalEvent });
     });
     marker.on('mouseover', () => {
       clearHull();
       if (site) return;
-      const outline = convexHull(latlngs).map((p) => L.latLng(p.lat, p.lng));
+      const outline = convexHull(latlngs).map((p) => toLatLng(p.lat, p.lng));
       const style = {
         pane: options.pane,
         interactive: false,
@@ -146,11 +153,11 @@ export function attachPointClusters(
         dashArray: '4 4',
         fillOpacity: 0.08
       };
-      hull = (outline.length > 2 ? L.polygon(outline, style) : L.polyline(outline, style)).addTo(map);
+      hull = (outline.length > 2 ? createPolygon(outline, style) : createPolyline(outline, style)).addTo(map);
     });
     marker.on('mouseout', clearHull);
     marker.on('click', (event: LeafletMouseEvent) => {
-      if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+      if (event.originalEvent) stopMapEventPropagation(event.originalEvent);
       clearHull();
       if (!selected) marker.closeTooltip();
       options.onOpenGroup(members.map((member) => member.id));

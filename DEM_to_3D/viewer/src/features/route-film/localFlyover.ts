@@ -14,14 +14,14 @@ import type { HouseholdAccess } from '../presence/householdIsolation';
 export const FILM_STOP_EDGE_M = 50;
 
 /** Every mapped slide the road actually meets, with where it meets it. */
-function routeLandslides(route: ScenarioRoute, areas: ContextArea[]) {
+function routeLandslides(route: ScenarioRoute, areas: ContextArea[], crs?: string) {
   return areas
     .filter((a) => a.kind === 'landslide')
     .flatMap((area) => {
       // Measured from the extent's edge, not its centre: a scar up the slope is not on the road.
       const contact = roadAreaContact(
         route.points,
-        area.coordinates.map(([lon, lat]) => roadProjected(lat, lon))
+        area.coordinates.map(([lon, lat]) => roadProjected(lat, lon, crs))
       );
       if (!contact || contact.distanceM > FILM_STOP_EDGE_M) return [];
       const anchor = { station: contact.station, distance: contact.distanceM };
@@ -32,8 +32,8 @@ function routeLandslides(route: ScenarioRoute, areas: ContextArea[]) {
 }
 
 /** The same area IDs drive map selection, stop highlights and illustrative photos. */
-export function localRouteStops(route: ScenarioRoute, areas: ContextArea[]) {
-  return selectRouteStops(route, routeLandslides(route, areas));
+export function localRouteStops(route: ScenarioRoute, areas: ContextArea[], crs?: string) {
+  return selectRouteStops(route, routeLandslides(route, areas, crs));
 }
 
 function selectRouteStops(route: ScenarioRoute, landslides: ReturnType<typeof routeLandslides>) {
@@ -85,7 +85,7 @@ export function buildLocalFlyover(
   households: HouseholdAccess[] = []
 ): FlyoverInput | null {
   if (!route || !start || !end) return null;
-  const landslides = routeLandslides(route, context.areas);
+  const landslides = routeLandslides(route, context.areas, network.crs);
   const stops = selectRouteStops(route, landslides).map(({ area }) => ({
     id: area.id,
     name: area.name,

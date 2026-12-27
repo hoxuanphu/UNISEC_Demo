@@ -36,7 +36,18 @@ import { GEOMETRY_LIMITS } from '../../geo/vector/limits';
 import { useEffect, useRef, useState } from 'react';
 import {
   createLeafletEngine,
-  leaflet as L,
+  addScaleControl,
+  createCircleMarker,
+  createDivIcon,
+  createGeoJsonLayer,
+  createLayerGroup,
+  createMarker,
+  createPolyline,
+  createTileLayer,
+  isPolygonLayer,
+  stopMapEventPropagation,
+  toLatLng,
+  toLatLngBounds,
   type LeafletCircleMarker,
   type LeafletCircleMarkerOptions,
   type LeafletGeoJSON,
@@ -179,8 +190,8 @@ export function GeometryMap(props: Props): JSX.Element {
       ['drawing', 510]
     ]);
     map.getPane('intersection')!.style.pointerEvents = 'none';
-    L.control.scale({ imperial: false, maxWidth: 100 }).addTo(map);
-    const preview = L.polyline([], {
+    addScaleControl(map, { imperial: false, maxWidth: 100 });
+    const preview = createPolyline([], {
       pane: 'drawing',
       color: roleColors.aoi,
       weight: 2,
@@ -188,7 +199,7 @@ export function GeometryMap(props: Props): JSX.Element {
       interactive: false
     }).addTo(map);
     previewRef.current = preview;
-    const snapMarker = L.circleMarker([0, 0], {
+    const snapMarker = createCircleMarker([0, 0], {
       pane: 'drawing',
       radius: 6,
       color: roleColors.aoi,
@@ -206,7 +217,7 @@ export function GeometryMap(props: Props): JSX.Element {
         (record) => record.visible && record.id !== live.current.editor.recordId
       )) {
         for (const coordinate of geometryPositions(record.feature.geometry)) {
-          const candidate = L.latLng(coordinate[1], coordinate[0]),
+          const candidate = toLatLng(coordinate[1], coordinate[0]),
             distance = map.latLngToContainerPoint(candidate).distanceTo(target);
           if (distance < closest) {
             closest = distance;
@@ -297,7 +308,7 @@ export function GeometryMap(props: Props): JSX.Element {
       if (!disposed) setSource({ ...progress.snapshot(), style: base });
     };
     const layer = retryTileErrors(
-      L.tileLayer(base === 'satellite' ? imagerySource.url : terrainTileSource().url, {
+      createTileLayer(base === 'satellite' ? imagerySource.url : terrainTileSource().url, {
         maxNativeZoom: base === 'satellite' ? imagerySource.maxNativeZoom : terrainTileSource().maxZoom,
         maxZoom: 19,
         noWrap: true,
@@ -362,22 +373,22 @@ export function GeometryMap(props: Props): JSX.Element {
     stopCamera(map);
     if ('projected' in feature) {
       const point = feature.projected;
-      const bounds = L.latLngBounds(
+      const bounds = toLatLngBounds(
         [
           { x: point.x - 250, y: point.y - 250 },
           { x: point.x + 250, y: point.y + 250 }
         ].map((p) => {
-          const g = roadGeographic(p);
-          return L.latLng(g.latitude, g.longitude);
+          const g = roadGeographic(p, scenario.crs);
+          return toLatLng(g.latitude, g.longitude);
         })
       );
       map.fitBounds(bounds, { ...focusPadding(), maxZoom: 17, animate: false });
     } else
       map.fitBounds(
-        L.latLngBounds(
+        toLatLngBounds(
           feature.points.map((p) => {
-            const g = roadGeographic(p);
-            return L.latLng(g.latitude, g.longitude);
+            const g = roadGeographic(p, scenario.crs);
+            return toLatLng(g.latitude, g.longitude);
           })
         ),
         { ...focusPadding(), maxZoom: 16, animate: false }
@@ -397,18 +408,18 @@ export function GeometryMap(props: Props): JSX.Element {
       ...hazards.map((item) => item.projected),
       ...roads.flatMap((road) => road.points)
     ]
-      .map(roadGeographic)
-      .map((point) => L.latLng(point.latitude, point.longitude));
+      .map((p) => roadGeographic(p, props.scenario?.crs))
+      .map((point) => toLatLng(point.latitude, point.longitude));
     if (points.length) {
       stopCamera(map);
-      map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 15, animate: false });
+      map.fitBounds(toLatLngBounds(points), { padding: [48, 48], maxZoom: 15, animate: false });
     }
   }, [ready, props.scenario]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !showScenario || !props.scenario) return;
     if (!map.getPane('scenario')) map.createPane('scenario').style.zIndex = '410';
-    const pending = scenarioPending && roadGeographic(scenarioPending);
+    const pending = scenarioPending && roadGeographic(scenarioPending, props.scenario.crs);
     const selectedSource = props.records.find((record) => record.id === props.selectedId);
     const represented = selectedSource && representedHazard(selectedSource, props.scenario.hazards)?.id;
     const layer = scenarioOverlayLayer(
@@ -425,14 +436,15 @@ export function GeometryMap(props: Props): JSX.Element {
         locale: props.locale,
         selected: scenarioTarget,
         moving: scenarioMoving,
-        pendingAt: pending ? L.latLng(pending.latitude, pending.longitude) : null,
+        pendingAt: pending ? toLatLng(pending.latitude, pending.longitude) : null,
         onSelect:
           !live.current.onPickPoint && !live.current.editor.active
             ? (target) => {
                 live.current.onDetail({ kind: 'scenario', target, moving: false, pending: null });
               }
             : undefined,
-        onMoved: (_, position) => updateScenario({ pending: roadProjected(position.lat, position.lng) })
+        onMoved: (_, position) =>
+          updateScenario({ pending: roadProjected(position.lat, position.lng, props.scenario?.crs) })
       }
     ).addTo(map);
     return () => {
@@ -459,12 +471,12 @@ export function GeometryMap(props: Props): JSX.Element {
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const clustered: ClusterablePoint[] = [];
     const minorAreas: LeafletPolygon[] = [];
     const collectMinor = (layer: LeafletGeoJSON) =>
       layer.eachLayer((item) => {
-        if (item instanceof L.Polygon) minorAreas.push(item);
+        if (isPolygonLayer(item)) minorAreas.push(item);
       });
     for (const record of distinctSourceRecords(props.records, props.selectedId).filter(
       (record) =>
@@ -503,7 +515,7 @@ export function GeometryMap(props: Props): JSX.Element {
         interactive: !props.editor.active && !props.onPickPoint
       };
       const render = () => {
-        const layer = L.geoJSON(record.feature, {
+        const layer = createGeoJsonLayer(record.feature, {
           pane,
           // Leaflet applies style after pointToLayer, including to CircleMarker paths.
           style: (feature) =>
@@ -542,12 +554,12 @@ export function GeometryMap(props: Props): JSX.Element {
                   interactive: !props.editor.active && !props.onPickPoint
                 })
               : selected
-                ? L.marker(position, {
+                ? createMarker(position, {
                     pane: 'points',
                     interactive: !props.editor.active && !props.onPickPoint,
                     keyboard: !props.editor.active && !props.onPickPoint,
                     zIndexOffset: 1000,
-                    icon: L.divIcon({
+                    icon: createDivIcon({
                       html: surveyPointSvg(true),
                       className: 'geodata-selected-point map-selected-reference',
                       iconSize: [28, 28],
@@ -556,11 +568,11 @@ export function GeometryMap(props: Props): JSX.Element {
                     })
                   })
                 : record.feature.properties.sourceDatasetId
-                  ? L.marker(position, {
+                  ? createMarker(position, {
                       pane: 'points',
                       interactive: !props.editor.active && !props.onPickPoint,
                       keyboard: !props.editor.active && !props.onPickPoint,
-                      icon: L.divIcon({
+                      icon: createDivIcon({
                         html: surveyPointSvg(),
                         className: 'survey-reference-point map-reference-point',
                         iconSize: [28, 28],
@@ -568,7 +580,7 @@ export function GeometryMap(props: Props): JSX.Element {
                         tooltipAnchor: [0, -28]
                       })
                     })
-                  : L.circleMarker(position, pointStyle)
+                  : createCircleMarker(position, pointStyle)
         });
         const label = mappedArea ? areaMapLabel(record, props.locale) : document.createElement('span');
         if (!mappedArea) label.textContent = record.name;
@@ -580,7 +592,7 @@ export function GeometryMap(props: Props): JSX.Element {
               className: 'geodata-map-label'
             })
             .on('click', (event) => {
-              L.DomEvent.stopPropagation(event.originalEvent);
+              stopMapEventPropagation(event.originalEvent);
               live.current.onSelect(record.id);
             });
         return layer;
@@ -590,7 +602,7 @@ export function GeometryMap(props: Props): JSX.Element {
         clustered.push({
           id: record.id,
           name: record.name,
-          latlng: L.latLng(lat, lng),
+          latlng: toLatLng(lat, lng),
           color,
           selected,
           active: pointGroup.includes(record.id),
@@ -599,7 +611,7 @@ export function GeometryMap(props: Props): JSX.Element {
         continue;
       }
       if (referenceRoad)
-        L.geoJSON(record.feature, {
+        createGeoJsonLayer(record.feature, {
           pane,
           interactive: false,
           style: {
@@ -612,7 +624,7 @@ export function GeometryMap(props: Props): JSX.Element {
         }).addTo(group);
       const casing =
         mappedArea &&
-        L.geoJSON(record.feature, {
+        createGeoJsonLayer(record.feature, {
           pane,
           interactive: false,
           style: {
@@ -632,9 +644,9 @@ export function GeometryMap(props: Props): JSX.Element {
       if (mappedArea && selected && mappedArea.networkVersion === props.scenario?.datasetVersion)
         addAreaRoadSections(group, mappedArea, props.scenario?.roads ?? [], 'reference');
       if (!props.editor.active && !props.onPickPoint && record.feature.geometry.type === 'LineString') {
-        L.geoJSON(record.feature, { pane, style: { weight: 12, opacity: 0 } })
+        createGeoJsonLayer(record.feature, { pane, style: { weight: 12, opacity: 0 } })
           .on('click', (event) => {
-            L.DomEvent.stopPropagation(event.originalEvent);
+            stopMapEventPropagation(event.originalEvent);
             live.current.onSelect(record.id);
           })
           .addTo(group);
@@ -649,7 +661,7 @@ export function GeometryMap(props: Props): JSX.Element {
       onOpenGroup: (ids) => live.current.onDetail({ kind: 'group', ids })
     });
     if (showIntersection && props.intersection)
-      L.geoJSON(props.intersection, {
+      createGeoJsonLayer(props.intersection, {
         pane: 'intersection',
         style: {
           color: props.drawingColor ?? roleColors.aoi,
@@ -660,7 +672,7 @@ export function GeometryMap(props: Props): JSX.Element {
       }).addTo(group);
     if (props.previewGeometry && props.editor.mode !== 'edit') {
       const preview: Feature = { type: 'Feature', properties: {}, geometry: props.previewGeometry };
-      L.geoJSON(preview, {
+      createGeoJsonLayer(preview, {
         pane: 'drawing',
         style: { color: props.drawingColor ?? roleColors.aoi, weight: 3, fillOpacity: 0.12, interactive: false }
       }).addTo(group);
@@ -671,7 +683,7 @@ export function GeometryMap(props: Props): JSX.Element {
         geometry: props.editor.draft.geometry,
         properties: {}
       };
-      const draftLayer = L.geoJSON(draft, {
+      const draftLayer = createGeoJsonLayer(draft, {
         pane: 'drawing',
         style: {
           color: props.drawingColor ?? roleColors.aoi,
@@ -680,7 +692,7 @@ export function GeometryMap(props: Props): JSX.Element {
           interactive: false
         },
         pointToLayer: (_, position) =>
-          L.circleMarker(position, {
+          createCircleMarker(position, {
             radius: 7,
             color: props.drawingColor ?? roleColors.aoi,
             interactive: false
@@ -688,11 +700,11 @@ export function GeometryMap(props: Props): JSX.Element {
       }).addTo(group);
       if (draft.geometry.type === 'Polygon' || draft.geometry.type === 'MultiPolygon') {
         const center = draftLayer.getBounds().getCenter();
-        const handle = L.marker(center, {
+        const handle = createMarker(center, {
           pane: 'drawing',
           draggable: true,
           title: t('Di chuyển cả vùng', 'Move entire area'),
-          icon: L.divIcon({
+          icon: createDivIcon({
             className: 'geodata-move-handle',
             html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>',
             iconSize: [26, 26],
@@ -713,12 +725,12 @@ export function GeometryMap(props: Props): JSX.Element {
         });
       }
       vertexHandles(props.editor.draft.geometry).forEach(({ path, coordinate }, index) => {
-        const marker = L.marker([coordinate[1], coordinate[0]], {
+        const marker = createMarker([coordinate[1], coordinate[0]], {
           pane: 'drawing',
           draggable: true,
           keyboard: true,
           title: t('Đỉnh ', 'Vertex ') + (index + 1),
-          icon: L.divIcon({
+          icon: createDivIcon({
             className: 'geodata-vertex',
             iconSize: [12, 12],
             iconAnchor: [6, 6]
@@ -741,15 +753,15 @@ export function GeometryMap(props: Props): JSX.Element {
       });
     }
     if (props.editor.draft.vertices.length && !props.previewGeometry) {
-      const positions = props.editor.draft.vertices.map((p) => L.latLng(p[1], p[0]));
-      L.polyline(positions, {
+      const positions = props.editor.draft.vertices.map((p) => toLatLng(p[1], p[0]));
+      createPolyline(positions, {
         pane: 'drawing',
         color: props.drawingColor ?? roleColors.aoi,
         weight: 2,
         interactive: false
       }).addTo(group);
       positions.forEach((position) =>
-        L.circleMarker(position, {
+        createCircleMarker(position, {
           pane: 'drawing',
           radius: 4,
           color: 'white',
@@ -789,7 +801,7 @@ export function GeometryMap(props: Props): JSX.Element {
     const map = mapRef.current,
       point = props.pickAnchor;
     if (!ready || !map || !point || !props.onPickPoint) return;
-    const marker = L.circleMarker([point.latitude, point.longitude], {
+    const marker = createCircleMarker([point.latitude, point.longitude], {
       pane: 'drawing',
       radius: 4,
       color: '#fff',
@@ -815,13 +827,13 @@ export function GeometryMap(props: Props): JSX.Element {
     );
     const points = records
       .flatMap((record) => geometryPositions(record.feature.geometry))
-      .map((p) => L.latLng(p[1], p[0]));
+      .map((p) => toLatLng(p[1], p[0]));
     if (!points.length) return;
     const focused = !!props.viewRequest.id;
     // A single record (e.g. a 400 m² field area) needs street-level zoom to be visible at all.
     const single = focused && records[0]?.feature.geometry.type === 'Point';
     stopCamera(map);
-    map.fitBounds(L.latLngBounds(points), {
+    map.fitBounds(toLatLngBounds(points), {
       ...focusPadding(),
       maxZoom: focused ? (single ? 17 : 18) : 15,
       animate: focused
@@ -1040,13 +1052,13 @@ export function GeometryMap(props: Props): JSX.Element {
                     for (const point of [...communities, ...responseSites, ...hazards]
                       .map((item) => item.projected)
                       .concat(roads.flatMap((road) => road.points))) {
-                      const geo = roadGeographic(point);
+                      const geo = roadGeographic(point, props.scenario.crs);
                       points.push([geo.longitude, geo.latitude]);
                     }
                   }
                   if (points.length && mapRef.current) {
                     stopCamera(mapRef.current);
-                    mapRef.current.fitBounds(L.latLngBounds(points.map((p) => L.latLng(p[1], p[0]))), {
+                    mapRef.current.fitBounds(toLatLngBounds(points.map((p) => toLatLng(p[1], p[0]))), {
                       ...focusPadding(),
                       maxZoom: 15
                     });

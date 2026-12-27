@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
+import { createDivIcon, createMarker, type LeafletMap } from '../../map-engine/leaflet';
 import type { Locale } from '../../types/dear';
 import type { RouteSimulation } from '../routes/routeSimulation';
 import { positionResidentLabel, simulatedResidentMarker } from '../routes/simulatedResidentMarker';
@@ -9,27 +9,34 @@ import '../routes/route-simulation.css';
 export function RouteSimulationLayer({
   map,
   simulation,
-  locale
+  locale,
+  crs
 }: {
   map: LeafletMap | null;
   simulation: RouteSimulation | null;
   locale: Locale;
+  crs?: string;
 }) {
   useEffect(() => {
     if (!map || !simulation) return;
     const { node, name } = simulatedResidentMarker(simulation, locale);
-    const marker = L.marker([0, 0], {
+    const marker = createMarker([0, 0], {
       pane: mapPane('selection'),
       interactive: false,
       keyboard: false,
       zIndexOffset: 2000,
-      icon: L.divIcon({ html: node, className: 'simulated-resident-anchor', iconSize: [30, 30], iconAnchor: [15, 15] })
+      icon: createDivIcon({
+        html: node,
+        className: 'simulated-resident-anchor',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      })
     }).addTo(map);
     let lastLayout = 0,
       labelFrame = 0;
     const update = () => {
       const state = simulation.getSnapshot(),
-        position = roadGeographic(state.point);
+        position = roadGeographic(state.point, crs);
       marker.setLatLng([position.latitude, position.longitude]);
       if (!labelFrame && performance.now() - lastLayout > 100)
         labelFrame = requestAnimationFrame(() => {
@@ -50,6 +57,6 @@ export function RouteSimulationLayer({
       map.off('move zoom resize', update);
       marker.remove();
     };
-  }, [map, simulation, locale]);
+  }, [map, simulation, locale, crs]);
   return null;
 }

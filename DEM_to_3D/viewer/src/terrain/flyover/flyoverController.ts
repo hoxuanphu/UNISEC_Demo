@@ -10,14 +10,14 @@ import {
   type FlyoverMoment,
   type FlyoverPlan,
   type PathSampler
-} from '../../features/flyover/flyoverPlan';
+} from './flyoverPlan';
 import {
   createFlyoverBearing,
   createFlyoverCameraTrack,
   flyoverRouteAnchor,
   flyoverOverviewPose
-} from '../../features/flyover/flyoverCamera';
-import type { FlyoverInput } from '../../features/flyover/flyoverInput';
+} from './flyoverCamera';
+import type { FlyoverInput } from './flyoverTypes';
 import { verifiedAssetBytes } from '../../data/ScenarioRepository';
 import { corridorImagery } from './corridorImagery';
 import { imagerySource } from '../../map-engine/core';

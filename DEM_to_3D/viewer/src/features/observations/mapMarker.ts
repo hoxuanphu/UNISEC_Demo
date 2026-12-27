@@ -1,5 +1,5 @@
 import { poiGeometry } from '../map/poiGeometry';
-import { leaflet as L, type LeafletLatLng, type LeafletMarker } from '../../map-engine/leaflet';
+import { createDivIcon, createMarker, type LeafletLatLng, type LeafletMarker } from '../../map-engine/leaflet';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { observationSymbol } from './observationSymbol';
 import type { FieldObservation } from './model';
@@ -12,12 +12,12 @@ export function observationMarker(
   options: { pane: string; selected: boolean; interactive: boolean }
 ): LeafletMarker {
   const icon = observationSymbol(record.id, observation, options.selected);
-  return L.marker(position, {
+  return createMarker(position, {
     pane: options.pane,
     keyboard: options.interactive,
     interactive: options.interactive,
     zIndexOffset: options.selected ? 1000 : 0,
-    icon: L.divIcon({
+    icon: createDivIcon({
       html: icon,
       className:
         'field-map-marker' +

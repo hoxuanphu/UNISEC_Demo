@@ -31,9 +31,6 @@ export type GisMetaRecord = {
   recordOrder: string[];
   installedSources: string[];
   sourceFingerprint?: string;
-  mirroredLegacyFingerprint?: string;
-  /** False once a mirror write failed/skipped (e.g. >5 MB quota) or mirrorLegacy=false; prevents stale localStorage from overwriting IDB. */
-  legacyMirrorOk?: boolean;
 };
 
 export type MigrationStateRecord = {
@@ -297,7 +294,6 @@ export async function migrateLegacyGis(
     storage?: Storage;
     batchSize?: number;
     onBatchWritten?: (batchIndex: number, migratedCount: number) => void;
-    sourceOverride?: GisSnapshot;
   } = {}
 ): Promise<MigrationResult> {
   const db = options.db ?? getDefaultDearDatabase();
@@ -313,51 +309,38 @@ export async function migrateLegacyGis(
       return { meta, state };
     });
     if (existingMeta.meta?.activeStore === 'indexeddb' && existingMeta.state?.status === 'verified') {
-      let externalLegacy: GisSnapshot | null = null;
-      let externalFingerprint: string | null = null;
-      try {
-        externalLegacy = readLegacyGis(storage);
-        externalFingerprint = canonicalGisKey({
-          records: externalLegacy.records,
-          scenarios: externalLegacy.scenarios,
-          installedSources: externalLegacy.installedSources ?? []
-        });
-      } catch {
-        externalLegacy = null;
-      }
-      const knownMirrored = existingMeta.meta.mirroredLegacyFingerprint ?? existingMeta.meta.sourceFingerprint;
-      // Only reconcile an out-of-band legacy localStorage write when the legacy mirror was still in sync.
-      // Once IDB has diverged (e.g. >5 MB quota failure or mirrorLegacy: false), stale localStorage must never overwrite IDB.
-      if (
-        existingMeta.meta.legacyMirrorOk !== false &&
-        externalLegacy &&
-        externalFingerprint &&
-        externalFingerprint !== existingMeta.meta.sourceFingerprint &&
-        externalFingerprint !== knownMirrored
-      ) {
-        const nextVersion = existingMeta.meta.version + 1;
-        await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
-          const ops: Array<Promise<unknown>> = [
-            writeRecordsToTx(tx, externalLegacy!.records),
-            tx.store('scenarioEdits').clear()
-          ];
-          for (const [datasetVersion, edits] of Object.entries(externalLegacy!.scenarios)) {
-            ops.push(tx.store('scenarioEdits').put({ datasetVersion, edits }));
+      // A legacy tab may have appended records during cutover. Import additions
+      // only while the original snapshot is pristine. Never replay a mirror over
+      // a later IDB revision, resurrect a deletion, or replace the edit log.
+      const initial = existingMeta.meta;
+      if (initial.version === initial.migratedVersion) {
+        let external: GisSnapshot | undefined;
+        try {
+          external = readLegacyGis(storage);
+        } catch {
+          /* IDB is already verified. */
+        }
+        if (external && external.records.length > initial.recordOrder.length) {
+          const incoming = external.records;
+          const added = await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
+            const { meta, snapshot } = await readIdbSnapshot(tx);
+            if (!meta || meta.activeStore !== 'indexeddb' || meta.version !== initial.version) return false;
+            const byId = new Map(incoming.map((r) => [r.id, r]));
+            if (snapshot.records.some((r) => canonicalGisKey(byId.get(r.id)) !== canonicalGisKey(r))) return false;
+            const existing = new Set(snapshot.records.map((r) => r.id));
+            for (const r of incoming) {
+              if (!existing.has(r.id)) await tx.store(classifyRecordStore(r)).put({ ...r });
+            }
+            await tx
+              .store('gisMeta')
+              .put({ ...meta, version: meta.version + 1, recordOrder: incoming.map((r) => r.id) });
+            return true;
+          });
+          if (added) {
+            broadcastGisSync(initial.version + 1);
+            return { status: 'migrated', recordCount: incoming.length, version: initial.version + 1 };
           }
-          const nextMeta: GisMetaRecord = {
-            ...existingMeta.meta!,
-            version: nextVersion,
-            recordOrder: externalLegacy!.records.map((r) => r.id),
-            installedSources: externalLegacy!.installedSources ?? existingMeta.meta!.installedSources,
-            sourceFingerprint: externalFingerprint!,
-            mirroredLegacyFingerprint: externalFingerprint!,
-            legacyMirrorOk: true
-          };
-          ops.push(tx.store('gisMeta').put(nextMeta as unknown as Record<string, unknown>));
-          await Promise.all(ops);
-        });
-        broadcastGisSync(nextVersion);
-        return { status: 'migrated', recordCount: externalLegacy.records.length, version: nextVersion };
+        }
       }
       return {
         status: 'already-migrated',
@@ -366,7 +349,7 @@ export async function migrateLegacyGis(
       };
     }
 
-    const source = options.sourceOverride ?? readLegacyGis(storage);
+    const source = readLegacyGis(storage);
     const fingerprint = canonicalGisKey({
       records: source.records,
       scenarios: source.scenarios,
@@ -440,7 +423,7 @@ export async function migrateLegacyGis(
     });
 
     // Re-read legacy storage to verify no older tab wrote during migration before cutover.
-    const latestLegacy = options.sourceOverride ?? readLegacyGis(storage);
+    const latestLegacy = readLegacyGis(storage);
     const latestFingerprint = canonicalGisKey({
       records: latestLegacy.records,
       scenarios: latestLegacy.scenarios,
@@ -486,9 +469,7 @@ export async function migrateLegacyGis(
         migratedVersion: nextVersion,
         recordOrder: source.records.map((r) => r.id),
         installedSources: source.installedSources ?? [],
-        sourceFingerprint: fingerprint,
-        mirroredLegacyFingerprint: fingerprint,
-        legacyMirrorOk: true
+        sourceFingerprint: fingerprint
       };
       const verified: MigrationStateRecord = {
         id: 'legacy-gis-v2',
@@ -526,163 +507,164 @@ export async function readPublishedGisAsync(
   return readLegacyGis(storage);
 }
 
-/**
- * Atomic draft publication with optimistic concurrency check (`GIS_CONFLICT`).
- * Commits categorized GIS records, scenario edits and bumped version in one IndexedDB transaction,
- * optionally mirrors to legacy storage for demo compatibility, and broadcasts to sibling tabs.
- */
-export async function publishGisDraftAsync(options: {
-  db?: DearLocalDatabase;
-  storage?: Storage;
-  datasetVersion: string;
-  baseRecords: GeometryRecord[];
-  baseEdits: ScenarioEdit[];
-  records: GeometryRecord[];
-  edits: ScenarioEdit[];
-  mirrorLegacy?: boolean;
-}): Promise<GisSnapshot> {
-  const db = options.db ?? getDefaultDearDatabase();
-  const storage = options.storage ?? localStorage;
-  const mirrorLegacy = options.mirrorLegacy !== false;
-
-  // Capture pre-publish legacy baseline and mirror synchronously (without gating on localStorage
-  // conflict or failing on quota) so immediate demo readers observe the publish, while rolling back
-  // if the authoritative IndexedDB transaction rejects (e.g. GIS_CONFLICT).
-  let prevLegacyRaw: string | null | undefined;
-  let prePublishLegacy: GisSnapshot | undefined;
-  let optimisticMirroredOk = false;
-  if (mirrorLegacy) {
-    prevLegacyRaw = storage.getItem(storageKeys.publishedGis);
-    try {
-      prePublishLegacy = readLegacyGis(storage);
-    } catch {
-      prePublishLegacy = undefined;
-    }
-    optimisticMirroredOk = mirrorToLegacyStorage(
-      {
-        schema: 'dear-gis/v2',
-        version: 0,
-        records: options.records,
-        scenarios: { ...(prePublishLegacy?.scenarios ?? {}), [options.datasetVersion]: options.edits },
-        ...(prePublishLegacy?.installedSources ? { installedSources: prePublishLegacy.installedSources } : {})
-      },
-      storage
-    );
+function mergeRecords3Way(stored: GeometryRecord[], base: GeometryRecord[], local: GeometryRecord[]): GeometryRecord[] {
+  const before = new Map(base.map((record) => [record.id, canonicalGisKey(record)]));
+  const kept = new Set(local.map((record) => record.id));
+  const out = stored.filter((record) => !(before.has(record.id) && !kept.has(record.id)));
+  const index = new Map(out.map((record, i) => [record.id, i]));
+  for (const record of local) {
+    if (before.get(record.id) === canonicalGisKey(record)) continue;
+    const at = index.get(record.id);
+    if (at === undefined) out.push(record);
+    else out[at] = record;
   }
+  return out;
+}
 
-  try {
-    const existingMeta = await db.transaction(['gisMeta'], 'readonly', (tx) =>
-      tx.store('gisMeta').get<GisMetaRecord>('gis')
-    );
-    if (!existingMeta || existingMeta.activeStore !== 'indexeddb') {
-      await migrateLegacyGis({ db, storage, sourceOverride: prePublishLegacy });
+const dbWriteQueues = new WeakMap<DearLocalDatabase, Promise<void>>();
+
+function enqueueGisWrite<T>(db: DearLocalDatabase, work: () => Promise<T>): Promise<T> {
+  const prev = dbWriteQueues.get(db) ?? Promise.resolve();
+  const next = prev.then(work, work);
+  dbWriteQueues.set(
+    db,
+    next.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return next;
+}
+
+type GisWriteOptions = { db?: DearLocalDatabase; storage?: Storage; mirrorLegacy?: boolean };
+
+/** Serialize legacy cutover and use one read-modify-write transaction per change.
+ * A failed verification, conflict or aborted transaction must never publish a mirror.
+ */
+async function commitGis(
+  options: GisWriteOptions,
+  change: (current: GisSnapshot) => GisSnapshot,
+  editVersion?: string
+): Promise<GisSnapshot> {
+  const db = options.db ?? getDefaultDearDatabase();
+  return enqueueGisWrite(db, async () => {
+    const active = await db.transaction(['gisMeta'], 'readonly', (tx) => tx.store('gisMeta').get<GisMetaRecord>('gis'));
+    if (active?.activeStore !== 'indexeddb') {
+      const result = await migrateLegacyGis({ db, storage: options.storage });
+      if (result.status === 'source-changed') throw new Error('GIS_CONFLICT');
     }
-
-    // Commit atomically in IndexedDB with optimistic concurrency strictly against IDB state.
     const committed = await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
-      const { meta: currentMeta, snapshot } = await readIdbSnapshot(tx);
+      const { meta, snapshot } = await readIdbSnapshot(tx);
+      if (meta?.activeStore !== 'indexeddb') throw new Error('GIS_CONFLICT');
+      const proposed = change(snapshot);
+      if (proposed === snapshot) return snapshot;
+      const next = { ...proposed, version: meta.version + 1 };
+      const recordsChanged = next.records !== snapshot.records;
+      const tasks: Promise<unknown>[] = [];
+      if (recordsChanged) tasks.push(writeRecordsToTx(tx, next.records));
+      if (editVersion !== undefined)
+        tasks.push(tx.store('scenarioEdits').put({ datasetVersion: editVersion, edits: next.scenarios[editVersion] }));
+      tasks.push(
+        tx.store('gisMeta').put({
+          ...meta,
+          version: next.version,
+          recordOrder: next.records.map((r) => r.id),
+          installedSources: next.installedSources ?? []
+        })
+      );
+      await Promise.all(tasks);
+      return next;
+    });
+    if (options.mirrorLegacy !== false) {
+      try {
+        mirrorToLegacyStorage(committed, options.storage ?? localStorage);
+      } catch {
+        /* Access to storage itself may be denied. */
+      }
+    }
+    broadcastGisSync(committed.version);
+    return committed;
+  });
+}
+
+export function publishGisDraftAsync(
+  options: GisWriteOptions & {
+    datasetVersion: string;
+    baseRecords: GeometryRecord[];
+    baseEdits: ScenarioEdit[];
+    records: GeometryRecord[];
+    edits: ScenarioEdit[];
+  }
+): Promise<GisSnapshot> {
+  return commitGis(
+    options,
+    (snapshot) => {
       if (
         canonicalGisKey(snapshot.records) !== canonicalGisKey(options.baseRecords) ||
         canonicalGisKey(snapshot.scenarios[options.datasetVersion] ?? []) !== canonicalGisKey(options.baseEdits)
       ) {
         throw new Error('GIS_CONFLICT');
       }
-      const nextVersion = (currentMeta?.version ?? 0) + 1;
-      const mergedScenarios = { ...snapshot.scenarios, [options.datasetVersion]: options.edits };
-      const installedSources = currentMeta?.installedSources ?? [];
-      const committedSnapshot: GisSnapshot = {
-        schema: 'dear-gis/v2',
-        version: nextVersion,
+      return {
+        ...snapshot,
         records: options.records,
-        scenarios: mergedScenarios,
-        ...(installedSources.length ? { installedSources } : {})
+        scenarios: { ...snapshot.scenarios, [options.datasetVersion]: options.edits }
       };
-      const mirroredOk = mirrorLegacy ? mirrorToLegacyStorage(committedSnapshot, storage) : false;
-      const committedFp = canonicalGisKey({
-        records: committedSnapshot.records,
-        scenarios: committedSnapshot.scenarios,
-        installedSources
-      });
-      const nextMeta: GisMetaRecord = {
-        id: 'gis',
-        activeStore: 'indexeddb',
-        version: nextVersion,
-        migratedVersion: currentMeta?.migratedVersion ?? 1,
-        recordOrder: options.records.map((r) => r.id),
-        installedSources,
-        sourceFingerprint: currentMeta?.sourceFingerprint,
-        mirroredLegacyFingerprint: mirroredOk ? committedFp : currentMeta?.mirroredLegacyFingerprint,
-        legacyMirrorOk: mirrorLegacy ? mirroredOk && optimisticMirroredOk : false
-      };
-      await Promise.all([
-        writeRecordsToTx(tx, options.records),
-        tx.store('scenarioEdits').put({ datasetVersion: options.datasetVersion, edits: options.edits }),
-        tx.store('gisMeta').put(nextMeta as unknown as Record<string, unknown>)
-      ]);
-      return committedSnapshot;
-    });
-
-    broadcastGisSync(committed.version);
-    return committed;
-  } catch (error) {
-    if (mirrorLegacy && prevLegacyRaw !== undefined) {
-      try {
-        if (prevLegacyRaw === null) storage.removeItem(storageKeys.publishedGis);
-        else storage.setItem(storageKeys.publishedGis, prevLegacyRaw);
-      } catch {
-        /* Best-effort rollback of optimistic mirror. */
-      }
-    }
-    throw error;
-  }
+    },
+    options.datasetVersion
+  );
 }
 
-/** Sync a direct record list write into IndexedDB (used by async session persistence and saved routes). */
-export async function syncPublishedRecordsToIdb(options: {
-  db?: DearLocalDatabase;
-  storage?: Storage;
-  records: GeometryRecord[];
-  scenarios?: Record<string, ScenarioEdit[]>;
-  installedSources?: string[];
-}): Promise<number> {
-  const db = options.db ?? getDefaultDearDatabase();
-  const storage = options.storage ?? localStorage;
-  const meta = await db.transaction(['gisMeta'], 'readonly', (tx) => tx.store('gisMeta').get<GisMetaRecord>('gis'));
-  if (!meta || meta.activeStore !== 'indexeddb') {
-    await migrateLegacyGis({ db, storage }).catch(() => undefined);
+export function syncPublishedRecordsToIdb(
+  options: GisWriteOptions & {
+    records: GeometryRecord[];
+    base?: GeometryRecord[];
   }
-  const version = await db.transaction(ALL_GIS_STORES, 'readwrite', async (tx) => {
-    const currentMeta = await tx.store('gisMeta').get<GisMetaRecord>('gis');
-    const nextVersion = (currentMeta?.version ?? 0) + 1;
-    const ops: Array<Promise<unknown>> = [writeRecordsToTx(tx, options.records)];
-    if (options.scenarios) {
-      ops.push(tx.store('scenarioEdits').clear());
-      for (const [datasetVersion, edits] of Object.entries(options.scenarios)) {
-        ops.push(tx.store('scenarioEdits').put({ datasetVersion, edits }));
-      }
-    }
-    const installedSources = options.installedSources ?? currentMeta?.installedSources ?? [];
-    const nextMeta: GisMetaRecord = {
-      id: 'gis',
-      activeStore: 'indexeddb',
-      version: nextVersion,
-      migratedVersion: currentMeta?.migratedVersion ?? 1,
-      recordOrder: options.records.map((r) => r.id),
-      installedSources,
-      sourceFingerprint: currentMeta?.sourceFingerprint,
-      mirroredLegacyFingerprint: options.scenarios
-        ? canonicalGisKey({ records: options.records, scenarios: options.scenarios, installedSources })
-        : currentMeta?.mirroredLegacyFingerprint
-    };
-    ops.push(tx.store('gisMeta').put(nextMeta as unknown as Record<string, unknown>));
-    await Promise.all(ops);
-    return nextVersion;
+): Promise<GisSnapshot> {
+  return commitGis(options, (snapshot) => {
+    const records =
+      options.base && canonicalGisKey(snapshot.records) === canonicalGisKey(options.base)
+        ? options.records
+        : mergeRecords3Way(snapshot.records, options.base ?? [], options.records);
+    return { ...snapshot, records };
   });
-  broadcastGisSync(version);
-  return version;
 }
 
-/** Compute exact diff between IndexedDB and legacy storage before any rollback decision. */
+/** Compute installation against the committed records, never a stale compatibility copy. */
+export function installGisSources(
+  install: (snapshot: GisSnapshot) => Pick<GisSnapshot, 'records' | 'installedSources'>,
+  options: GisWriteOptions = {}
+): Promise<GisSnapshot> {
+  return commitGis(options, (snapshot) => {
+    const installed = install(snapshot);
+    return installed === snapshot
+      ? snapshot
+      : { ...snapshot, records: installed.records, installedSources: installed.installedSources };
+  });
+}
+
+export async function syncPublishedEditsToIdb(
+  options: GisWriteOptions & {
+    datasetVersion: string;
+    edits: ScenarioEdit[];
+  }
+): Promise<{ snapshot: GisSnapshot; edits: ScenarioEdit[] }> {
+  const version = options.datasetVersion;
+  const snapshot = await commitGis(
+    options,
+    (current) => {
+      const ids = new Set(options.edits.map((e) => e.id));
+      const stored = (current.scenarios[version] ?? []).filter((e) => !ids.has(e.id));
+      const edits = stored.length
+        ? [...options.edits, ...stored].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+        : options.edits;
+      return { ...current, scenarios: { ...current.scenarios, [version]: edits } };
+    },
+    version
+  );
+  return { snapshot, edits: snapshot.scenarios[version] };
+}
+
 export async function exportGisReconciliation(
   options: {
     db?: DearLocalDatabase;

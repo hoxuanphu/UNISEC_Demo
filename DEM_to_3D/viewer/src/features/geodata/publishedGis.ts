@@ -1,9 +1,11 @@
 import { storageKeys } from '../../shared/storage/storageKeys';
 import {
+  installGisSources,
   migrateLegacyGis,
   publishGisDraftAsync as publishGisDraftToIdb,
   readPublishedGisAsync,
   subscribeGisSync,
+  syncPublishedEditsToIdb,
   syncPublishedRecordsToIdb
 } from '../../repositories/migration/migrateLegacy';
 import { restoreGeometryRecords, validateGeometryStorageBudget } from './geometrySession';
@@ -11,7 +13,12 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 export { readPublishedGisAsync, subscribeGisSync };
 export const publishedGisKey = storageKeys.publishedGis;
-export const ensureGisMigrated = () => migrateLegacyGis().catch(() => undefined);
+export async function loadGisSession(source?: PreparedGeometrySource) {
+  if (source) return installGisSources((snapshot) => withPreparedRecords(source, snapshot));
+  const result = await migrateLegacyGis();
+  if (result.status === 'source-changed') throw new Error('GIS_CONFLICT');
+  return readPublishedGisAsync();
+}
 /** JSON object field order is not a data change; feature/edit array order still is. */
 export function gisValueKey(value: unknown): string {
   return JSON.stringify(value, (_key, item) =>
@@ -82,6 +89,12 @@ export function writePublishedGis(next: PublishedGis, storage: Storage = localSt
 /** One atomic installation per source revision. Later edits/deletions are retained on reload. */
 export function installPreparedRecords(source: PreparedGeometrySource, storage: Storage = localStorage): PublishedGis {
   const stored = readPublishedGis(storage);
+  const next = withPreparedRecords(source, stored);
+  if (next !== stored) writePublishedGis(next, storage);
+  return next;
+}
+
+function withPreparedRecords(source: PreparedGeometrySource, stored: PublishedGis): PublishedGis {
   // Keep locally reviewed records when a prepared source leaves the active dataset.
   // Hide them without deleting edits; preserve installation history so deleted records stay deleted.
   const offered = new Set(preparedSources(source).map((item) => item.id));
@@ -110,7 +123,6 @@ export function installPreparedRecords(source: PreparedGeometrySource, storage: 
   const current = changed ? { ...stored, records } : stored;
   const pending = preparedSources(source).filter((item) => !installed.has(item.id));
   if (!pending.length) {
-    if (changed) writePublishedGis(current, storage);
     return current;
   }
   const ids = new Set(current.records.map((record) => record.id));
@@ -126,7 +138,6 @@ export function installPreparedRecords(source: PreparedGeometrySource, storage: 
     records: [...current.records, ...additions],
     installedSources: [...(current.installedSources ?? []), ...pending.map((item) => item.id)]
   };
-  writePublishedGis(next, storage);
   return next;
 }
 
@@ -149,36 +160,56 @@ export function mergeRecords(
   }
   return out;
 }
-/** Returns what was stored, which includes other tabs' records when they changed meanwhile. */
-export function writePublishedRecords(records: GeometryRecord[], base?: GeometryRecord[]): GeometryRecord[] {
-  const current = readPublishedGis();
-  const next =
-    base && gisValueKey(current.records) !== gisValueKey(base) ? mergeRecords(current.records, base, records) : records;
-  writePublishedGis({ ...current, records: next });
-  void syncPublishedRecordsToIdb({
-    records: next,
-    scenarios: current.scenarios,
-    installedSources: current.installedSources
-  }).catch(() => undefined);
-  return next;
-}
-/** The edit log is append-only, so concurrent tabs merge by id without losing entries. */
-export function writePublishedEdits(version: string, edits: ScenarioEdit[]): ScenarioEdit[] {
-  const current = readPublishedGis();
-  const ids = new Set(edits.map((edit) => edit.id));
-  const stored = (current.scenarios[version] ?? []).filter((edit) => !ids.has(edit.id));
-  const next = stored.length ? [...edits, ...stored].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : edits;
-  const nextScenarios = { ...current.scenarios, [version]: next };
-  writePublishedGis({
-    ...current,
-    scenarios: nextScenarios
+/** Authoritative async record merge/commit into IndexedDB (with best-effort localStorage mirror). */
+export async function writePublishedRecordsAsync(
+  records: GeometryRecord[],
+  base?: GeometryRecord[],
+  storage: Storage = localStorage
+): Promise<GeometryRecord[]> {
+  validateGeometryStorageBudget(records);
+  const committed = await syncPublishedRecordsToIdb({
+    storage,
+    records,
+    base,
+    mirrorLegacy: true
   });
+  return committed.records;
+}
+
+/** Returns proposed records immediately while committing authoritatively into IndexedDB (never overwrites IDB from stale localStorage). */
+export function writePublishedRecords(records: GeometryRecord[], base?: GeometryRecord[]): GeometryRecord[] {
+  validateGeometryStorageBudget(records);
   void syncPublishedRecordsToIdb({
-    records: current.records,
-    scenarios: nextScenarios,
-    installedSources: current.installedSources
+    records,
+    base,
+    mirrorLegacy: true
   }).catch(() => undefined);
-  return next;
+  return records;
+}
+
+/** Authoritative async append-only edit merge into IndexedDB (never touches GIS records). */
+export async function writePublishedEditsAsync(
+  version: string,
+  edits: ScenarioEdit[],
+  storage: Storage = localStorage
+): Promise<ScenarioEdit[]> {
+  const result = await syncPublishedEditsToIdb({
+    storage,
+    datasetVersion: version,
+    edits,
+    mirrorLegacy: true
+  });
+  return result.edits;
+}
+
+/** The edit log is append-only, so concurrent tabs merge by id inside IndexedDB without losing entries or clobbering GIS records. */
+export function writePublishedEdits(version: string, edits: ScenarioEdit[]): ScenarioEdit[] {
+  void syncPublishedEditsToIdb({
+    datasetVersion: version,
+    edits,
+    mirrorLegacy: true
+  }).catch(() => undefined);
+  return edits;
 }
 export function publishGisDraft(
   version: string,

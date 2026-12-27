@@ -1,8 +1,13 @@
 import { mapLayerOrder, softenCoverageEdgeAsync } from '../map-engine/core';
-import type { ImageryLoadState } from '../features/imagery/ImageryStatus';
+import {
+  overviewRasters,
+  overviewTooCoarse,
+  rasterUrl,
+  type ImageryLoadState,
+  type ImageryRaster
+} from '../map-engine/core/analysisImageryCore';
 import * as THREE from 'three';
 import type { LoadedModel } from '../types/terrain';
-import { overviewRasters, overviewTooCoarse, rasterUrl, type ImageryRaster } from '../features/imagery/analysisImagery';
 
 type Entry = { model: LoadedModel; root: THREE.Object3D; meshes: THREE.Mesh[] };
 

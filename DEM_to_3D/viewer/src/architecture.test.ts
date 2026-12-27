@@ -41,12 +41,20 @@ const broken = (rule: (item: Import) => boolean) => imports.filter(rule).map((it
 describe('import directions', () => {
   it('tracks remaining renderer and legacy panel dependencies during migration', () => {
     const legacy = (root: string) => imports.filter((x) => under(x.from, root) && under(x.to, 'features'));
-    expect(legacy('terrain').length).toBeLessThanOrEqual(16);
+    expect(legacy('terrain')).toEqual([]);
     expect([...files.keys()].filter((path) => under(path, 'components/dear'))).toEqual([]);
-    // T11 lock: direct Leaflet imports are forbidden outside map-engine/leaflet/.
+    // T11 lock: direct Leaflet imports and raw `leaflet` namespace re-exports are forbidden outside map-engine/leaflet/.
     expect(
       broken((x) => !under(x.from, 'map-engine/leaflet') && (x.to === 'leaflet' || x.to.startsWith('leaflet/')))
     ).toEqual([]);
+    const rawLeafletReexport = [...files].filter(
+      ([path, text]) => under(path, 'map-engine/leaflet') && /\bexport\s+const\s+leaflet\b/.test(text)
+    );
+    expect(rawLeafletReexport.map(([path]) => path)).toEqual([]);
+    const rawLeafletBypass = [...files].filter(
+      ([path, text]) => !under(path, 'map-engine/leaflet') && /\bleaflet\s+as\s+L\b/.test(text)
+    );
+    expect(rawLeafletBypass.map(([path]) => path)).toEqual([]);
     // T11 lock: only LeafletEngine.ts may instantiate L.map(...).
     const directLMap = [...files].filter(
       ([path, text]) => path !== 'map-engine/leaflet/LeafletEngine.ts' && /\bL\.map\s*\(/.test(text)
@@ -59,10 +67,34 @@ describe('import directions', () => {
         (/\bnew\s+(?:THREE\.)?WebGLRenderer\s*\(/.test(text) || /\bnew\s+(?:Three)?MapControls\s*\(/.test(text))
     );
     expect(directThreeEngine.map(([path]) => path)).toEqual([]);
-    // T11/T12 lock: map-engine must stay independent of app, components, features and repositories.
+    // T11/T12 lock: map-engine must stay independent of app, components, features and repositories — directly AND transitively.
     expect(
       broken((x) => under(x.from, 'map-engine') && under(x.to, 'app', 'components', 'features', 'repositories'))
     ).toEqual([]);
+    const adj = new Map<string, string[]>();
+    for (const item of imports) {
+      if (files.has(item.to)) adj.set(item.from, [...(adj.get(item.from) ?? []), item.to]);
+    }
+    const transitiveLeaks: string[] = [];
+    for (const start of files.keys()) {
+      if (!under(start, 'map-engine')) continue;
+      const seen = new Set<string>([start]);
+      const queue: Array<{ node: string; path: string[] }> = [{ node: start, path: [start] }];
+      while (queue.length) {
+        const { node, path } = queue.shift()!;
+        for (const next of adj.get(node) ?? []) {
+          if (under(next, 'app', 'components', 'features', 'repositories')) {
+            transitiveLeaks.push([...path, next].join(' -> '));
+            continue;
+          }
+          if (!seen.has(next)) {
+            seen.add(next);
+            queue.push({ node: next, path: [...path, next] });
+          }
+        }
+      }
+    }
+    expect(transitiveLeaks).toEqual([]);
   });
   it('resolves the source tree', () => {
     expect(imports.some((item) => under(item.from, 'app') && under(item.to, 'domain'))).toBe(true);

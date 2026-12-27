@@ -88,6 +88,8 @@ function readSelection(): string[] {
 
 /** Composition only: geometry drafts, published response data and catalog selections are separate. */
 export function GeometryWorkspace(props: Props): JSX.Element {
+  if (props.session && !props.session.ready)
+    return <div role="status">{props.locale === 'vi' ? 'Đang tải dữ liệu GIS…' : 'Loading GIS data…'}</div>;
   return props.session ? (
     <GisEditSession
       published={props.session}
@@ -147,7 +149,7 @@ function GeometryWorkspaceView({
     const r = session.records.find((r) => r.id === id);
     if (r?.feature.geometry.type === 'Point') {
       const [lon, lat] = r.feature.geometry.coordinates;
-      return { point: roadProjected(lat, lon), name: r.name };
+      return { point: roadProjected(lat, lon, scenario?.crs), name: r.name };
     }
     return null;
   });
@@ -936,13 +938,18 @@ function GeometryWorkspaceView({
               ? (point) => {
                   if (typeof pickTask === 'object' && pickTask.kind === 'area-road') {
                     const road = scenario?.roads.find((r) => r.id === pickTask.roadId),
-                      anchor = road && nearestRoadAnchor([road], roadProjected(point.latitude, point.longitude), 100);
+                      anchor =
+                        road &&
+                        nearestRoadAnchor([road], roadProjected(point.latitude, point.longitude, scenario?.crs), 100);
                     if (!anchor) {
                       notify(['Chọn sát đoạn đường đang liên kết.', 'Choose a point close to the linked road.']);
                       return;
                     }
                     if (!pickTask.start) {
-                      setPickTask({ ...pickTask, start: { station: anchor.station, ...roadGeographic(anchor.point) } });
+                      setPickTask({
+                        ...pickTask,
+                        start: { station: anchor.station, ...roadGeographic(anchor.point, scenario?.crs) }
+                      });
                       return;
                     }
                     const fromM = Math.round(Math.min(pickTask.start.station, anchor.station)),
@@ -975,7 +982,11 @@ function GeometryWorkspaceView({
                   } else if (pickTask === 'scenario-edit')
                     setDetail((current) =>
                       current?.kind === 'scenario'
-                        ? { ...current, moving: true, pending: roadProjected(point.latitude, point.longitude) }
+                        ? {
+                            ...current,
+                            moving: true,
+                            pending: roadProjected(point.latitude, point.longitude, scenario?.crs)
+                          }
                         : current
                     );
                   else setPickedImportEdit({ id: pickTask.id, ...point });
@@ -1154,6 +1165,7 @@ function GeometryWorkspaceView({
       )}
       {inputTask === 'scenario' && newDraft && scenarioEdits?.canEdit && (
         <ScenarioPointDialog
+          crs={scenario?.crs}
           draft={newDraft}
           onDraft={setNewDraft}
           locale={locale}

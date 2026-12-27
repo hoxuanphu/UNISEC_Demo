@@ -1,7 +1,10 @@
+import { createLocalOpsStore } from './local/localOpsStore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveRepositoryMode } from '../app/RepositoryProvider';
+import { createMemoryDearDatabase } from './local/database';
 import { createLocalRepositories } from './local';
 import { createDrillRepositories } from './drill';
+import { storageKeys } from '../shared/storage/storageKeys';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -142,5 +145,116 @@ describe('bootstrap repository adapter selection', () => {
     unsub2();
     // Should be 1 (aborted) + 1 (initial for sub2) + at most ~2 ticks at 30ms — definitely not runaway duplicate loops.
     expect(calls).toBeLessThanOrEqual(5);
+  });
+
+  it('FE-F05: serializes competing claims and merges concurrent changes even without subscriptions', async () => {
+    const db = createMemoryDearDatabase();
+    const { storage } = memoryStorage();
+    const make = () =>
+      createLocalOpsStore<string[]>({ db, key: 'dispatch', empty: [], decode: JSON.parse, storage: () => storage });
+    const a = make(),
+      b = make();
+    const claims = await Promise.all([
+      a.update((xs) => (xs.length ? null : ['A'])),
+      b.update((xs) => (xs.length ? null : ['B']))
+    ]);
+    expect(claims.sort()).toEqual(['refused', 'saved']);
+    await Promise.all([a.update((xs) => [...xs, '1']), b.update((xs) => [...xs, '2'])]);
+    const next = make();
+    await next.update((xs) => xs);
+    expect(next.snapshot().value.slice(1).sort()).toEqual(['1', '2']);
+  });
+
+  it('FE-F05: clearing a migrated order cannot resurrect a stale mirror after reload', async () => {
+    const db = createMemoryDearDatabase();
+    const { storage, map } = memoryStorage();
+    map.set('dispatch', JSON.stringify('old'));
+    storage.removeItem = () => {
+      throw new Error('denied');
+    };
+    const make = () =>
+      createLocalOpsStore<string>({ db, key: 'dispatch', empty: '', decode: JSON.parse, storage: () => storage });
+    const a = make();
+    await a.update((x) => x);
+    expect(await a.clear()).toBe('saved');
+    const b = make();
+    await b.update((x) => x);
+    expect(b.snapshot().value).toBe('');
+  });
+
+  it('FE-F05: blocks drill mode when workspace-config offline is true even if URL contains ?drill=1', () => {
+    expect(resolveRepositoryMode('?drill=1', { offlineConfig: false })).toBe('drill');
+    expect(resolveRepositoryMode('?drill=1', { offlineConfig: true })).toBe('local');
+    expect(resolveRepositoryMode('?drill=1&role=team', { offlineConfig: true })).toBe('local');
+  });
+
+  it('FE-F05: persists localOps records authoritatively in IndexedDB and migrates legacy localStorage entries', async () => {
+    const db = createMemoryDearDatabase();
+    const { map, storage } = memoryStorage();
+    const workKey = storageKeys.responseWork('v1');
+    const revKey = storageKeys.scenarioRevision('v1');
+
+    // Seed a legacy work entry in localStorage before creating local repositories.
+    map.set(
+      workKey,
+      JSON.stringify([
+        { id: 'w1', taskKey: 'check-road', status: 'open', note: 'Legacy work', at: '2026-10-15T00:00:00Z' }
+      ])
+    );
+
+    const local1 = createLocalRepositories({ db, storage: () => storage, events: () => new EventTarget() });
+    const workStore1 = local1.ops.work('v1', (t) => JSON.parse(t));
+    const stopWork = workStore1.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 15));
+    stopWork();
+
+    // Legacy work entry was migrated into IndexedDB localOps without auto-deleting localStorage.
+    const migratedRow = await db.transaction(['localOps'], 'readonly', (tx) =>
+      tx.store('localOps').get<{ key: string; value: string }>(workKey)
+    );
+    expect(migratedRow?.key).toBe(workKey);
+    expect(JSON.parse(migratedRow!.value)).toHaveLength(1);
+    expect(map.has(workKey)).toBe(true);
+
+    // Simulate localStorage hitting quota: writes must still succeed authoritatively in IndexedDB localOps.
+    const quotaStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: () => {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      }
+    };
+    const local2 = createLocalRepositories({ db, storage: () => quotaStorage, events: () => new EventTarget() });
+    const revStore2 = local2.ops.scenarioRevision('v1', (t) => JSON.parse(t));
+    expect(await revStore2.update(() => ({ applied: true, at: '2026-10-15T05:00:00Z' }))).toBe('saved');
+
+    const storedRev = await db.transaction(['localOps'], 'readonly', (tx) =>
+      tx.store('localOps').get<{ key: string; value: string }>(revKey)
+    );
+    expect(storedRev).toBeDefined();
+    expect(JSON.parse(storedRev!.value)).toEqual({ applied: true, at: '2026-10-15T05:00:00Z' });
+
+    // A fresh repository instance hydrates from IndexedDB localOps even when localStorage has nothing for revKey.
+    const local3 = createLocalRepositories({
+      db,
+      storage: () => memoryStorage().storage,
+      events: () => new EventTarget()
+    });
+    const revStore3 = local3.ops.scenarioRevision('v1', (t) => JSON.parse(t));
+    await new Promise<void>((resolve) => {
+      const stop = revStore3.subscribe(() => {
+        if (revStore3.snapshot().value.applied) {
+          stop();
+          resolve();
+        }
+      });
+      setTimeout(() => {
+        stop();
+        resolve();
+      }, 50);
+    });
+    expect(revStore3.snapshot().value).toEqual({ applied: true, at: '2026-10-15T05:00:00Z' });
   });
 });

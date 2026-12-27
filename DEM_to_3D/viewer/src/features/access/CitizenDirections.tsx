@@ -18,7 +18,8 @@ export function CitizenDirections({
   gpsError,
   onPick,
   onMap,
-  local = false
+  local = false,
+  crs
 }: {
   journey: ReturnType<typeof useRoadJourney>;
   communities: Community[];
@@ -29,6 +30,7 @@ export function CitizenDirections({
   onPick: (side: 'start' | 'end') => void;
   onMap: () => void;
   local?: boolean;
+  crs?: string;
 }): JSX.Element {
   const t = translator(locale);
   const places = [
@@ -47,7 +49,7 @@ export function CitizenDirections({
       if (p)
         journey.setPoint(
           'start',
-          roadProjected(p.latitude, p.longitude),
+          roadProjected(p.latitude, p.longitude, crs),
           'device',
           t('Vị trí của bạn', 'Your location')
         );

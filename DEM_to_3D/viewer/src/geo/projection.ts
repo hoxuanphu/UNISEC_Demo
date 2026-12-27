@@ -29,12 +29,39 @@ export const crsDefinition = (crs: { authority: string; code: number | string; p
   return isSupportedProjectedCrs(id) ? proj4ForCrs(id) : id;
 };
 
-const v1Projector = createProjector(dataCrs);
+const projectorCache = new Map<string, Projector>([[dataCrs, createProjector(dataCrs)]]);
 
-export function roadProjected(latitude: number, longitude: number): ProjectedPoint {
-  return v1Projector.toProjected(latitude, longitude);
+export function resolveProjector(crs?: string | Projector): Projector {
+  if (!crs) return projectorCache.get(dataCrs)!;
+  if (typeof crs !== 'string') return crs;
+  const normalized = crs.trim().toUpperCase();
+  let cached = projectorCache.get(normalized);
+  if (!cached) {
+    cached = createProjector(normalized);
+    projectorCache.set(normalized, cached);
+  }
+  return cached;
 }
 
-export function roadGeographic(point: ProjectedPoint): GeographicPoint {
-  return v1Projector.toGeographic(point);
+export function isTerrainCrsCompatible(
+  metadata: { crs: { authority: string; code: number | string; linear_unit?: string } } | null | undefined,
+  workspaceCrs: string = dataCrs
+): boolean {
+  if (!metadata) return false;
+  const terrainId = `${metadata.crs.authority.toUpperCase()}:${metadata.crs.code}`;
+  return terrainId === workspaceCrs.trim().toUpperCase() && metadata.crs.linear_unit === 'metre';
+}
+
+export function crsLonBounds(crs: string = dataCrs): readonly [minLon: number, maxLon: number] {
+  const zone = Number(resolveProjector(crs).crs.slice(-2));
+  const east = zone * 6 - 180;
+  return [east - 6, east];
+}
+
+export function roadProjected(latitude: number, longitude: number, crs?: string | Projector): ProjectedPoint {
+  return resolveProjector(crs).toProjected(latitude, longitude);
+}
+
+export function roadGeographic(point: ProjectedPoint, crs?: string | Projector): GeographicPoint {
+  return resolveProjector(crs).toGeographic(point);
 }

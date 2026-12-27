@@ -1,6 +1,7 @@
 import type { DispatchOrder } from '../../../contracts/dispatch';
 import { createProjector } from '../../../geo/projection/projector';
-import { createLeafletEngine, leaflet } from '../LeafletEngine';
+import * as leaflet from 'leaflet';
+import { createLeafletEngine } from '../LeafletEngine';
 
 type PositionFeed = {
   getSnapshot: () => ReadonlyArray<{ point: { x: number; y: number } }>;

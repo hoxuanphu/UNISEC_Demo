@@ -1,6 +1,12 @@
 import { stopCamera } from './stopCamera';
 import { useEffect, useRef } from 'react';
-import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
+import {
+  createCircle,
+  createCircleMarker,
+  createLayerGroup,
+  toLatLng,
+  type LeafletMap
+} from '../../map-engine/leaflet';
 import { mapPane } from './mapLayerOrder';
 import type { DeviceLocation } from '../../shared/hooks/useDeviceLocation';
 export function DeviceLocationLayer({
@@ -18,9 +24,9 @@ export function DeviceLocationLayer({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !location) return;
-    const point = L.latLng(location.latitude, location.longitude),
-      group = L.layerGroup().addTo(map);
-    L.circle(point, {
+    const point = toLatLng(location.latitude, location.longitude),
+      group = createLayerGroup().addTo(map);
+    createCircle(point, {
       pane: mapPane('selection'),
       radius: location.accuracy,
       color: '#1a73e8',
@@ -29,7 +35,7 @@ export function DeviceLocationLayer({
       fillOpacity: 0.1,
       interactive: false
     }).addTo(group);
-    const marker = L.circleMarker(point, {
+    const marker = createCircleMarker(point, {
       pane: mapPane('selection'),
       // The same "You" dot as the tracked position: larger, white-ringed, labelled.
       radius: 8,

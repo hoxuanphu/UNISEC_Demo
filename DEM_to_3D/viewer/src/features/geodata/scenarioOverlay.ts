@@ -1,7 +1,14 @@
 import { createScreenMarkers } from '../../terrain/screenMarkers';
 import { SELECTED_PIN, selectedPinSvg } from '../../terrain/poiFrame';
 import {
-  leaflet as L,
+  createDivIcon,
+  createLayerGroup,
+  createMarker,
+  createPolyline,
+  isMarkerLayer,
+  stopMapEventPropagation,
+  toLatLng,
+  toLatLngBounds,
   type LeafletLatLng,
   type LeafletLayer,
   type LeafletLayerGroup,
@@ -16,6 +23,7 @@ import type { ScenarioTargetType } from '../../domain/response/scenarioEdits';
 /** Incident-scenario features drawn under GIS data. Managers can select, move and restatus them. */
 export type ScenarioOverlay = {
   datasetVersion?: string;
+  crs?: string;
   communities: Community[];
   responseSites: ResponseSite[];
   hazards: Hazard[];
@@ -24,9 +32,9 @@ export type ScenarioOverlay = {
 export type ScenarioTarget = { type: ScenarioTargetType; id: string };
 export const targetKey = (target: ScenarioTarget | null) => (target ? `${target.type}:${target.id}` : '');
 
-const geo = (point: { x: number; y: number }) => {
-  const { latitude, longitude } = roadGeographic(point);
-  return L.latLng(latitude, longitude);
+const geoFor = (crs?: string) => (point: { x: number; y: number }) => {
+  const { latitude, longitude } = roadGeographic(point, crs);
+  return toLatLng(latitude, longitude);
 };
 
 export const scenarioKindLabel = {
@@ -54,7 +62,8 @@ export function scenarioOverlayLayer(
   }
 ): LeafletLayerGroup {
   const t = (pair: readonly [string, string]) => (options.locale === 'vi' ? pair[0] : pair[1]);
-  const group = L.layerGroup();
+  const geo = geoFor(scenario.crs);
+  const group = createLayerGroup();
   const selectedKey = targetKey(options.selected ?? null);
   const interactive = !!options.onSelect;
   const tooltip = (
@@ -69,7 +78,7 @@ export function scenarioOverlayLayer(
     const small = document.createElement('small');
     small.textContent = t(kind);
     label.append(strong, small);
-    if (layer instanceof L.Marker) {
+    if (isMarkerLayer(layer)) {
       layer.getElement()?.setAttribute('aria-label', name);
     }
     layer.bindTooltip(label, {
@@ -81,14 +90,14 @@ export function scenarioOverlayLayer(
   const select = (layer: LeafletLayer, target: ScenarioTarget) => {
     if (!interactive) return;
     layer.on('click', (event: LeafletMouseEvent) => {
-      if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+      if (event.originalEvent) stopMapEventPropagation(event.originalEvent);
       options.onSelect?.(target);
     });
   };
   for (const road of scenario.roads) {
     const target = { type: 'road' as const, id: road.id };
     const selected = targetKey(target) === selectedKey;
-    const line = L.polyline(road.points.map(geo), {
+    const line = createPolyline(road.points.map(geo), {
       pane: options.pane,
       interactive,
       color:
@@ -100,7 +109,7 @@ export function scenarioOverlayLayer(
       ...(road.status === 'uncertain' ? cautionDash : {})
     }).addTo(group);
     if (selected)
-      L.polyline(road.points.map(geo), {
+      createPolyline(road.points.map(geo), {
         pane: options.pane,
         interactive: false,
         color: '#fff',
@@ -114,7 +123,7 @@ export function scenarioOverlayLayer(
     // A wide transparent stroke makes thin roads easy to click.
     if (interactive)
       select(
-        L.polyline(road.points.map(geo), {
+        createPolyline(road.points.map(geo), {
           pane: options.pane,
           weight: 14,
           opacity: 0
@@ -125,13 +134,13 @@ export function scenarioOverlayLayer(
   const point = (target: ScenarioTarget, latlng: LeafletLatLng, className: string) => {
     const selected = targetKey(target) === selectedKey;
     const draggable = selected && !!options.moving;
-    const marker = L.marker(selected && options.pendingAt ? options.pendingAt : latlng, {
+    const marker = createMarker(selected && options.pendingAt ? options.pendingAt : latlng, {
       pane: options.pane,
       keyboard: interactive,
       interactive,
       draggable,
       zIndexOffset: selected ? 1000 : 0,
-      icon: L.divIcon({
+      icon: createDivIcon({
         className: 'scenario-drag-pin ' + className + (draggable ? ' is-moving' : ''),
         html: selectedPinSvg(),
         iconSize: [SELECTED_PIN.width, SELECTED_PIN.height],
@@ -187,7 +196,7 @@ export function scenarioOverlayLayer(
           id: hit.id
         } as ScenarioTarget),
       onExpandGroup: (points) =>
-        options.map.fitBounds(L.latLngBounds(points.map(geo)), {
+        options.map.fitBounds(toLatLngBounds(points.map(geo)), {
           padding: [64, 64],
           maxZoom: 17
         })

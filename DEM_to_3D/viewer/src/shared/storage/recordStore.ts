@@ -7,11 +7,15 @@ export type Stored<T> = { value: T; error: boolean };
  */
 export type SaveResult = 'saved' | 'refused' | 'failed';
 
+export type RecordUpdateOptions = {
+  expectedSessionId?: string;
+};
+
 /** Compatibility contract preserving `snapshot()`, `subscribe()`, `update()` and `clear()`. */
 export interface RecordStore<T> {
   /** Same object identity until the record changes. */
   snapshot(): Stored<T>;
-  update(change: (latest: T) => T | null): Promise<SaveResult>;
+  update(change: (latest: T) => T | null, options?: RecordUpdateOptions): Promise<SaveResult>;
   clear(): Promise<SaveResult>;
   subscribe(listener: () => void): () => void;
 }

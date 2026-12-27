@@ -1,6 +1,6 @@
 import { presentationRasterUrl } from './presentationRaster';
 import type { ImageryLoadState } from './ImageryStatus';
-import { leaflet as L, type LeafletImageOverlay, type LeafletMap } from '../../map-engine/leaflet';
+import { createImageOverlay, type LeafletImageOverlay, type LeafletMap } from '../../map-engine/leaflet';
 import { overviewRasters, overviewTooCoarse, type ImageryRaster } from './analysisImagery';
 
 /** Web Mercator renderings as exact Leaflet image overlays in one pane. Opens with the overview;
@@ -45,7 +45,12 @@ export function createAnalysisOverlay2d(
       if (current.signal.aborted) return;
       const previous = overlays;
       overlays = urls.map((url, index) =>
-        L.imageOverlay(url, source[index].web.latLngBounds, { pane, opacity: latestOpacity, interactive: false, alt })
+        createImageOverlay(url, source[index].web.latLngBounds, {
+          pane,
+          opacity: latestOpacity,
+          interactive: false,
+          alt
+        })
           .on('load', () => {
             if (index === urls.length - 1) previous.forEach((overlay) => overlay.remove());
           })

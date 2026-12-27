@@ -11,12 +11,12 @@ export type SurveyConditionArea = { id: string; state: 'occurred' | 'potential';
 const touchM = 10;
 
 /** Mapped landslide extents (survey and drawn), projected once for road checks. */
-export function surveyConditionAreas(records: GeometryRecord[]): SurveyConditionArea[] {
+export function surveyConditionAreas(records: GeometryRecord[], crs?: string): SurveyConditionArea[] {
   return localConditionAreas(records).map((area) => ({
     id: area.id,
     state: area.state,
-    ring: area.coordinates.map(([lon, lat]) => roadProjected(lat, lon)),
-    holes: (area.holes ?? []).map((ring) => ring.map(([lon, lat]) => roadProjected(lat, lon)))
+    ring: area.coordinates.map(([lon, lat]) => roadProjected(lat, lon, crs)),
+    holes: (area.holes ?? []).map((ring) => ring.map(([lon, lat]) => roadProjected(lat, lon, crs)))
   }));
 }
 

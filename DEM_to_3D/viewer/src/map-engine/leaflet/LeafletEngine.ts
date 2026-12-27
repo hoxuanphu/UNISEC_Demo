@@ -55,35 +55,6 @@ export type LeafletMapOptions = L.MapOptions;
 export type LeafletLatLngExpression = L.LatLngExpression;
 export type LeafletEventHandlerFn = L.LeafletEventHandlerFn;
 
-/** Re-export Leaflet layer/geometry primitives strictly for callers routed through map-engine/leaflet. */
-export const leaflet = {
-  latLng: L.latLng,
-  latLngBounds: L.latLngBounds,
-  point: L.point,
-  Bounds: L.Bounds,
-  PolyUtil: L.PolyUtil,
-  DomEvent: L.DomEvent,
-  layerGroup: L.layerGroup,
-  featureGroup: L.featureGroup,
-  tileLayer: L.tileLayer,
-  imageOverlay: L.imageOverlay,
-  polyline: L.polyline,
-  polygon: L.polygon,
-  rectangle: L.rectangle,
-  circle: L.circle,
-  circleMarker: L.circleMarker,
-  marker: L.marker,
-  divIcon: L.divIcon,
-  popup: L.popup,
-  tooltip: L.tooltip,
-  geoJSON: L.geoJSON,
-  control: L.control,
-  Polygon: L.Polygon,
-  Path: L.Path,
-  Marker: L.Marker,
-  Tooltip: L.Tooltip
-};
-
 /**
  * Single authoritative entry point for creating a Leaflet map instance across the entire app.
  * Owns camera stop, ordered panes, listener tracking and safe animation teardown.

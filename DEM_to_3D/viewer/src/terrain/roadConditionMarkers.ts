@@ -1,7 +1,7 @@
 import { roadConditionSignLabel, roadConditionSigns, roadConditionSvg } from '../map-engine/core';
 import type { RoadSegment, Locale } from '../types/dear';
 import type { LocalRoadAreaLink } from '../data/localNetwork';
-import '../features/map/resident-route-extras.css';
+import '../map-engine/core/resident-route-extras.css';
 
 /** Screen-sized signs, projected by the same camera as the road below them. */
 export function createRoadConditionMarkers(

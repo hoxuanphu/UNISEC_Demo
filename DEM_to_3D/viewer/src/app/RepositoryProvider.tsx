@@ -6,9 +6,11 @@ import { RepositoryContext } from '../repositories/RepositoryContext';
 
 /**
  * Choose repository mode once at application bootstrap.
- * Offline packages and non-drill URLs always remain strictly local with zero network polling.
+ * Offline packages (via `?offline=1` or `workspace-config.json` `offline: true`) and non-drill URLs
+ * always remain strictly local with zero network polling.
  */
-export function resolveRepositoryMode(search: string): RepositoryMode {
+export function resolveRepositoryMode(search: string, options?: { offlineConfig?: boolean }): RepositoryMode {
+  if (options?.offlineConfig) return 'local';
   const query = new URLSearchParams(search);
   return query.get('drill') === '1' && query.get('offline') !== '1' ? 'drill' : 'local';
 }

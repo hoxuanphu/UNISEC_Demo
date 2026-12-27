@@ -150,7 +150,7 @@ export function ScenarioFeatureCard({
       <textarea rows={2} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
     </label>
   );
-  const geo = position && roadGeographic(pending ?? position);
+  const geo = position && roadGeographic(pending ?? position, scenario.crs);
   return (
     <section className="field-map-card scenario-card" aria-label={name}>
       <header>
@@ -415,6 +415,7 @@ export function ScenarioFeatureCard({
       )}
       {coordinatesOpen && position && (
         <ScenarioCoordinatesDialog
+          crs={scenario.crs}
           point={position}
           locale={locale}
           onClose={() => setCoordinatesOpen(false)}

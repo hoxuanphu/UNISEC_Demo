@@ -1,5 +1,5 @@
 import { useEffect, type MutableRefObject } from 'react';
-import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
+import { toLatLng, type LeafletMap } from '../../map-engine/leaflet';
 import type { ScenarioRoute } from '../../types/dear';
 import type { TerrainMetadata } from '../../types/terrain';
 import { projectedToWgs84 } from '../../terrain/coordinate';
@@ -23,7 +23,7 @@ export function ResidentRouteGuidance({
     if (!map || !route || !metadata || routeStatus(route) === 'blocked') return;
     const positions = route.points.flatMap((point) => {
       const p = projectedToWgs84(metadata, point);
-      return p.latitude === undefined || p.longitude === undefined ? [] : [L.latLng(p.latitude, p.longitude)];
+      return p.latitude === undefined || p.longitude === undefined ? [] : [toLatLng(p.latitude, p.longitude)];
     });
     if (positions.length < 2) return;
     const removePins = !endpoints

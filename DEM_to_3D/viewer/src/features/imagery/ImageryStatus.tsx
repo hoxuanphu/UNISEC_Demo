@@ -1,5 +1,6 @@
 import './analysis-imagery.css';
-export type ImageryLoadState = 'off' | 'loading' | 'ready' | 'error';
+import type { ImageryLoadState } from '../../map-engine/core/analysisImageryCore';
+export type { ImageryLoadState };
 /** Only loading/failure needs an on-map message. The layers control owns source details. */
 export function ImageryStatus({
   state,

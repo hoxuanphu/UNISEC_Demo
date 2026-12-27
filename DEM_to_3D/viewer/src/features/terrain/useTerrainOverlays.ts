@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SarRaster } from '../../terrain/sarOverlay';
+import type { TerrainOverlayOptions } from '../../map-engine/core/terrainOverlayTypes';
 
-export type TerrainOverlayOptions = {
-  contours: boolean;
-  interval: number;
-  sar: SarRaster | null;
-  band: number;
-  sarVisible: boolean;
-  opacity: number;
-};
+export type { TerrainOverlayOptions };
 
 /** Display-only raster state. Import generations prevent stale file reads winning. */
 export function useTerrainOverlays() {

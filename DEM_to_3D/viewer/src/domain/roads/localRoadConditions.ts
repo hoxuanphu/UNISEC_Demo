@@ -140,10 +140,11 @@ export function withLocalRoadConditions(network: LocalNetwork, mappedRecords: Ge
       .map((area) => ({ ...area, state: 'occurred' as const })),
     ...localConditionAreas(mappedRecords)
   ];
+  const crs = network.crs;
   const areas = conditionAreas.map((area) => ({
     ...area,
-    ring: area.coordinates.map(([lon, lat]) => roadProjected(lat, lon)),
-    projectedHoles: (area.holes ?? []).map((ring) => ring.map(([lon, lat]) => roadProjected(lat, lon)))
+    ring: area.coordinates.map(([lon, lat]) => roadProjected(lat, lon, crs)),
+    projectedHoles: (area.holes ?? []).map((ring) => ring.map(([lon, lat]) => roadProjected(lat, lon, crs)))
   }));
   const bounds = (points: Point[]) => ({
     minX: Math.min(...points.map((p) => p.x)),

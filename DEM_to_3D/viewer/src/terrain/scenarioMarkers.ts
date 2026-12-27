@@ -4,7 +4,7 @@ import { terrainSurfaceElevation } from './terrainSurface';
 import { projectedToScene } from './coordinate';
 import { createScreenMarkers, type ScreenMarkerOptions } from './screenMarkers';
 import { createRoadConditionMarkers } from './roadConditionMarkers';
-import { hazardLayerVisible } from '../features/map/visibleMapRecords';
+import { hazardLayerVisible } from '../map-engine/core/sceneVisibility';
 import type { RoadSegment } from '../types/dear';
 import type { LocalRoadAreaLink } from '../data/localNetwork';
 

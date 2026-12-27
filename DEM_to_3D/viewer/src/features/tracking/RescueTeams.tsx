@@ -24,8 +24,8 @@ function formatDistance(metres: number, locale: Locale): string {
   return `${Math.max(10, Math.round(metres / 10) * 10)} m`;
 }
 
-function formatCoordinates(point: { x: number; y: number }): string {
-  const { latitude, longitude } = roadGeographic(point);
+function formatCoordinates(point: { x: number; y: number }, crs?: string): string {
+  const { latitude, longitude } = roadGeographic(point, crs);
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
 }
 
@@ -265,6 +265,7 @@ export function RescueTeamDetail({
   id,
   bases,
   locale,
+  crs,
   onClose,
   onShow,
   onSelectTarget,
@@ -276,6 +277,7 @@ export function RescueTeamDetail({
   id: string;
   bases: readonly RescueBase[];
   locale: Locale;
+  crs?: string;
   onClose: () => void;
   onShow: (point: { x: number; y: number }) => void;
   onSelectTarget: (team: DevicePosition) => void;
@@ -373,7 +375,7 @@ export function RescueTeamDetail({
                 <span>
                   <strong>{team.roadName[locale === 'vi' ? 0 : 1]}</strong>
                   <small className="rescue-team-coords">
-                    {formatCoordinates(team.point)}
+                    {formatCoordinates(team.point, crs)}
                     {distanceNote ? ` · ${distanceNote}` : ''}
                   </small>
                 </span>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LoadedModel } from '../types/terrain';
-import type { TerrainOverlayOptions } from '../features/terrain/useTerrainOverlays';
+import type { TerrainOverlayOptions } from '../map-engine/core/terrainOverlayTypes';
 import { buildContours, createContourBudget } from './contours';
 import {
   buildContourLabels,

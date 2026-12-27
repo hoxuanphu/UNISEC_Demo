@@ -40,6 +40,7 @@ export function layerForObjectId(
 
 type Input = {
   gisRecords: GeometryRecord[];
+  crs?: string;
   communities: Community[];
   routes: Map<string, ScenarioRoutePair>;
   hazards: Hazard[];
@@ -56,6 +57,7 @@ type Input = {
 /** Map selection, active GIS/local map-case card state, camera focus helpers and detail focus return. */
 export function useWorkspaceSelection({
   gisRecords,
+  crs,
   communities,
   routes,
   hazards,
@@ -182,7 +184,7 @@ export function useWorkspaceSelection({
       const points = gisRecords
         .filter((record) => record.visible && landslideAreaOf(record))
         .flatMap((record) => geometryPositions(record.feature.geometry))
-        .map(([lon, lat]) => roadProjected(lat, lon));
+        .map(([lon, lat]) => roadProjected(lat, lon, crs));
       if (!points.length) return;
       clearPendingFocus();
       resetTools();
@@ -193,7 +195,7 @@ export function useWorkspaceSelection({
       enableLandslideLayer();
       requestAnimationFrame(() => viewControlRef.current?.frameProjected?.(points));
     },
-    [gisRecords, clearPendingFocus, resetTools, closeMapCase, setMobileView, setMapMode, viewControlRef]
+    [gisRecords, crs, clearPendingFocus, resetTools, closeMapCase, setMobileView, setMapMode, viewControlRef]
   );
 
   const returnDetailFocus = useCallback(() => {

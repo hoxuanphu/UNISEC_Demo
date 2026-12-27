@@ -7,7 +7,8 @@ import {
   type MapBoundsTuple,
   type MapCameraPose
 } from '../../core';
-import { createLeafletEngine, leaflet, retryTileErrors, type LeafletLayerGroup } from '../LeafletEngine';
+import * as leaflet from 'leaflet';
+import { createLeafletEngine, retryTileErrors, type LeafletLayerGroup } from '../LeafletEngine';
 
 export type ComparisonImageLayer = {
   url: string;

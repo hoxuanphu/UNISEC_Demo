@@ -34,7 +34,18 @@ import { basemapTileOptions, terrainTileSource, imagerySource } from './imageryS
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import {
   createLeafletEngine,
-  leaflet as L,
+  addScaleControl,
+  createCircleMarker,
+  createDivIcon,
+  createImageOverlay,
+  createLayerGroup,
+  createMarker,
+  createPolygon,
+  createPolyline,
+  createTileLayer,
+  toLatLng,
+  toLatLngBounds,
+  toMapPoint,
   type LeafletCircleMarker,
   type LeafletImageOverlay,
   type LeafletLatLng,
@@ -88,6 +99,7 @@ type Props = MapDisplayProps & {
   gisGroupIds?: string[];
   onGisGroup?: (ids: string[]) => void;
   terrain: MapTerrain | null;
+  crs?: string;
   imageUrl?: string;
   viewportRef: React.MutableRefObject<{ center: [number, number]; zoom: number } | null>;
   profileOpen: boolean;
@@ -121,8 +133,8 @@ export function Map2D(props: Props): JSX.Element {
   // Snapping converts every road to geographic points; only the measuring and drawing tools need it.
   const snapping = props.measurementOpen || Boolean(props.drawOpen);
   const geometry = useMemo(
-    () => measurementGeometry(snapping ? props.scenarioProps : undefined, props.locale ?? 'vi'),
-    [snapping, props.scenarioProps, props.locale]
+    () => measurementGeometry(snapping ? props.scenarioProps : undefined, props.locale ?? 'vi', props.crs),
+    [snapping, props.scenarioProps, props.locale, props.crs]
   );
   const [mapReady, setMapReady] = useState(false);
   const [overviewRaster, setOverviewRaster] = useState<Raster2D | null>(null);
@@ -183,8 +195,8 @@ export function Map2D(props: Props): JSX.Element {
     const layer = addCoverageFog(
       map,
       (point) => {
-        const p = roadGeographic(point);
-        return L.latLng(p.latitude, p.longitude);
+        const p = roadGeographic(point, propsRef.current.crs);
+        return toLatLng(p.latitude, p.longitude);
       },
       coverage.spots,
       () => coverage.layers!,
@@ -252,7 +264,7 @@ export function Map2D(props: Props): JSX.Element {
     setMapReady(true);
     const saved = propsRef.current.viewportRef.current;
     map.setView(saved?.center ?? [21.72, 104.03], saved?.zoom ?? 12, { animate: false });
-    const scale = L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 100 }).addTo(map);
+    const scale = addScaleControl(map, { imperial: false, position: 'bottomleft', maxWidth: 100 });
     scale.getContainer()?.classList.add('map-reference', 'map-scale');
     scale
       .getContainer()
@@ -293,7 +305,7 @@ export function Map2D(props: Props): JSX.Element {
       const metadata = propsRef.current.terrain?.metadata;
       if (!metadata) return null;
       const p = projectedToWgs84(metadata, point);
-      return p.latitude === undefined || p.longitude === undefined ? null : L.latLng(p.latitude, p.longitude);
+      return p.latitude === undefined || p.longitude === undefined ? null : toLatLng(p.latitude, p.longitude);
     };
     // Every zoom redraws the roads; their geographic positions stay the same.
     const roadPositions = new WeakMap<object, { metadata?: object; positions: LeafletLatLng[] }>();
@@ -334,7 +346,7 @@ export function Map2D(props: Props): JSX.Element {
       const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
       if (points.length) {
         stopCamera(map);
-        map.fitBounds(L.latLngBounds(points), { ...padding, maxZoom: 15, animate: false });
+        map.fitBounds(toLatLngBounds(points), { ...padding, maxZoom: 15, animate: false });
       }
     };
     const setTiles = (imagery: boolean, enabled: boolean) => {
@@ -367,7 +379,7 @@ export function Map2D(props: Props): JSX.Element {
         publish(status, loaded, total);
       };
       const tiles = retryTileErrors(
-        L.tileLayer(imagery ? imagerySource.url : terrainTileSource().url, {
+        createTileLayer(imagery ? imagerySource.url : terrainTileSource().url, {
           maxNativeZoom: imagery ? imagerySource.maxNativeZoom : terrainTileSource().maxZoom,
           maxZoom: 19,
           noWrap: true,
@@ -420,7 +432,7 @@ export function Map2D(props: Props): JSX.Element {
           .then((result) => {
             if (disposed || signal.aborted) return;
             raster?.remove();
-            raster = L.imageOverlay(result.url, result.bounds, {
+            raster = createImageOverlay(result.url, result.bounds, {
               opacity: localOpacity(),
               interactive: false,
               pane: mapPane('imagery'),
@@ -466,14 +478,14 @@ export function Map2D(props: Props): JSX.Element {
       markers?.dispose();
       overlay?.remove();
       markers = null;
-      overlay = L.layerGroup().addTo(map);
+      overlay = createLayerGroup().addTo(map);
       if (scenario && terrain) {
         markers = createScreenMarkers(host, {
           ...scenario,
           locale,
           focusId,
           routePlaces: propsRef.current.journeyEndpoints?.map((point) =>
-            roadProjected(point.latitude, point.longitude)
+            roadProjected(point.latitude, point.longitude, propsRef.current.crs)
           ),
           interactive:
             !propsRef.current.pointPickActive &&
@@ -486,7 +498,9 @@ export function Map2D(props: Props): JSX.Element {
           presentation: propsRef.current.routeGuidance ? 'places' : 'groups',
           routeStops: propsRef.current.routeGuidance
             ? propsRef.current.journeyEndpoints?.length
-              ? propsRef.current.journeyEndpoints.map((point) => roadProjected(point.latitude, point.longitude))
+              ? propsRef.current.journeyEndpoints.map((point) =>
+                  roadProjected(point.latitude, point.longitude, propsRef.current.crs)
+                )
               : scenario.selectedRoute && scenario.selectedRoute.status !== 'blocked'
                 ? [scenario.selectedRoute.points[0], scenario.selectedRoute.points.at(-1)!].filter(Boolean)
                 : []
@@ -498,7 +512,7 @@ export function Map2D(props: Props): JSX.Element {
             const positions = points.map(ll).filter((point): point is LeafletLatLng => point !== null);
             if (positions.length) {
               stopCamera(map);
-              map.fitBounds(L.latLngBounds(positions), {
+              map.fitBounds(toLatLngBounds(positions), {
                 paddingTopLeft: [55, 80],
                 paddingBottomRight: [75, 100],
                 maxZoom: 18
@@ -510,7 +524,7 @@ export function Map2D(props: Props): JSX.Element {
         if (scenario.aoi && layers.aoi) {
           const points = scenario.aoi.points.map(ll).filter((p): p is LeafletLatLng => p !== null);
           const selected = scenario.selectedObjectId === `aoi:${scenario.aoi.id}`;
-          L.polygon(points, {
+          createPolygon(points, {
             pane: mapPane('boundary'),
             fill: false,
             color: selected ? '#167b66' : '#85aa9d',
@@ -568,10 +582,13 @@ export function Map2D(props: Props): JSX.Element {
               lineCap: 'round' as const,
               lineJoin: 'round' as const
             };
-            L.polyline(line, { ...style, color: roadColors.footRim, weight: 8 }).addTo(overlay!);
-            L.polyline(line, { ...style, color: roadColors.foot, weight: 5, className: 'household-foot-path' }).addTo(
-              overlay!
-            );
+            createPolyline(line, { ...style, color: roadColors.footRim, weight: 8 }).addTo(overlay!);
+            createPolyline(line, {
+              ...style,
+              color: roadColors.foot,
+              weight: 5,
+              className: 'household-foot-path'
+            }).addTo(overlay!);
           }
         const selection =
           scenario.selectedObjectId ??
@@ -604,7 +621,7 @@ export function Map2D(props: Props): JSX.Element {
         '.map-overview[data-expanded=true]:not([data-auto-compact=true])'
       );
       const padding = panelFitPadding(host.getBoundingClientRect(), overview?.getBoundingClientRect());
-      const point = L.point(
+      const point = toMapPoint(
         (host.clientWidth + padding.paddingTopLeft[0] - padding.paddingBottomRight[0]) / 2,
         (host.clientHeight + padding.paddingTopLeft[1] - padding.paddingBottomRight[1]) / 2
       );
@@ -643,7 +660,7 @@ export function Map2D(props: Props): JSX.Element {
         const bottom = summary
           ? Math.max(100, host.getBoundingClientRect().bottom - summary.top + 16)
           : Math.max(100, Math.min(inset?.bottom ?? 0, host.clientHeight - 160));
-        map.fitBounds(L.latLngBounds(positions), {
+        map.fitBounds(toLatLngBounds(positions), {
           paddingTopLeft: summary ? [45, 70] : [65, 90],
           paddingBottomRight: [right + 65, bottom],
           maxZoom: Math.max(map.getZoom(), SELECTION_MAX_ZOOM),
@@ -832,12 +849,12 @@ export function Map2D(props: Props): JSX.Element {
       .filter(
         (p): p is { latitude: number; longitude: number } => p.latitude !== undefined && p.longitude !== undefined
       )
-      .map((p) => L.latLng(p.latitude, p.longitude));
+      .map((p) => toLatLng(p.latitude, p.longitude));
     const fitProfile = () => {
       stopCamera(map);
       map.invalidateSize({ pan: false });
       if (points.length)
-        map.fitBounds(L.latLngBounds(points), {
+        map.fitBounds(toLatLngBounds(points), {
           paddingTopLeft: [45, 90],
           paddingBottomRight: [profileInset() + 65, 100],
           maxZoom: 14,
@@ -884,7 +901,7 @@ export function Map2D(props: Props): JSX.Element {
           paddingBottomRight: [profileInset() + 60, 80],
           animate: false
         });
-        const point = L.circleMarker([latitude, longitude], {
+        const point = createCircleMarker([latitude, longitude], {
           pane: mapPane('selection'),
           radius: 4,
           color: 'white',
@@ -914,7 +931,7 @@ export function Map2D(props: Props): JSX.Element {
     map.on('click', pick);
     const point = props.locationPoint;
     const marker = point
-      ? L.circleMarker([point.latitude, point.longitude], {
+      ? createCircleMarker([point.latitude, point.longitude], {
           radius: 5,
           color: 'white',
           weight: 2,
@@ -956,7 +973,7 @@ export function Map2D(props: Props): JSX.Element {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !props.journeyEndpoints?.length) return;
-    const group = L.layerGroup().addTo(map);
+    const group = createLayerGroup().addTo(map);
     const localJourneyPins = props.journeyEndpoints.every((point) => point.source?.startsWith('local:'));
     const separatePins = props.routeGuidance || localJourneyPins;
     const removeResidentPins = separatePins
@@ -986,7 +1003,7 @@ export function Map2D(props: Props): JSX.Element {
     for (const p of props.journeyEndpoints) {
       // Off-network endpoints: dashed access leg to where the route joins the road.
       if (p.road) {
-        L.polyline(
+        createPolyline(
           [
             [p.latitude, p.longitude],
             [p.road.latitude, p.road.longitude]
@@ -1000,7 +1017,7 @@ export function Map2D(props: Props): JSX.Element {
             interactive: false
           }
         ).addTo(group);
-        L.circleMarker([p.road.latitude, p.road.longitude], {
+        createCircleMarker([p.road.latitude, p.road.longitude], {
           pane: mapPane('selection'),
           radius: 4,
           color: '#246b9a',
@@ -1010,7 +1027,8 @@ export function Map2D(props: Props): JSX.Element {
           interactive: false
         }).addTo(group);
       }
-      if (separatePins || hasRoutePlaceSymbol(roadProjected(p.latitude, p.longitude), props.scenarioProps)) continue;
+      if (separatePins || hasRoutePlaceSymbol(roadProjected(p.latitude, p.longitude, props.crs), props.scenarioProps))
+        continue;
       const role = p.role ?? (p.label === 'A' ? 'start' : p.label === 'B' ? 'end' : 'via');
       const pin = document.createElement('span');
       pin.innerHTML = teardropPinSvg();
@@ -1018,11 +1036,11 @@ export function Map2D(props: Props): JSX.Element {
       if (role === 'via') letter.textContent = p.label;
       else letter.innerHTML = routeStopSvg(role === 'start');
       pin.append(letter);
-      L.marker([p.latitude, p.longitude], {
+      createMarker([p.latitude, p.longitude], {
         pane: mapPane('selection'),
         interactive: false,
         keyboard: false,
-        icon: L.divIcon({
+        icon: createDivIcon({
           html: pin,
           className: 'journey-map-pin ' + (role === 'via' ? 'is-via' : role === 'start' ? 'is-a' : 'is-b'),
           iconSize: [PIN.width, PIN.height],
@@ -1053,15 +1071,15 @@ export function Map2D(props: Props): JSX.Element {
     const fitJourney = () => {
       const current = propsRef.current;
       const points = (current.journeyEndpoints ?? []).flatMap((p) => [
-        L.latLng(p.latitude, p.longitude),
-        ...(p.road ? [L.latLng(p.road.latitude, p.road.longitude)] : [])
+        toLatLng(p.latitude, p.longitude),
+        ...(p.road ? [toLatLng(p.road.latitude, p.road.longitude)] : [])
       ]);
       const metadata = current.terrain?.metadata;
       if (metadata)
         for (const point of current.scenarioProps?.selectedRoute?.points ?? []) {
           const geo = projectedToWgs84(metadata, point);
           if (geo.latitude !== undefined && geo.longitude !== undefined)
-            points.push(L.latLng(geo.latitude, geo.longitude));
+            points.push(toLatLng(geo.latitude, geo.longitude));
         }
       if (!points.length || !host.clientWidth || !host.clientHeight) return;
       const padding = panelFitPadding(host.getBoundingClientRect(), panel?.getBoundingClientRect());
@@ -1069,7 +1087,7 @@ export function Map2D(props: Props): JSX.Element {
       padding.paddingBottomRight[0] += 50;
       padding.paddingBottomRight[1] = Math.max(70, padding.paddingBottomRight[1]);
       stopCamera(map);
-      map.fitBounds(L.latLngBounds(points), { ...padding, maxZoom: 16, animate: false });
+      map.fitBounds(toLatLngBounds(points), { ...padding, maxZoom: 16, animate: false });
     };
     let frame = requestAnimationFrame(fitJourney);
     const observer = new ResizeObserver(() => {
@@ -1126,6 +1144,7 @@ export function Map2D(props: Props): JSX.Element {
           map={mapRef.current}
           feed={props.deviceFeed ?? null}
           locale={props.locale ?? 'vi'}
+          crs={props.crs}
           interactive={!props.pointPickActive && !props.measurementOpen && !props.drawOpen && !props.locationOpen}
           onRoad={(id) => props.onSelectOverlayHit?.({ type: 'road', id })}
         />
@@ -1135,6 +1154,7 @@ export function Map2D(props: Props): JSX.Element {
           map={mapRef.current}
           simulation={props.routeSimulation ?? null}
           locale={props.locale ?? 'vi'}
+          crs={props.crs}
         />
       )}
       {mapReady && (
@@ -1228,6 +1248,7 @@ export function Map2D(props: Props): JSX.Element {
       )}
       {mapReady && (
         <MapMeasurement
+          crs={props.crs}
           mapRef={mapRef}
           enabled={props.measurementOpen}
           locale={props.locale ?? 'vi'}
@@ -1240,6 +1261,7 @@ export function Map2D(props: Props): JSX.Element {
       )}
       {mapReady && props.drawSession && props.dispatchDrawSession && (
         <DrawPanel
+          crs={props.crs}
           mapRef={mapRef}
           enabled={Boolean(props.drawOpen)}
           locale={props.locale ?? 'vi'}

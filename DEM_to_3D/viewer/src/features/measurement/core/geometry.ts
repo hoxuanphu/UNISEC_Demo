@@ -1,21 +1,29 @@
-import { roadProjected, roadGeographic } from '../../../geo/projection';
+import { dataCrs, crsLonBounds, roadProjected, roadGeographic } from '../../../geo/projection';
 
-export type MeasurePoint = { x: number; y: number; lat: number; lng: number };
+export type MeasurePoint = { x: number; y: number; lat: number; lng: number; crs?: string };
 export type MeasureMode = 'distance' | 'area' | 'radius' | 'bearing' | 'angle' | 'location';
 /** Measurement modes plus shapes that only the drawing tool creates. */
 export type SketchMode = MeasureMode | 'rectangle';
 
 /** Horizontal grid measurements in the incident's UTM zone, never screen pixels. */
-export function measurementPoint(lat: number, lng: number): MeasurePoint | null {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 0 || lat > 84 || lng < 102 || lng > 108) return null;
-  const { x, y } = roadProjected(lat, lng);
-  return { x, y, lat, lng };
+export function measurementPoint(lat: number, lng: number, crs: string = dataCrs): MeasurePoint | null {
+  const [minLon, maxLon] = crsLonBounds(crs);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    (crs.toUpperCase().startsWith('EPSG:327') ? lat < -80 || lat > 0 : lat < 0 || lat > 84) ||
+    lng < minLon ||
+    lng > maxLon
+  )
+    return null;
+  const { x, y } = roadProjected(lat, lng, crs);
+  return { x, y, lat, lng, crs };
 }
 
-export function projectedMeasurementPoint(x: number, y: number): MeasurePoint | null {
+export function projectedMeasurementPoint(x: number, y: number, crs: string = dataCrs): MeasurePoint | null {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  const { latitude: lat, longitude: lng } = roadGeographic({ x, y });
-  return measurementPoint(lat, lng) ? { x, y, lat, lng } : null;
+  const { latitude: lat, longitude: lng } = roadGeographic({ x, y }, crs);
+  return measurementPoint(lat, lng, crs) ? { x, y, lat, lng, crs } : null;
 }
 
 /** Clockwise from grid north, not magnetic or geographic north. */
@@ -53,24 +61,25 @@ export function canFinish(mode: SketchMode, points: MeasurePoint[]): boolean {
   return mode === 'location' || horizontalLength(points) >= 0.1;
 }
 
-export function radiusRing(points: MeasurePoint[]): MeasurePoint[] {
+export function radiusRing(points: MeasurePoint[], crs = points[0]?.crs): MeasurePoint[] {
   if (points.length !== 2) return [];
   const radius = horizontalLength(points),
     center = points[0];
   const ring = Array.from({ length: 72 }, (_, i) =>
     projectedMeasurementPoint(
       center.x + radius * Math.cos((i * Math.PI) / 36),
-      center.y + radius * Math.sin((i * Math.PI) / 36)
+      center.y + radius * Math.sin((i * Math.PI) / 36),
+      crs
     )
   );
   return ring.every((point): point is MeasurePoint => point !== null) ? ring : [];
 }
 
 /** Corners of a north-up rectangle from two opposite corners, as on the map. */
-export function rectangleRing(points: MeasurePoint[]): MeasurePoint[] {
+export function rectangleRing(points: MeasurePoint[], crs = points[0]?.crs): MeasurePoint[] {
   if (points.length !== 2) return [];
   const [a, b] = points;
-  const corners = [a, measurementPoint(a.lat, b.lng), b, measurementPoint(b.lat, a.lng)];
+  const corners = [a, measurementPoint(a.lat, b.lng, crs), b, measurementPoint(b.lat, a.lng, crs)];
   return corners.every((point): point is MeasurePoint => point !== null) ? corners : [];
 }
 

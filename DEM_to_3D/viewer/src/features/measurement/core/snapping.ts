@@ -11,7 +11,8 @@ export type MeasureGeometry = {
 };
 export function measurementGeometry(
   scenario: MapScene | undefined,
-  locale: Locale
+  locale: Locale,
+  crs?: string
 ): { sources: MeasureGeometry[]; selected?: MeasureGeometry } {
   if (!scenario) return { sources: [] };
   const t = (name: [string, string]) => name[locale === 'vi' ? 0 : 1];
@@ -24,7 +25,7 @@ export function measurementGeometry(
     let end = points.length;
     while (closed && end > 1 && first.x === points[end - 1].x && first.y === points[end - 1].y) end--;
     const vertices = points.slice(0, end);
-    const projected = vertices.map((point) => projectedMeasurementPoint(point.x, point.y));
+    const projected = vertices.map((point) => projectedMeasurementPoint(point.x, point.y, crs));
     return projected.length && projected.every((point): point is MeasurePoint => point !== null)
       ? { name, points: projected, closed }
       : undefined;
@@ -99,7 +100,7 @@ export function snapMeasurement(
         denominator = dx * dx + dy * dy;
       if (!denominator) continue;
       const fraction = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / denominator));
-      const candidate = projectedMeasurementPoint(a.x + fraction * dx, a.y + fraction * dy);
+      const candidate = projectedMeasurementPoint(a.x + fraction * dx, a.y + fraction * dy, point.crs);
       if (candidate) consider(candidate, source.name);
     }
   }

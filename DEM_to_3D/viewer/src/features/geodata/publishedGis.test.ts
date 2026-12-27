@@ -1,8 +1,15 @@
-import { describe, it, expect } from 'vitest';
-import { readPublishedGis, publishGisDraft, publishedGisKey } from './publishedGis';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  readPublishedGis,
+  publishGisDraft,
+  publishedGisKey,
+  writePublishedRecords,
+  writePublishedEdits
+} from './publishedGis';
 import {
   createMemoryDearDatabase,
   DEAR_STORES,
+  getDefaultDearDatabase,
   openDearDatabase,
   type DearLocalDatabase
 } from '../../repositories/local/database';
@@ -426,5 +433,128 @@ describe('IndexedDB GIS migration and atomic publication', () => {
     expect(activeHandle.closed).toBe(true);
     dbA.close();
     dbB.close();
+  });
+
+  it('FE-F01: a stale tab must not replace committed GIS records or edit logs on reload', async () => {
+    const storage = store(),
+      db = createMemoryDearDatabase();
+    const initial = sampleRecord('initial', 'Initial');
+    const legacy = { schema: 'dear-gis/v2', records: [initial], scenarios: {} };
+    storage.setItem(publishedGisKey, JSON.stringify(legacy));
+    await migrateLegacyGis({ db, storage });
+    const set = storage.setItem;
+    storage.setItem = () => {
+      throw new Error('quota');
+    };
+    const saved = await publishGisDraftAsync({
+      db,
+      storage,
+      datasetVersion: 'demo',
+      baseRecords: [initial],
+      baseEdits: [],
+      records: [initial, sampleRecord('A', 'A')],
+      edits: [{ id: 'edit' } as never]
+    });
+    storage.setItem = set;
+    const current = await publishGisDraftAsync({
+      db,
+      storage,
+      datasetVersion: 'demo',
+      baseRecords: saved.records,
+      baseEdits: saved.scenarios.demo,
+      records: [...saved.records, sampleRecord('B', 'B')],
+      edits: saved.scenarios.demo
+    });
+    storage.setItem(publishedGisKey, JSON.stringify({ ...legacy, records: [initial, sampleRecord('C', 'C')] }));
+    await migrateLegacyGis({ db, storage });
+    expect(await readPublishedGisAsync({ db, storage })).toEqual(current);
+  });
+
+  it('FE-F01: rejects stale drafts without ever exposing them to storage listeners', async () => {
+    const storage = store(),
+      db = createMemoryDearDatabase();
+    await migrateLegacyGis({ db, storage });
+    const spy = vi.spyOn(storage, 'setItem');
+    await expect(
+      publishGisDraftAsync({
+        db,
+        storage,
+        datasetVersion: 'demo',
+        baseRecords: [sampleRecord('missing', 'deleted')],
+        baseEdits: [],
+        records: [sampleRecord('invalid', 'invalid')],
+        edits: []
+      })
+    ).rejects.toThrow('GIS_CONFLICT');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('FE-F01: preserves record A published during localStorage quota failure when localStorage recovers and writePublishedRecords or writePublishedEdits runs', async () => {
+    const legacy = store();
+    const realSetItem = legacy.setItem;
+    const initial = sampleRecord('initial', 'Initial');
+    const recA = sampleRecord('rec-A', 'Record A');
+    const recB = sampleRecord('rec-B', 'Record B');
+    legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [initial], scenarios: {} }));
+    vi.stubGlobal('localStorage', legacy);
+    try {
+      const db = getDefaultDearDatabase();
+      // Reset default db tables via a fresh migration after clearing any prior test state.
+      await db.transaction([...DEAR_STORES], 'readwrite', async (tx) => {
+        await Promise.all(DEAR_STORES.map((s) => tx.store(s).clear()));
+      });
+
+      expect((await migrateLegacyGis({ db, storage: legacy })).status).toBe('migrated');
+
+      // 1. Simulate localStorage quota exhaustion, then publish record A into IndexedDB.
+      legacy.setItem = () => {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      };
+      await publishGisDraftAsync({
+        db,
+        storage: legacy,
+        datasetVersion: 'demo',
+        baseRecords: [initial],
+        baseEdits: [],
+        records: [initial, recA],
+        edits: [],
+        mirrorLegacy: true
+      });
+      expect((await readPublishedGisAsync({ db, storage: legacy })).records.map((r) => r.id)).toEqual([
+        'initial',
+        'rec-A'
+      ]);
+      // localStorage still only has [initial].
+      expect(readPublishedGis(legacy).records.map((r) => r.id)).toEqual(['initial']);
+
+      // 2. Allow localStorage writes again, then add record B via normal writePublishedRecords.
+      legacy.setItem = realSetItem;
+      writePublishedRecords([initial, recB], [initial]);
+      // Flush async IDB commit queue.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      const afterRecords = await readPublishedGisAsync({ db, storage: legacy });
+      expect(afterRecords.records.map((r) => r.id)).toEqual(['initial', 'rec-A', 'rec-B']);
+
+      // 3. Also verify writePublishedEdits never wipes IDB records when localStorage was stale.
+      legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [initial], scenarios: {} }));
+      writePublishedEdits('demo', [
+        {
+          id: 'edit-1',
+          at: '2026-10-20T01:00:00Z',
+          author: { id: 'm1', name: 'Coordinator' },
+          target: { type: 'road', id: 'R1' },
+          change: { kind: 'status', from: 'open', to: 'blocked' },
+          note: 'Blocked'
+        } as never
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      const afterEdits = await readPublishedGisAsync({ db, storage: legacy });
+      expect(afterEdits.records.map((r) => r.id)).toEqual(['initial', 'rec-A', 'rec-B']);
+      expect(afterEdits.scenarios.demo?.map((e) => e.id)).toEqual(['edit-1']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

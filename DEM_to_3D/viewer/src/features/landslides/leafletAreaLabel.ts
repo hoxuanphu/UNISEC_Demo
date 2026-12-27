@@ -1,4 +1,4 @@
-import { leaflet as L, type LeafletMap } from '../../map-engine/leaflet';
+import { isTooltipLayer, toMapPoint, type LeafletMap } from '../../map-engine/leaflet';
 import { placeMapLabel } from '../../terrain/markerLayout';
 import { areaLabelObstacles, areaLabelObstacleSelector } from './areaLabelLayout';
 import { mapLayoutMutation } from '../map/mapLayoutMutation';
@@ -11,7 +11,7 @@ export function avoidAreaLabelCollisions(map: LeafletMap): () => void {
     frame = 0;
     const obstacles = areaLabelObstacles(host);
     map.eachLayer((layer) => {
-      if (!(layer instanceof L.Tooltip)) return;
+      if (!isTooltipLayer(layer)) return;
       const element = layer.getElement();
       if (!element?.querySelector('.landslide-map-label')) return;
       element.style.visibility = '';
@@ -29,7 +29,7 @@ export function avoidAreaLabelCollisions(map: LeafletMap): () => void {
         return;
       }
       layer.options.direction = 'center';
-      layer.options.offset = L.point(
+      layer.options.offset = toMapPoint(
         position.x + position.width / 2 - anchor.x,
         position.y + position.height / 2 - anchor.y
       );

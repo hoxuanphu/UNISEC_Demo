@@ -86,7 +86,7 @@ import { LayersDialog } from '../features/map/LayersDialog';
 
 import type { ViewControls, OverlayHit, MapContextRequest } from '../features/map/mapContracts';
 import { ContextMenu, type ContextMenuItem } from '../shared/ui/ContextMenu';
-import { roadProjected, crsDefinition } from '../geo/projection';
+import { roadProjected, crsDefinition, isTerrainCrsCompatible } from '../geo/projection';
 import { measurementPoint } from '../features/measurement';
 import { drawingMessages } from '../features/drawing/locales';
 import { Map2D } from '../features/map/Map2D';
@@ -206,7 +206,8 @@ export function ResponseWorkspace({
   const [workTaskId, setWorkTaskId] = useState<string | null>(null);
   const [historical, setHistorical] = useState(false);
   const updated = effectiveRevision({ applied: reportApplied, historical });
-  const surveyAreas = useMemo(() => surveyConditionAreas(gis.records), [gis.records]);
+  const workspaceCrs = runtime.manifest?.crs ?? runtime.packet.crs;
+  const surveyAreas = useMemo(() => surveyConditionAreas(gis.records, workspaceCrs), [gis.records, workspaceCrs]);
   const incidentSnapshot = useIncidentWorkspace(
     runtime.packet,
     updated,
@@ -225,6 +226,7 @@ export function ResponseWorkspace({
 
   const selection = useWorkspaceSelection({
     gisRecords: gis.records,
+    crs: workspaceCrs,
     communities: incidentSnapshot.communities,
     routes: incidentSnapshot.routes,
     hazards: incidentSnapshot.hazards,
@@ -475,7 +477,7 @@ export function ResponseWorkspace({
     const r = gis.records.find((r) => r.id === id);
     if (r?.feature.geometry.type === 'Point') {
       const [lon, lat] = r.feature.geometry.coordinates;
-      return { point: roadProjected(lat, lon), name: r.name };
+      return { point: roadProjected(lat, lon, workspaceCrs), name: r.name };
     }
     return null;
   });
@@ -609,7 +611,7 @@ export function ResponseWorkspace({
     void dispatchTo({
       id: submissionOf(record)?.deviceId ?? `report:${record.id}`,
       name: [name, name],
-      point: roadProjected(geometry.coordinates[1], geometry.coordinates[0])
+      point: roadProjected(geometry.coordinates[1], geometry.coordinates[0], workspaceCrs)
     });
   };
   const inspectApproach = (target: DispatchTarget) => {
@@ -663,7 +665,11 @@ export function ResponseWorkspace({
                         : undefined;
                   return [
                     device?.point ??
-                      roadProjected(record.feature.geometry.coordinates[1], record.feature.geometry.coordinates[0])
+                      roadProjected(
+                        record.feature.geometry.coordinates[1],
+                        record.feature.geometry.coordinates[0],
+                        workspaceCrs
+                      )
                   ];
                 })
               }),
@@ -832,16 +838,12 @@ export function ResponseWorkspace({
         : defaultTerrainData,
     [models, defaultTerrainData]
   );
-  const scenarioTerrainCompatible = Boolean(
-    mapTerrain?.metadata.crs.authority.toUpperCase() === 'EPSG' &&
-    mapTerrain.metadata.crs.code === 32648 &&
-    mapTerrain.metadata.crs.linear_unit === 'metre'
-  );
+  const scenarioTerrainCompatible = isTerrainCrsCompatible(mapTerrain?.metadata, workspaceCrs);
   const analysisModels = useMemo(
     () => (models.length ? models : hasGrid(defaultTerrainData) ? [defaultTerrainData, ...contextTerrain] : []),
     [models, defaultTerrainData, contextTerrain]
   );
-  const roadJourney = useRoadJourney(journeyRoads, undefined, 'vehicle');
+  const roadJourney = useRoadJourney(journeyRoads, undefined, 'vehicle', workspaceCrs);
   const rescueApproaches = useRescueApproaches(
     localNetwork.network,
     journeyRoads,
@@ -939,7 +941,8 @@ export function ResponseWorkspace({
         stops: sourceStops,
         mode: activeRescueOption ? activeRescueOption.mode : normalizeTravelMode(journey.preference),
         avoidBlocked: activeRescueOption ? true : journey.avoidBlocked,
-        sourceName: locale === 'vi' ? 'Đường đi đã lưu' : 'Saved route'
+        sourceName: locale === 'vi' ? 'Đường đi đã lưu' : 'Saved route',
+        crs: workspaceCrs
       });
       if (!record) return false;
       gis.add([record]);
@@ -957,7 +960,7 @@ export function ResponseWorkspace({
     rescueApproaches.clear();
     closeMapCase();
     resetTools();
-    journey.loadSavedRoute(savedRouteToSelections(meta), meta.mode, meta.avoidBlocked);
+    journey.loadSavedRoute(savedRouteToSelections(meta, workspaceCrs), meta.mode, meta.avoidBlocked);
     journey.setOpen(true);
   };
   const toggleSavedRoute = (id: string, visible: boolean) => {
@@ -1043,7 +1046,7 @@ export function ResponseWorkspace({
   const profileTarget = useMemo(() => {
     if (journey.open && journey.route) return journey.route;
     if (gisCard && savedRouteOf(gisCard)) {
-      const points = savedRouteProjectedPoints(gisCard);
+      const points = savedRouteProjectedPoints(gisCard, workspaceCrs);
       if (points.length >= 2)
         return {
           id: `saved-route:${gisCard.id}`,
@@ -1074,19 +1077,14 @@ export function ResponseWorkspace({
     focusDistance
   );
   const communityTerrainCoverage = useMemo(() => {
-    if (
-      !analysisTerrain ||
-      analysisTerrain.metadata.crs.authority.toUpperCase() !== 'EPSG' ||
-      analysisTerrain.metadata.crs.code !== 32648
-    )
-      return null;
+    if (!analysisTerrain || !isTerrainCrsCompatible(analysisTerrain.metadata, workspaceCrs)) return null;
     return new Map(
       communities.map((community) => [
         community.id,
         sampleTiles(analysisTerrain.tiles, community.projected.x, community.projected.y).elevation !== undefined
       ])
     );
-  }, [analysisTerrain, communities]);
+  }, [analysisTerrain, communities, workspaceCrs]);
 
   const rememberDetailTrigger = () => {
     journey.setOpen(false);
@@ -1171,7 +1169,8 @@ export function ResponseWorkspace({
       (site && site.name[vi ? 0 : 1]) ??
       (hazard && hazard.name[vi ? 0 : 1]) ??
       (road && (typeof road.name === 'string' ? road.name : road.name[vi ? 0 : 1]));
-    const projected = object?.projected ?? site?.projected ?? hazard?.projected ?? roadProjected(latitude, longitude);
+    const projected =
+      object?.projected ?? site?.projected ?? hazard?.projected ?? roadProjected(latitude, longitude, workspaceCrs);
     const source = object ? `community:${object.id}` : site ? `site:${site.id}` : 'map';
     const coordinates = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
     const stop = (letter: 'A' | 'B') => (
@@ -1193,7 +1192,7 @@ export function ResponseWorkspace({
           .then(() => showToast(['Đã sao chép tọa độ', 'Coordinates copied']));
       }
     };
-    const point = measurementPoint(latitude, longitude);
+    const point = measurementPoint(latitude, longitude, workspaceCrs);
     const items: ContextMenuItem[] = [
       ...(hit
         ? ([
@@ -1399,7 +1398,7 @@ export function ResponseWorkspace({
       data-response-layout={detailLayout.mode}
       data-response-profile={showProfile && !!profileTarget}
     >
-      {drillEnabled && !historical && <DrillMission mission={rescueDispatch} locale={locale} />}
+      {drillEnabled && !historical && <DrillMission mission={rescueDispatch} locale={locale} crs={workspaceCrs} />}
       {guidanceTarget && localNetwork.network && (
         <GuidanceDialog
           network={localNetwork.network}
@@ -1829,6 +1828,7 @@ export function ResponseWorkspace({
           <div className="map-canvas">
             {mapMode === '2d' ? (
               <Map2D
+                crs={workspaceCrs}
                 onOpenOverview={activateOverview}
                 showOverview={activeDialog !== 'layers'}
                 selectedDeviceId={selectedDeviceId}
@@ -2139,8 +2139,8 @@ export function ResponseWorkspace({
           {models.length > 0 && !scenarioTerrainCompatible && (
             <p className="map-model-note" role="status">
               {locale === 'vi'
-                ? 'Chưa ghép lớp sự kiện: cần lưới độ cao và hệ tọa độ EPSG:32648.'
-                : 'Incident layers require an elevation grid in EPSG:32648.'}
+                ? `Chưa ghép lớp sự kiện: cần lưới độ cao và hệ tọa độ ${workspaceCrs}.`
+                : `Incident layers require an elevation grid in ${workspaceCrs}.`}
             </p>
           )}
 
@@ -2314,6 +2314,7 @@ export function ResponseWorkspace({
           />
           {journey.open && !activeDialog && !guidanceTarget && !localArea && !localRoad && !gisCard && (
             <RoadJourneyPanel
+              crs={workspaceCrs}
               locale={locale}
               journey={journey}
               communities={communities}

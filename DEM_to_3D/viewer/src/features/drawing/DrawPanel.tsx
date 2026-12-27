@@ -20,6 +20,7 @@ import { drawingMessages } from './locales';
 import './drawing.css';
 
 type Props = {
+  crs?: string;
   mapRef: MutableRefObject<LeafletMap | null>;
   enabled: boolean;
   locale: Locale;
@@ -36,6 +37,7 @@ type Props = {
 export function DrawPanel({
   mapRef,
   enabled,
+  crs,
   locale,
   session,
   dispatch,
@@ -53,6 +55,7 @@ export function DrawPanel({
     onClose();
   };
   const { hover, outside } = useSketchLayer({
+    crs,
     tool: 'draw',
     mapRef,
     enabled,
@@ -156,6 +159,7 @@ export function DrawPanel({
           {hint}
         </p>
         <VertexTable
+          crs={crs}
           mode={mode}
           points={points}
           selected={session.selected}

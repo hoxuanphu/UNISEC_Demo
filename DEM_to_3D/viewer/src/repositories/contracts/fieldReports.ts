@@ -22,6 +22,8 @@ export type OutboxFlushSummary = {
   synced: string[];
   deferred: string[];
   failed: string[];
+  /** Earliest expiry timestamp (ms since epoch) of an item skipped due to an active lease in another tab/attempt. */
+  nextLeaseExpiryMs?: number;
 };
 
 export interface FieldReportRepo {

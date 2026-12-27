@@ -1,4 +1,4 @@
-﻿import { routeStopSvg } from '../features/routes/routeStopSymbol';
+﻿import { routeStopSvg } from '../map-engine/core/routeStopSymbol';
 import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';

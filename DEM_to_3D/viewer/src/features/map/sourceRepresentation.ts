@@ -4,11 +4,11 @@ import type { Hazard } from '../../types/dear';
 import { observationOf } from '../observations/model';
 
 /** Only source survey stations can share an incident symbol. Nearby reports remain separate evidence. */
-export function representedHazard(record: GeometryRecord, hazards: Hazard[]): Hazard | undefined {
+export function representedHazard(record: GeometryRecord, hazards: Hazard[], crs?: string): Hazard | undefined {
   if (!record.feature.properties.sourceDatasetId || record.feature.geometry.type !== 'Point' || observationOf(record))
     return;
   const [longitude, latitude] = record.feature.geometry.coordinates;
-  const { x, y } = roadProjected(latitude, longitude);
+  const { x, y } = roadProjected(latitude, longitude, crs);
   // Prepared incident coordinates were rounded to metres; survey coordinates retain their precision.
   return hazards.find(
     (hazard) => hazard.kind === 'landslide' && Math.hypot(hazard.projected.x - x, hazard.projected.y - y) < 1

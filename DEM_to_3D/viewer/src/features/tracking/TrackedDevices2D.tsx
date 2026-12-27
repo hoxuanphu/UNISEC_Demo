@@ -11,6 +11,7 @@ export function TrackedDevices2D({
   map,
   feed,
   locale,
+  crs,
   interactive,
   onRoad,
   onDevice,
@@ -21,6 +22,7 @@ export function TrackedDevices2D({
   map: LeafletMap | null;
   feed: LocationFeed | null;
   locale: Locale;
+  crs?: string;
   interactive: boolean;
   onRoad?: (id: string) => void;
   onDevice?: (id: string) => void;
@@ -41,7 +43,7 @@ export function TrackedDevices2D({
       feed,
       locale,
       (point) => {
-        const geo = roadGeographic(point);
+        const geo = roadGeographic(point, crs);
         if (zoomView) {
           const at = map
               .project([geo.latitude, geo.longitude], zoomView.zoom)
@@ -55,7 +57,7 @@ export function TrackedDevices2D({
       () => live.current.interactive,
       (id) => live.current.onRoad?.(id),
       (point) => {
-        const geo = roadGeographic(point);
+        const geo = roadGeographic(point, crs);
         stopCamera(map);
         map.setView([geo.latitude, geo.longitude], Math.max(map.getZoom(), POINT_ZOOM), {
           animate: !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -95,7 +97,7 @@ export function TrackedDevices2D({
       overlay.dispose();
       runtime.current = null;
     };
-  }, [map, feed, locale, selfId]);
+  }, [map, feed, locale, selfId, crs]);
   useEffect(() => {
     runtime.current?.update();
   }, [interactive, selectedId]);

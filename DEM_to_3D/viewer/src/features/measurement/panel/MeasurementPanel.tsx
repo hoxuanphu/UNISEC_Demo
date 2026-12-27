@@ -1,3 +1,4 @@
+import { dataCrs } from '../../../geo/projection';
 import { useEffect, useState, type Dispatch, type MutableRefObject } from 'react';
 import type { LeafletMap } from '../../../map-engine/leaflet';
 import type { Locale } from '../../../types/dear';
@@ -16,6 +17,7 @@ import { VertexTable } from './VertexTable';
 import './measurement.css';
 
 type Props = {
+  crs?: string;
   mapRef: MutableRefObject<LeafletMap | null>;
   enabled: boolean;
   locale: Locale;
@@ -28,6 +30,7 @@ type Props = {
 export function MapMeasurement({
   mapRef,
   enabled,
+  crs,
   locale,
   session,
   dispatch,
@@ -48,6 +51,7 @@ export function MapMeasurement({
     onClose();
   };
   const { hover, outside } = useSketchLayer({
+    crs,
     tool: 'measure',
     mapRef,
     enabled,
@@ -78,7 +82,7 @@ export function MapMeasurement({
       modeName(session.mode, locale),
       ...finalResults.map(([label, value]) => `${label}: ${value}`),
       ...(session.source ? [m.measuredFeature + session.source] : []),
-      'EPSG:32648 (UTM 48N), WGS84',
+      `${crs ?? dataCrs}, WGS84`,
       ...session.points.map(
         (point, i) =>
           `${i + 1}: ${point.lat.toFixed(6)}, ${point.lng.toFixed(6)} | E ${point.x.toFixed(1)} m, N ${point.y.toFixed(1)} m`
@@ -222,6 +226,7 @@ export function MapMeasurement({
           </button>
         )}
         <VertexTable
+          crs={crs}
           mode={mode}
           points={points}
           selected={session.selected}

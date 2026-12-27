@@ -22,6 +22,7 @@ const MAX_STOPS = 10;
 
 export function RoadJourneyPanel({
   locale,
+  crs,
   journey,
   communities,
   sites,
@@ -36,6 +37,7 @@ export function RoadJourneyPanel({
   onProfile
 }: {
   locale: Locale;
+  crs?: string;
   journey: ReturnType<typeof useRoadJourney> & {
     terrainStatus?: TerrainApproachStatus;
     terrainCoveredStops?: ReadonlySet<number>;
@@ -100,7 +102,7 @@ export function RoadJourneyPanel({
     } else {
       const place = places.find((p) => p.key === key);
       if (place)
-        journey.setPoint(target, roadProjected(place.latitude, place.longitude), key, place.label, place.roadIds);
+        journey.setPoint(target, roadProjected(place.latitude, place.longitude, crs), key, place.label, place.roadIds);
     }
   };
   const groups = [...new Set(places.map((p) => p.group))];
@@ -368,7 +370,7 @@ export function RoadJourneyPanel({
                           <option value="map">
                             {endpoint.label ??
                               (() => {
-                                const p = roadGeographic(endpoint.origin);
+                                const p = roadGeographic(endpoint.origin, crs);
                                 return `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`;
                               })()}
                           </option>

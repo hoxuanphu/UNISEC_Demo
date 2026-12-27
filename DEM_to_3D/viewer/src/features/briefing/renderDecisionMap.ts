@@ -1,6 +1,6 @@
 import { translator } from '../../shared/i18n/translate';
 import proj4 from 'proj4';
-import { dataCrsProj4 } from '../../geo/projection';
+import { proj4ForCrs } from '../../geo/projection';
 import type { Locale } from '../../types/dear';
 import type { TerrainData } from '../../types/terrain';
 import { createRaster2d } from '../map/raster2d';
@@ -52,8 +52,9 @@ export async function renderDecisionMap(
     if (line) text(line, x, y, size, color);
     return y + size * 1.5;
   };
+  const sourceProj4 = proj4ForCrs(snapshot.crs);
   const mercator = (p: Point): Point => {
-    const [x, y] = proj4(dataCrsProj4, 'EPSG:3857', [p.x, p.y]);
+    const [x, y] = proj4(sourceProj4, 'EPSG:3857', [p.x, p.y]);
     return { x, y };
   };
   const points = [

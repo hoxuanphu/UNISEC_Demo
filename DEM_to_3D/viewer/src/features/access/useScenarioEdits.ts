@@ -13,7 +13,7 @@ import {
   readPublishedGis,
   readPublishedGisAsync,
   subscribeGisSync,
-  writePublishedEdits
+  writePublishedEditsAsync
 } from '../geodata/publishedGis';
 import type { DemoIdentity } from './demoSession';
 
@@ -45,9 +45,7 @@ export function useScenarioEdits(
     let active = true;
     const syncLegacy = (event: StorageEvent) => {
       if (event.key !== publishedGisKey) return;
-      const restored = restore();
-      currentEdits.current = restored;
-      setEdits(restored);
+      syncIdb();
     };
     const syncIdb = () => {
       void readPublishedGisAsync()
@@ -71,14 +69,17 @@ export function useScenarioEdits(
   }, [version, options.draft]);
   const edited = useMemo(() => (packet ? applyScenarioEdits(packet, edits) : null), [packet, edits]);
   const persist = (next: ScenarioEdit[]) => {
-    try {
-      const written = options.draft ? next : writePublishedEdits(packet?.datasetVersion ?? '', next);
-      currentEdits.current = written;
-      setEdits(written);
-      return true;
-    } catch {
-      return false;
+    currentEdits.current = next;
+    setEdits(next);
+    if (!options.draft) {
+      void writePublishedEditsAsync(version, next)
+        .then((written) => {
+          currentEdits.current = written;
+          setEdits(written);
+        })
+        .catch(() => undefined);
     }
+    return true;
   };
   const record = (entry: Pick<ScenarioEdit, 'target' | 'change' | 'note' | 'reverts'>): boolean => {
     if (!identity || identity.role !== 'manager') return false;

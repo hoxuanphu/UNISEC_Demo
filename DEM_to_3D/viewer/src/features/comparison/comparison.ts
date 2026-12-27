@@ -57,7 +57,8 @@ export async function loadComparisonImage(
   const supported: Record<number, string> = {
     4326: 'EPSG:4326',
     3857: 'EPSG:3857',
-    32648: '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs'
+    32648: '+proj=utm +zone=48 +datum=WGS84 +units=m +no_defs',
+    32649: '+proj=utm +zone=49 +datum=WGS84 +units=m +no_defs'
   };
   if (!supported[code]) throw new Error('crs');
   if (!width || !height || width * height > 8_000_000) throw new Error('size');

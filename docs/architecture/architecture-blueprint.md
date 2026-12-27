@@ -6,7 +6,7 @@ Cập nhật ngày 27/12/2026 · [Frontend](#frontend) · [Backend](#backend) ·
 
 | Phân hệ | Trách nhiệm | Đầu ra bàn giao |
 |---|---|---|
-| [Frontend](#frontend) | Giao diện, bản đồ, tính toán trên thiết bị, cache và hàng đợi offline | [Công việc Frontend](#viec-fe) gồm T02–T12 *(đã hoàn thành)* và phần client T13–T16 tại `DEM_to_3D/viewer/src/repositories/api/` |
+| [Frontend](#frontend) | Giao diện, bản đồ, tính toán trên thiết bị, cache và hàng đợi offline | [Công việc Frontend](#viec-fe) gồm T02–T12, ổn định FE-F01–FE-F07 và phần client T13–T16 tại `DEM_to_3D/viewer/src/repositories/api/` |
 | [Backend](#backend) | Xác thực, phân quyền, kiểm tra nghiệp vụ, API, realtime, xử lý GIS/EO và xuất dữ liệu | [Công việc Backend](#viec-be) gồm API, sự kiện và dịch vụ T13–T16 tại `services/api/` và `pipelines/` |
 | [Database (DB)](#database) | Lưu trữ 2 chặng (Chặng 1: SQLite 3.45 WAL + ổ đĩa cục bộ; Chặng 2: PostgreSQL/PostGIS + S3/MinIO), ràng buộc toàn vẹn, RLS, lưu tệp và phục hồi | [Công việc DB](#viec-db) gồm migration, kiểm thử giao dịch và lưu trữ T13–T16 |
 
@@ -18,7 +18,7 @@ Cập nhật ngày 27/12/2026 · [Frontend](#frontend) · [Backend](#backend) ·
 
 **Căn cứ** — [Thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md), [cấu trúc mã](source-structure.md), [hợp đồng dữ liệu](data-contract.md), [nghiệp vụ hành trình](../product/road-journey.md), [kế hoạch an toàn cứu hộ](../superpowers/plans/2026-12-26-rescue-safety.md) và [kiểm tra workspace](../quality/workspace-review.md).
 
-> Khi triển khai bằng Superpowers, dùng `superpowers:writing-plans` và `superpowers:executing-plans` cho từng công việc. T01 là tài liệu chung. T02–T12 đã hoàn thành trên `DEM_to_3D/viewer/`. T13–T16 triển khai trực tiếp tại `services/api/`, `DEM_to_3D/viewer/src/repositories/api/` và `pipelines/` của repo này và chỉ hoàn thành khi đạt [nghiệm thu tích hợp](#nghiem-thu).
+> Khi triển khai bằng Superpowers, dùng `superpowers:writing-plans` và `superpowers:executing-plans` cho từng công việc. T01 là tài liệu chung. T02–T12 và giai đoạn ổn định FE-F01–FE-F07 được theo dõi tại Frontend trên `DEM_to_3D/viewer/`. T13–T16 triển khai trực tiếp tại `services/api/`, `DEM_to_3D/viewer/src/repositories/api/` và `pipelines/` của repo này và chỉ bắt đầu sau khi nghiệm thu toàn bộ Frontend (FE-F07).
 
 ## Ràng buộc chung
 
@@ -165,7 +165,7 @@ flowchart TB
 
 ## Phân hệ Frontend
 
-**Phạm vi** — Web ứng phó tại `DEM_to_3D/viewer/` (đã hoàn thành T02–T12, giữ nguyên demo tĩnh Vercel/offline/drill và bổ sung adapter `src/repositories/api/` từ T13) cùng client di động dự kiến tại `apps/mobile/` (T16). Frontend có thể tính và hiển thị phương án, nhưng chỉ cập nhật trạng thái lệnh vận hành khi nhận xác nhận của Backend. Giao diện phải phân biệt bản nháp, chờ gửi, đã lưu trên server và xung đột.
+**Phạm vi** — Web ứng phó tại `DEM_to_3D/viewer/` (đang hoàn tất ổn định FE-F01–FE-F07 trước khi bổ sung adapter `src/repositories/api/` từ T13, giữ nguyên demo tĩnh Vercel/offline/drill) cùng client di động dự kiến tại `apps/mobile/` (T16). Frontend có thể tính và hiển thị phương án, nhưng chỉ cập nhật trạng thái lệnh vận hành khi nhận xác nhận của Backend. Giao diện phải phân biệt bản nháp, chờ gửi, đã lưu trên server và xung đột.
 
 ### 2. Kiến trúc frontend và thứ tự tách phụ thuộc
 
@@ -303,23 +303,33 @@ Các đường dẫn T02–T12 tính từ `DEM_to_3D/viewer/` trừ khi ghi rõ 
 
 - [x] **T03 — Tách kiểu và toán địa hình.** Tạo `src/contracts/terrain.ts`, `src/geo/geometry/areaContact.ts` và `src/geo/terrain/{coordinate,elevationGrid,terrainSurface,terrainSampling,pathfinding}.ts`. Tách từ `src/types/terrain.ts`, `src/domain/roads/roadAreaContact.ts` và `src/terrain/`. Giữ `selectAnalysisTerrain` gắn GLTF ở adapter. Đưa `TerrainTile`, `sampleTiles` và phần A* thuần vào `tsconfig.core.json`. Chạy `terrainSurface.test.ts`, `householdPath.test.ts` và kiểm biên tile, NoData, giao cạnh, lỗ polygon. Core không được kéo kiểu DOM hoặc Three.js.
 - [x] **T04 — Tách quy tắc cứu hộ.** Từ `src/features/routes/rescueApproachRoutes.ts`, `src/features/tracking/dispatchOrders.ts` và `src/terrain/householdPath.ts`, tách `src/contracts/dispatch.ts` cùng `src/domain/rescue/{rescueApproach,rescueSafety,dispatchLifecycle}.ts`. Giữ `deviceFeed` và đồng hồ mô phỏng ngoài domain. Bảo toàn dữ liệu lệnh v1 hoặc yêu cầu lập lại khi thiếu căn cứ. Mở rộng `rescueSafety.test.ts` và `dispatchOrders.test.ts` với đầu mút bị cấm, chặng DEM ở giữa, xe đi vào chặng bộ, chiều về bị chặn, bàn giao và mất GPS. Ngưỡng 55 m và 30° chỉ thuộc mô phỏng.
-- [x] **T05 — Hỗ trợ nhiều CRS.** Thêm `src/geo/projection/projector.ts` với `createProjector(crs: string): Projector`, `toProjected` và `toGeographic`. Giữ API v1 trong `src/geo/projection.ts`. Thêm `incident-v2.schema.json` cho loader và gói public, cập nhật `src/data/{incidentPacket,localNetwork,scenarioManifest}.ts`, `scripts/validate_dataset.py`, `analysisImagery.ts` và `residentPresence.ts`. Thử hai múi chiếu bằng điểm chuẩn độc lập, kiểm phép đổi ngược, overlay, AOI, sai CRS và nạp gói v1 qua cả prepared/API.
+- [ ] **T05 — Hỗ trợ nhiều CRS.** *(Đang hoàn thiện xuyên suốt tại FE-F03)* Thêm `src/geo/projection/projector.ts` với `createProjector(crs: string): Projector`, `toProjected` và `toGeographic`. Giữ API v1 trong `src/geo/projection.ts`. Thêm `incident-v2.schema.json` cho loader và gói public, cập nhật `src/data/{incidentPacket,localNetwork,scenarioManifest}.ts`, `scripts/validate_dataset.py`, `analysisImagery.ts` và `residentPresence.ts`. Thử hai múi chiếu bằng điểm chuẩn độc lập, kiểm phép đổi ngược, overlay, AOI, sai CRS và nạp gói v1 qua cả prepared/API.
 
 #### Giai đoạn 2 · Repository, sau T05
 
 - [x] **T06 — Định nghĩa hợp đồng.** Tạo `src/repositories/contracts/` theo mục 6, tách thao tác đọc, ghi có xác nhận và xếp hàng. Giữ `snapshot()`, `subscribe()` và kết quả `saved | refused | failed` của `RecordStore` trong adapter tương thích. Tách `queued` khỏi `saved` ở lớp báo cáo. Viết `src/repositories/repositoryContract.test.ts` để kiểm snapshot ổn định, cập nhật liên tab, lỗi giải mã và từ chối ghi.
-- [x] **T07 — Chọn adapter khi khởi động.** Tạo `src/app/RepositoryProvider.tsx`, `src/repositories/local/` và `src/repositories/drill/`. Chuyển chọn mode từ `src/shared/storage/{recordStore,drillStore}.ts` về `src/App.tsx` và provider. Chuyển các hook work, revision, dispatch, guidance, signals và `DrillPublic` sang hợp đồng tương ứng. Kiểm Local không gọi Drill, Drill mất mạng hoặc nhận 409 không ghi Local, khởi động offline không mở polling. Chạy `recordStore.test.ts`, `test_serve_workspace.py` và `check_rescue_drill.py`.
+- [ ] **T07 — Chọn adapter khi khởi động.** *(Đang khóa lỗi offline polling tại FE-F05)* Tạo `src/app/RepositoryProvider.tsx`, `src/repositories/local/` và `src/repositories/drill/`. Chuyển chọn mode từ `src/shared/storage/{recordStore,drillStore}.ts` về `src/App.tsx` và provider. Chuyển các hook work, revision, dispatch, guidance, signals và `DrillPublic` sang hợp đồng tương ứng. Kiểm Local không gọi Drill, Drill mất mạng hoặc nhận 409 không ghi Local, khởi động offline không mở polling. Chạy `recordStore.test.ts`, `test_serve_workspace.py` và `check_rescue_drill.py`.
 
 #### Giai đoạn 3 · IndexedDB và đồng bộ, sau T07
 
-- [x] **T08 — Migration và công bố GIS.** Tạo `src/repositories/local/database.ts` và `src/repositories/migration/migrateLegacy.ts`. Giữ đường đọc cũ trong `src/features/geodata/publishedGis.ts` đến khi đối soát xong. Chuyển `GisEditSession.tsx`, `useGeometrySession.ts` và `src/features/routes/savedRoutes.ts` sang ghi bất đồng bộ. Mở rộng `publishedGis.test.ts`, `publishedGisMerge.test.ts` và thêm `scripts/check_storage_migration.py`. Thử ngắt giữa lô, hết quota, chạy hai lần, xung đột hai tab và khôi phục sau khi ghi mới.
-- [x] **T09 — Blob và nhiều báo cáo chờ gửi.** Tạo `src/repositories/local/{mediaStore,outbox}.ts`, chuyển `src/features/tracking/useDrillSignals.ts` về `src/features/field-reports/`, cập nhật `src/features/observations/{photo,model,voice}.ts` và `CitizenWorkspace.tsx`. Thử nhiều SOS, ảnh cũ chỉ có preview, upload đứt, đổi tài khoản, đổi phiên, gửi trùng từ hai tab. Dùng adapter giả lập cho API tới T13. Test Drill phải giữ media trên máy và chỉ phát bản rút gọn.
+- [ ] **T08 — Migration và công bố GIS.** *(Đang sửa mất dữ liệu IDB/localStorage tại FE-F01 và `localOps` tại FE-F05)* Tạo `src/repositories/local/database.ts` và `src/repositories/migration/migrateLegacy.ts`. Giữ đường đọc cũ trong `src/features/geodata/publishedGis.ts` đến khi đối soát xong. Chuyển `GisEditSession.tsx`, `useGeometrySession.ts` và `src/features/routes/savedRoutes.ts` sang ghi bất đồng bộ. Mở rộng `publishedGis.test.ts`, `publishedGisMerge.test.ts` và thêm `scripts/check_storage_migration.py`. Thử ngắt giữa lô, hết quota, chạy hai lần, xung đột hai tab và khôi phục sau khi ghi mới.
+- [ ] **T09 — Blob và nhiều báo cáo chờ gửi.** *(Đang sửa khóa phiên gửi SOS tại FE-F02 và retry/lease/discard tại FE-F04)* Tạo `src/repositories/local/{mediaStore,outbox}.ts`, chuyển `src/features/tracking/useDrillSignals.ts` về `src/features/field-reports/`, cập nhật `src/features/observations/{photo,model,voice}.ts` và `CitizenWorkspace.tsx`. Thử nhiều SOS, ảnh cũ chỉ có preview, upload đứt, đổi tài khoản, đổi phiên, gửi trùng từ hai tab. Dùng adapter giả lập cho API tới T13. Test Drill phải giữ media trên máy và chỉ phát bản rút gọn.
 
 #### Giai đoạn 4 · Giao diện và bản đồ, sau T09
 
 - [x] **T10 — Tách năm shell.** Tách `src/app/ResponseWorkspace.tsx` và `src/features/access/CitizenWorkspace.tsx` thành các shell ở mục 2. Giữ `useCommuneResponse`, tái sử dụng `useWorkspaceInteraction`, tách lựa chọn, lớp, công cụ và hành động vào `src/app/controllers/`. Chuyển panel khỏi `src/components/dear/` theo feature sở hữu. Kiểm đổi vai trò, vòng đời bản nháp, focus, Việt/Anh và 320–1440 px bằng `check_workspace.py`, `check_citizen_mobile.py` và `check_ui_layout.py`.
-- [x] **T11 — Hợp nhất Leaflet.** Tạo `src/map-engine/core/{MapSceneModel,MapEvents,LayerOrder}.ts` và `src/map-engine/leaflet/LeafletEngine.ts`. Chuyển từng nơi gọi `L.map` trong `Map2D`, `GeometryMap`, `DrillMission`, `DrillPublic`, `MapOverview`, `ImageCompareDialog` và `PreparedImageryComparison`. Di chuyển cả overlay, đo, vẽ và import kiểu trước khi khóa luật. Thử đồng bộ camera, pan/zoom độc lập khi so sánh, attribution, hủy listener, mở lại dialog và chuyển 2D/3D.
-- [x] **T12 — Tách Three.js.** Tách `src/components/TerrainViewer.tsx` thành `src/map-engine/three/{TerrainEngine,TerrainCamera,TerrainLayers,TerrainPicking,TerrainResources}.ts`. Renderer nhận scene cùng revision với 2D, trả sự kiện chọn. Kiểm GLB, BVH, grid, LOD, lớp ảnh, giải phóng tài nguyên và fallback 2D. Chạy `check_terrain_overlays.py`, `check_map_performance.py` và `check_map_layer_order.py` trên build và gói offline. Khóa các hướng import mới trong `src/architecture.test.ts`.
+- [ ] **T11 — Hợp nhất Leaflet.** *(Đang đóng kín re-export Leaflet tại FE-F06)* Tạo `src/map-engine/core/{MapSceneModel,MapEvents,LayerOrder}.ts` và `src/map-engine/leaflet/LeafletEngine.ts`. Chuyển từng nơi gọi `L.map` trong `Map2D`, `GeometryMap`, `DrillMission`, `DrillPublic`, `MapOverview`, `ImageCompareDialog` và `PreparedImageryComparison`. Di chuyển cả overlay, đo, vẽ và import kiểu trước khi khóa luật. Thử đồng bộ camera, pan/zoom độc lập khi so sánh, attribution, hủy listener, mở lại dialog và chuyển 2D/3D.
+- [ ] **T12 — Tách Three.js.** *(Đang gỡ phụ thuộc gián tiếp `TerrainLayers → savedRoutes` tại FE-F06)* Tách `src/components/TerrainViewer.tsx` thành `src/map-engine/three/{TerrainEngine,TerrainCamera,TerrainLayers,TerrainPicking,TerrainResources}.ts`. Renderer nhận scene cùng revision với 2D, trả sự kiện chọn. Kiểm GLB, BVH, grid, LOD, lớp ảnh, giải phóng tài nguyên và fallback 2D. Chạy `check_terrain_overlays.py`, `check_map_performance.py` và `check_map_layer_order.py` trên build và gói offline. Khóa các hướng import mới trong `src/architecture.test.ts`.
+
+#### Giai đoạn 4b · Ổn định và nghiệm thu Frontend (trước T13)
+
+- [ ] **FE-F01 (P0) — Khắc phục mất dữ liệu IndexedDB và `localStorage`.** Sau migration, dùng IndexedDB làm nguồn dữ liệu chính duy nhất cho mọi thao tác đọc/ghi GIS (`writePublishedRecords`, `writePublishedEdits`, `publishGisDraftAsync`, `useGeometrySession`, `useScenarioEdits`), hợp nhất theo phiên bản trong cùng transaction IDB và chỉ phản chiếu best-effort sang `localStorage` mà không bao giờ đọc ngược bản sao cũ để ghi đè IDB.
+- [ ] **FE-F02 (P0) — Khóa phiên và chủ sở hữu khi gửi SOS.** Kiểm tra lại `sessionId` hiện hành, `ownerId` và `incidentVersion` trước từng bản ghi trong `outbox.flush()`, truyền `expectedSessionId` xuống `drillClient.ts` để từ chối ghi nếu phiên Drill đã đổi giữa hai lần gửi, tránh gửi nhầm SOS sang phiên mới hoặc xóa sai khỏi hàng đợi.
+- [ ] **FE-F03 (P0) — Hoàn thiện đa CRS xuyên suốt ứng dụng.** Truyền projector/CRS của workspace xuyên suốt luồng tọa độ, mạng đường, bản đồ 2D/3D, điều phối, `DrillMission`, `CitizenWorkspace`, `GeometryMap`, `savedRoutes` và kiểm tra tương thích DEM (`ResponseWorkspace.tsx`), loại bỏ hardcode `EPSG:32648` khỏi đường chạy nghiệp vụ.
+- [ ] **FE-F04 (P1) — Hoàn thiện retry, lease và trạng thái Outbox.** Lên lịch tự thử lại khi có bản ghi bị bỏ qua do lease còn hạn từ tab đã đóng; `CitizenWorkspace.tsx` phải chờ và kiểm tra kết quả `signals.queue()` trước khi báo đã xếp hàng; tách thao tác bỏ bản chờ cũ (`discardStale`) để không bao giờ xóa SOS thuộc phiên hiện hành khi `queueError` bật.
+- [ ] **FE-F05 (P1) — Hoàn thiện offline mode và migration `localOps`.** Đọc `workspace-config.json` (`offline: true`) tại bootstrap để chặn tuyệt đối Drill polling kể cả khi URL có `?drill=1`; nối các bản ghi nghiệp vụ cục bộ (`work`, `scenarioRevision`, `dispatch`, `guidance`, `signals`) của `Local` adapter sang IndexedDB store `localOps` kèm migration từ `localStorage`.
+- [ ] **FE-F06 (P2) — Loại bỏ phụ thuộc còn lại của Map Engine.** Đóng gói các lớp vẽ/adapter còn dùng `leaflet as L` vào `map-engine/leaflet/` và gỡ export `leaflet` thô khỏi API công khai; tách `savedRouteOf` khỏi `features/routes/` để gỡ phụ thuộc gián tiếp `TerrainLayers → terrainReferenceRoads → savedRoutes`, đồng thời khóa luật kiểm phụ thuộc bắc cầu trong `architecture.test.ts`.
+- [ ] **FE-F07 (P1) — Bổ sung regression tests và nghiệm thu toàn bộ Frontend.** Bổ sung unit test và browser E2E tái hiện đầy đủ các ca P0/P1/P2 (quota `localStorage` → ghi tiếp không mất bản ghi A, đổi phiên Drill giữa 2 SOS, chiếu tọa độ EPSG:32649 end-to-end, `offline:true` + `?drill=1`, lease recovery, `discardStale`, `localOps` IDB, phụ thuộc Map Engine) và chạy toàn bộ bộ kiểm chứng mục 8.
 
 #### Giai đoạn 5–6 · Tích hợp client với Backend tự chủ
 
@@ -1011,10 +1021,11 @@ File đích mới là đề xuất. Mỗi công việc có thể kiểm tra đ�
 | Giai đoạn | Mã | Phân hệ thực hiện | Điều kiện chuyển bước |
 |---|---|---|---|
 | 0 · Phạm vi và kiểm thử | T01–T02 | Tài liệu chung và [Frontend](#viec-fe) *(đã xong)* | Có mốc hồi quy của build hiện tại |
-| 1 · Lõi GIS và cứu hộ | T03–T05 | Frontend *(đã xong)* | Core độc lập, tương thích v1 và kiểm tra nhiều CRS |
-| 2 · Repository | T06–T07 | Frontend *(đã xong)* | Local và Drill qua cùng hợp đồng, giữ quy tắc ghi |
-| 3 · Lưu trữ cục bộ | T08–T09 | Frontend *(đã xong)* | Đối soát dữ liệu và thử phục hồi thành công |
-| 4 · UI và bản đồ | T10–T12 | Frontend *(đã xong)* | Demo chạy độc lập, giữ hành vi 2D/3D, offline và Drill |
+| 1 · Lõi GIS và cứu hộ | T03–T05 | Frontend *(T03–T04 xong; T05 hoàn thiện ở FE-F03)* | Core độc lập, tương thích v1 và đa CRS xuyên suốt |
+| 2 · Repository | T06–T07 | Frontend *(T06 xong; T07 hoàn thiện ở FE-F05)* | Local và Drill qua cùng hợp đồng, chặn polling khi offline |
+| 3 · Lưu trữ cục bộ | T08–T09 | Frontend *(hoàn thiện ở FE-F01, FE-F02, FE-F04, FE-F05)* | IndexedDB là nguồn chính duy nhất, Outbox khóa phiên/lease |
+| 4 · UI và bản đồ | T10–T12 | Frontend *(T10 xong; T11–T12 hoàn thiện ở FE-F06)* | Demo chạy độc lập, Map Engine không rò phụ thuộc |
+| 4b · Ổn định Frontend | FE-F01–FE-F07 | Frontend | Khắc phục toàn bộ P0/P1/P2 và đạt nghiệm thu regression tests trước T13 |
 | 5 · Backend & lưu trữ tự chủ | T13–T14 | [DB](#viec-db), [Backend](#viec-be), [Frontend](#viec-fe) | API và giao dịch đạt kiểm thử liên phân hệ (Chặng 1 SQLite/Disk; sẵn sàng Chặng 2 PostGIS/S3) |
 | 6 · Mở rộng có điều kiện | T15–T16 | Cả ba phân hệ | Có số đo, kiểm tra thực địa và kết quả đối soát gói xuất |
 

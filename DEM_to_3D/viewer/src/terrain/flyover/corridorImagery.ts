@@ -1,5 +1,5 @@
 import { softenCoverageEdgeAsync } from '../../map-engine/core';
-import { rasterUrl, type ImageryRaster } from '../../features/imagery/analysisImagery';
+import { rasterUrl, type ImageryRaster } from '../../map-engine/core/analysisImageryCore';
 
 type Point = { x: number; y: number };
 

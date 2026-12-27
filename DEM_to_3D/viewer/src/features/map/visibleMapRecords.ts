@@ -2,7 +2,10 @@ import type { GeometryRecord } from '../../geo/vector/types';
 import type { Hazard } from '../../types/dear';
 import { landslideAreaOf } from '../../domain/landslides/landslideAreas';
 import { fieldAreaOwner } from '../observations/fieldAreas';
+import { hazardLayerVisible } from '../../map-engine/core/sceneVisibility';
 import { distinctSourceRecords, representedHazard } from './sourceRepresentation';
+
+export { hazardLayerVisible };
 
 /** Mapped hazards belong to the situation, independently of imported reference data. */
 export function visibleMapRecords(
@@ -26,12 +29,4 @@ export function visibleMapRecords(
     const owner = fieldAreaOwner(record, records);
     return !owner || owner.visible;
   });
-}
-
-export function hazardLayerVisible(hazard: Pick<Hazard, 'kind'>, layers: Record<string, boolean>): boolean {
-  return hazard.kind === 'landslide'
-    ? Boolean(layers.landslide)
-    : hazard.kind === 'flood'
-      ? Boolean(layers.flood)
-      : Boolean(layers.crossings ?? layers.status);
 }
