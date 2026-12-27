@@ -58,7 +58,7 @@ Renderer không quyết định ưu tiên. Component không giữ một bản b�
 
 `workspace-config.json` chọn nguồn prepared/API và URL manifest. Loader chỉ trả về khi packet và địa hình khớp manifest. App nhận một bộ hoàn chỉnh hoặc lỗi, không ghép hai phiên bản hoặc thay bộ lỗi bằng bộ mặc định. Build, server thử và gói offline đọc cùng cấu hình. React, Leaflet và bộ kiểm tra schema có chunk riêng; 3D và so ảnh tải khi mở.
 
-[Rà cấu trúc mã](source-structure.md) ghi các phụ thuộc còn cần tách và cấu trúc frontend đích. [Lộ trình platform](../../../vsp-eo-platform/docs/plans/roadmap.md) phân biệt phần demo đã có với catalog, xử lý ảnh và backend chưa triển khai.
+[Rà cấu trúc mã](source-structure.md) ghi cấu trúc frontend và ranh giới phụ thuộc. [Lộ trình ba phân hệ](architecture-blueprint.md#lo-trinh) phân biệt phần web/demo đã hoàn thành (T02–T12) với backend đa người dùng, lưu trữ và xử lý ảnh EO (T13–T16).
 
 ## Pipeline theo proposal
 
@@ -69,8 +69,8 @@ Renderer không quyết định ưu tiên. Component không giữ một bản b�
 | 3. Phân tích sau sự kiện | Báo cáo ảnh hưởng, tính tuyến và ưu tiên bằng quy tắc. Có công cụ so GeoTIFF | So SAR trước/sau, AI nhận diện tác động, Community Isolation Score và kiểm chứng mạng đường |
 | 4. Sản phẩm hỗ trợ quyết định | Bản đồ ưu tiên, tuyến, căn cứ, H đề xuất. Xuất PNG/PDF/JSON/GeoJSON, chạy online/offline | Điểm và vùng tác động được duyệt, điểm số rủi ro/ưu tiên theo phương pháp thống nhất, GeoPackage |
 
-Ưu tiên hiện tại là demo SIC, deploy Vite trên Vercel bằng dữ liệu prepared và không cần backend. Phần mở rộng được thiết kế và triển khai tại repo platform; không biến API snapshot demo thành backend sản phẩm. Kiến trúc và phương án deploy ở [kế hoạch backend](../../../vsp-eo-platform/docs/plans/roadmap.md#backend-và-worker). LLM không nằm trong đường tính ưu tiên hiện tại.
+Bản demo SIC tiếp tục deploy Vite tĩnh trên Vercel bằng dữ liệu prepared và không cần backend. Phần mở rộng đa người dùng được thiết kế và triển khai tách biệt tại `services/api/` và `pipelines/` ngay trong cùng repo; không biến API snapshot demo (`scripts/serve_workspace.py`) thành backend vận hành. Chi tiết kiến trúc và lộ trình 2 chặng lưu trữ (`SQLite+Disk` → `PostGIS+S3`) ở [kiến trúc ba phân hệ](architecture-blueprint.md#backend) và [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md). LLM không nằm trong đường tính ưu tiên hiện tại.
 
-[Tiếp nhận và công bố dữ liệu](../../../vsp-eo-platform/docs/architecture/response-publication.md) mô tả nghiệp vụ và contract dự kiến cho luồng ghi. Các luồng này không thuộc bản demo hiện tại.
+[Luồng tiếp nhận, duyệt và điều phối](architecture-blueprint.md#dieu-phoi) cùng [hợp đồng tích hợp](architecture-blueprint.md#hop-dong) mô tả nghiệp vụ và contract cho các luồng ghi đa người dùng; các luồng này tách riêng khỏi bản demo tĩnh.
 
-[Nền tảng GIS và viễn thám](../../../vsp-eo-platform/docs/architecture/geospatial-platform.md) đề xuất baseline công nghệ và quy tắc CRS/nguồn ảnh của platform, cần kiểm chứng trước triển khai. Demo chưa chuyển engine.
+[Lược đồ dữ liệu và quy ước CRS](architecture-blueprint.md#database) định nghĩa nền tảng dữ liệu không gian (WGS84 cho trao đổi/lưu trữ, CRS phẳng theo sự kiện cho phân tích) dùng chung giữa Chặng 1 (SQLite + Python) và Chặng 2 (PostGIS + S3/MinIO).

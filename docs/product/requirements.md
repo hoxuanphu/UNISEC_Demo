@@ -13,7 +13,7 @@ DEAR hỗ trợ cán bộ ứng phó và chính quyền địa phương đánh g
 | Địa bàn | Nơi nào cần chú ý trước, vì sao? | Lý do ưu tiên, dân số tham chiếu và khả năng tiếp cận |
 | Tuyến trong chi tiết địa bàn | Đường chính và đường vòng khác nhau thế nào? | Tình trạng từng đoạn, điểm cần xác minh và nguồn khi cần |
 
-Định hướng theo [proposal, trang 1–3](../../../references/SIC2026/VinSpace_SIC2026_proposal.pdf). QTT là đối tác/nhà tài trợ tiềm năng; vai trò cụ thể nằm trong [kế hoạch sau SIC](../../../vsp-eo-platform/docs/plans/dear-pilot.md).
+Định hướng theo [proposal, trang 1–3](../../../references/SIC2026/VinSpace_SIC2026_proposal.pdf). QTT là đối tác/nhà tài trợ tiềm năng; vai trò cụ thể được theo dõi ở phạm vi sau SIC tại [nguồn tham chiếu](../sources.md).
 
 ## Chức năng cần bàn giao
 
@@ -46,7 +46,7 @@ Nhập KML/GeoJSON/WKT và AOI/footprint đã có trong [công cụ dữ liệu 
 | Nhập kết quả AI/viễn thám | Chưa có pipeline | Nhập sản phẩm có nguồn/phương pháp, kiểm tra rồi đưa vào đánh giá |
 | Duyệt và lịch sử | Hai mốc mô phỏng | Bản nháp, người duyệt, revision bất biến, lịch sử và nhiều người dùng |
 
-Luồng và dữ liệu dự kiến: [tiếp nhận và công bố dữ liệu](../../../vsp-eo-platform/docs/architecture/response-publication.md). Thứ tự triển khai và lựa chọn công nghệ: [kế hoạch backend](../../../vsp-eo-platform/docs/plans/roadmap.md#backend-và-worker).
+Luồng tiếp nhận, công bố dữ liệu và lộ trình triển khai backend/lưu trữ nằm tại [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#backend) và [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md).
 
 ## Phạm vi SIC
 

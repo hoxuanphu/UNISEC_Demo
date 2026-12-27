@@ -4,7 +4,7 @@
 
 ## Tài liệu gốc
 
-`../references/` (tính từ gốc repo demo) là thư mục tham khảo cục bộ nằm cùng cấp hai repo, được cấp riêng và không nằm trong Git của demo. Các liên kết S01–S04 chỉ mở trên máy có tài liệu gốc; bản clone sử dụng nội dung đã đối chiếu trong docs.
+`../references/` (tính từ gốc repo) là thư mục tham khảo cục bộ nằm cùng cấp repo, được cấp riêng và không nằm trong Git của repo. Các liên kết S01–S04 chỉ mở trên máy có tài liệu gốc; bản clone sử dụng nội dung đã đối chiếu trong docs.
 
 | Mã | Tài liệu | Dùng để xác định |
 |---|---|---|
@@ -46,8 +46,8 @@ Màu xanh lá của proposal dành cho đường đi được. Trạng thái `op
 | Nội dung | Người xử lý | Nơi theo dõi |
 |---|---|---|
 | Khu vực, ảnh, độ cao, hai tuyến và bằng chứng theo sự kiện | RS / AI / PO | [Công việc dữ liệu, nguồn và bằng chứng](tasks/sic-2026.md) |
-| Quyền truy cập DMC/ALOS, cách tính điểm cô lập, phép đo 3–6 giờ | RS / AI | [Kế hoạch sau SIC](../../vsp-eo-platform/docs/plans/dear-pilot.md) |
-| Đầu mối QTT và nguồn gốc S04 | PO / RS | [Kế hoạch sau SIC](../../vsp-eo-platform/docs/plans/dear-pilot.md) |
+| Quyền truy cập DMC/ALOS, cách tính điểm cô lập, phép đo 3–6 giờ | RS / AI | [Lộ trình sau SIC (T15–T16)](architecture/architecture-blueprint.md#lo-trinh) |
+| Đầu mối QTT và nguồn gốc S04 | PO / RS | Chưa xác nhận đầu mối (theo dõi sau SIC) |
 | `DEAR_SIC2026_WebApp_MVP_v8_Workstreams.pdf` được S02 nhắc tới | PO / RS | Chưa có trong `references` |
 
 Lịch chung kết đã đối chiếu ngày 2026-09-24 với [UNISEC](https://unisec-global.org/sic.html). Nguồn kỹ thuật được dẫn ngay tại quy tắc hoặc kết luận sử dụng.

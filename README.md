@@ -1,6 +1,6 @@
 # UNISEC_Demo
 
-Repo demo SIC, build/deploy độc lập. Web DEAR mô phỏng hỗ trợ xem tác động, ưu tiên địa bàn và kiểm tra tuyến tiếp cận. Sản phẩm lâu dài thuộc [VSP EO Platform](../vsp-eo-platform/README.md); demo là nơi thử nghiệm và kế thừa chọn lọc, không phải backend của platform.
+Repo tự chủ cho DEAR (web ứng phó, bộ công cụ địa hình và lộ trình backend đa người dùng). Web tại `DEM_to_3D/viewer/` build/deploy độc lập cho demo SIC, Vercel tĩnh và gói offline; backend đa người dùng và kho lưu trữ 2 chặng (`services/api/`, `pipelines/`) được phát triển tách lớp ngay trong cùng repo theo [kiến trúc ba phân hệ](docs/architecture/architecture-blueprint.md) và [thiết kế nền tảng tự chủ](docs/superpowers/specs/2026-12-27-self-contained-platform-design.md).
 
 ## Chạy web DEAR
 
@@ -34,6 +34,6 @@ Lệnh cuối phục vụ bản build và API snapshot chỉ đọc tại `http:
 | DEM exporter và asset contract | Tạo địa hình, thử viewer/mặt cắt và kế thừa kỹ thuật | [Công cụ địa hình](DEM_to_3D/README.md) |
 | Offline/online | Bàn giao SIC độc lập | [Gói offline](docs/operations/offline.md), [Vercel](docs/operations/vercel.md) |
 
-Không cần gỡ KML/AOI chỉ vì đã có Workbench. Giữ chức năng đã thử; tính năng EO mới và backend sản phẩm phát triển tại platform, không mở rộng hai bản song song. [Bàn giao](../vsp-eo-platform/docs/plans/handoff.md) quy định cách kế thừa.
+Giữ nguyên các công cụ GIS/KML/AOI đã thử trong `DEM_to_3D/viewer/`. Backend đa người dùng (`services/api/`) và worker EO (`pipelines/`) triển khai tách lớp ngay trong repo này theo [kiến trúc ba phân hệ](docs/architecture/architecture-blueprint.md) để không ảnh hưởng bản demo tĩnh Vercel hay gói offline.
 
 [Tài liệu](docs/README.md), [kế hoạch và công việc SIC](docs/tasks/sic-2026.md). Dữ liệu lớn, capture/log và tài sản sinh ra không commit; danh mục nguồn địa hình ở README của công cụ. [Context chung](../docs/README.md) và references được cấp riêng, không tham gia build.

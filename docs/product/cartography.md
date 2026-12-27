@@ -112,7 +112,7 @@ Biểu đồ có trục độ cao (m), khoảng cách (km), vùng dưới đư�
 | Vòng đời | Hình đo tồn tại trong phiên, hiện trên 2D và giữ khi đổi qua 3D. Tải lại trang hoặc Đặt lại phiên xóa hình đo. Phép đo chưa lưu thành lớp; dùng Vẽ để tạo đối tượng GIS |
 | Diện tích màn hình | Kiểu đo là nhóm lựa chọn hiện sẵn. Bảng điểm (tọa độ, đoạn, cộng dồn, cạnh đóng vùng) luôn hiện khi có điểm và cuộn trong khung cao cố định. Thu gọn công cụ vẫn đo được. Mobile dùng khung đáy cao tối đa 48% vùng bản đồ |
 | Nhãn đo | Chỉ giá trị và đơn vị, diện tích ở tâm hình. Khi công cụ mở, kết quả đang xem có thêm độ dài từng đoạn. Ưu tiên phép đo hiện tại, tránh công cụ và đối tượng nghiệp vụ. Không đủ chỗ thì ẩn nhãn, kết quả vẫn có trong panel |
-| Vẽ đối tượng | Lệnh Vẽ cạnh Đo: điểm, đường, vùng, chữ nhật, hình tròn, ghi chú. Cùng thao tác đỉnh như đo. Lưu vào GIS thành bản ghi tham chiếu; hình tròn và chữ nhật là Polygon kèm `shape`, `center`, `radius_m`, `corners`. Ghi chú giữ chữ trên bản đồ. Đề xuất và lộ trình: [Đo và vẽ](../../../vsp-eo-platform/docs/product/measure-and-draw.md) |
+| Vẽ đối tượng | Lệnh Vẽ cạnh Đo: điểm, đường, vùng, chữ nhật, hình tròn, ghi chú. Cùng thao tác đỉnh như đo. Lưu vào GIS thành bản ghi tham chiếu; hình tròn và chữ nhật là Polygon kèm `shape`, `center`, `radius_m`, `corners`. Ghi chú giữ chữ trên bản đồ. Phạm vi lưu lớp GIS dùng chung xem tại [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#hop-dong) |
 
 Đo không tạo vùng ảnh hưởng, thay tình trạng đường hoặc tính lại mức ưu tiên.
 
@@ -138,7 +138,7 @@ Các thay đổi trong GIS hiện được xem trước trong bản nháp. Nhi�
 
 ## Căn cứ
 
-CRS, datum, dữ liệu ảnh và định hướng engine: [nền tảng GIS và viễn thám](../../../vsp-eo-platform/docs/architecture/geospatial-platform.md). Demo chưa có nhập VN2000 hoặc pipeline phân tích ảnh được kiểm chứng, không ghi là đã đạt chuẩn vận hành.
+Quy ước CRS, dữ liệu ảnh và định hướng kiến trúc: [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#frontend) và [hợp đồng dữ liệu](../architecture/data-contract.md). Demo chưa có nhập VN2000 hoặc pipeline phân tích ảnh được kiểm chứng, không ghi là đã đạt chuẩn vận hành.
 
 | Nguồn | Phạm vi áp dụng |
 |---|---|

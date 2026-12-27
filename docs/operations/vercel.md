@@ -59,7 +59,7 @@ Khi kiểm tra bản triển khai, đọc `manifestUrl` trong `/workspace-config
 
 Demo giữ `dataSource: "prepared"` và để trống `VITE_DEAR_API_BASE`. Không cần API ghi, DB hoặc worker để trình diễn bộ đã chuẩn bị. Các biến `VITE_*` đọc được từ trình duyệt, không chứa khóa bí mật.
 
-Backend sản phẩm được thiết kế tại [platform](../../../vsp-eo-platform/docs/plans/roadmap.md#backend-và-worker), có cấu hình và artifact riêng; không bổ sung vào project Vercel demo theo tài liệu này.
+Backend đa người dùng (`services/api/`) được thiết kế tách riêng tại [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#backend), có cấu hình và tiến trình chạy riêng; không gộp vào project Vercel tĩnh của bản demo theo tài liệu này.
 
 ## Cho khán giả quét QR
 

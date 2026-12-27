@@ -1,6 +1,6 @@
 # Tài liệu UNISEC Demo / DEAR
 
-Demo SIC và công cụ thử nghiệm nằm tại repo này. Kiến trúc EO Platform/DEAR vận hành thuộc [repo platform](../../vsp-eo-platform/docs/README.md); [bàn giao](../../vsp-eo-platform/docs/plans/handoff.md) giải thích phần kế thừa.
+Demo SIC, công cụ thử nghiệm và kiến trúc backend/lưu trữ đa người dùng của DEAR đều nằm tự chủ trong repo này; xem [kiến trúc ba phân hệ](architecture/architecture-blueprint.md) và [thiết kế nền tảng tự chủ](superpowers/specs/2026-12-27-self-contained-platform-design.md).
 
 **Bắt đầu:** [README](../README.md) → [trình diễn](operations/walkthrough.md) → [kế hoạch và công việc](tasks/sic-2026.md). Người kiểm tra dữ liệu đọc [sources](sources.md), [contract](architecture/data-contract.md) và [phương pháp](architecture/response-analysis.md).
 
@@ -14,6 +14,7 @@ Demo SIC và công cụ thử nghiệm nằm tại repo này. Kiến trúc EO Pl
 | Luồng UI, component, câu chữ và bản đồ | [Interface](product/interface.md), [design system](product/design-system.md), [thuật ngữ](product/terminology.md), [cartography](product/cartography.md) |
 | Người dân, ảnh thực địa, xét duyệt và tên điểm | [Ghi nhận hiện trường](product/community-reporting.md) |
 | KML/AOI/catalog thử nghiệm | [Workspace GIS](product/geodata-workspace.md) |
+| Kiến trúc 3 phân hệ, backend & lộ trình T01–T16 | [Architecture blueprint](architecture/architecture-blueprint.md), [thiết kế nền tảng tự chủ](superpowers/specs/2026-12-27-self-contained-platform-design.md) |
 | Kiến trúc/source đang chạy | [Overview](architecture/overview.md), [source](architecture/source-structure.md) |
 | Dữ liệu, phương pháp và bản xuất | [Contract](architecture/data-contract.md), [response analysis](architecture/response-analysis.md), [decision export](architecture/decision-export.md) |
 | Tài liệu gốc, đối chiếu và phần chưa đủ căn cứ | [Sources](sources.md) |

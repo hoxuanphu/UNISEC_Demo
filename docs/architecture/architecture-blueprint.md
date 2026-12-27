@@ -1,24 +1,24 @@
 # DEAR — Kế hoạch refactor theo ba phân hệ
 
-Cập nhật ngày 26/12/2026 · [Frontend](#frontend) · [Backend](#backend) · [Database](#database) · [Hợp đồng tích hợp](#hop-dong) · [Lộ trình T01–T16](#lo-trinh) · [Kiểm chứng](#kiem-chung)
+Cập nhật ngày 27/12/2026 · [Frontend](#frontend) · [Backend](#backend) · [Database](#database) · [Hợp đồng tích hợp](#hop-dong) · [Lộ trình T01–T16](#lo-trinh) · [Kiểm chứng](#kiem-chung)
 
-**Mục tiêu** — Tách lõi GIS và cứu hộ, thay kho dữ liệu theo từng bước và giữ demo tĩnh, diễn tập nhiều phiên cùng gói offline hoạt động xuyên suốt.
+**Mục tiêu** — Tách lõi GIS và cứu hộ, thay kho dữ liệu theo từng bước và vận hành đầy đủ từ demo tĩnh, diễn tập nhiều phiên, gói offline đến hệ thống nhiều người dùng tự chủ ngay trong cùng repo.
 
 | Phân hệ | Trách nhiệm | Đầu ra bàn giao |
 |---|---|---|
-| [Frontend](#frontend) | Giao diện, bản đồ, tính toán trên thiết bị, cache và hàng đợi offline | [Công việc Frontend](#viec-fe) gồm T02–T12 và phần client của T13–T16 |
-| [Backend](#backend) | Xác thực, phân quyền, kiểm tra nghiệp vụ, API, realtime, xử lý GIS/EO và xuất dữ liệu | [Công việc Backend](#viec-be) gồm API, sự kiện và dịch vụ của T13–T16 |
-| [Database (DB)](#database) | PostgreSQL/PostGIS, ràng buộc toàn vẹn, RLS, lưu tệp và phục hồi | [Công việc DB](#viec-db) gồm migration, kiểm thử giao dịch và lưu trữ của T13–T16 |
+| [Frontend](#frontend) | Giao diện, bản đồ, tính toán trên thiết bị, cache và hàng đợi offline | [Công việc Frontend](#viec-fe) gồm T02–T12 *(đã hoàn thành)* và phần client T13–T16 tại `DEM_to_3D/viewer/src/repositories/api/` |
+| [Backend](#backend) | Xác thực, phân quyền, kiểm tra nghiệp vụ, API, realtime, xử lý GIS/EO và xuất dữ liệu | [Công việc Backend](#viec-be) gồm API, sự kiện và dịch vụ T13–T16 tại `services/api/` và `pipelines/` |
+| [Database (DB)](#database) | Lưu trữ 2 chặng (Chặng 1: SQLite 3.45 WAL + ổ đĩa cục bộ; Chặng 2: PostgreSQL/PostGIS + S3/MinIO), ràng buộc toàn vẹn, RLS, lưu tệp và phục hồi | [Công việc DB](#viec-db) gồm migration, kiểm thử giao dịch và lưu trữ T13–T16 |
 
-**Ranh giới dữ liệu.** IndexedDB trên web và SQLite trên thiết bị thuộc Frontend. Backend kiểm quyền và quyết định có chấp nhận thao tác hay không. DB lưu dữ liệu dùng chung và thực thi ràng buộc ngay cả khi nhiều phiên ghi đồng thời. Frontend chỉ truy cập kho tệp qua URL do Backend cấp và không kết nối trực tiếp với PostgreSQL.
+**Ranh giới dữ liệu.** IndexedDB trên web và SQLite trên thiết bị di động thuộc Frontend. Backend kiểm quyền và quyết định có chấp nhận thao tác hay không. DB lưu dữ liệu dùng chung và thực thi ràng buộc ngay cả khi nhiều phiên ghi đồng thời. Frontend chỉ truy cập kho tệp qua URL có thời hạn do Backend cấp (URL ký HMAC ở Chặng 1 hoặc Presigned URL S3/MinIO ở Chặng 2) và không kết nối trực tiếp với DB.
 
-**Kiến trúc** — Giai đoạn 0–4 giữ web tại `DEM_to_3D/viewer`. Giai đoạn 5–6 là đề xuất bàn giao cho `vsp-eo-platform`. Các tên `apps/web`, `apps/api`, `pipelines/` và `@dear/core` mô tả đích sản phẩm. Không chuyển thư mục demo hay import mã nguồn xuyên hai repo.
+**Kiến trúc** — Toàn bộ hệ thống vận hành theo mô hình **monorepo tự chủ trong cùng repo này** (chi tiết tại [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md)). Giữ nguyên web tại `DEM_to_3D/viewer/` để bảo toàn CI, deploy tĩnh Vercel, gói offline và diễn tập `--drill`; bổ sung Backend tại `services/api/` và worker tại `pipelines/` (tái sử dụng `DEM_to_3D/tools/`). Dữ liệu runtime cục bộ lưu tại `data/` (được `.gitignore`). Không phụ thuộc repo ngoài.
 
-**Công nghệ** — Giữ React, TypeScript, Vite, Leaflet và Three.js. Đề xuất Dexie cho IndexedDB, FastAPI cho API sản phẩm, PostgreSQL/PostGIS và kho tương thích S3. Chỉ bổ sung Zustand khi cần chia sẻ state UI, Redis hoặc TimescaleDB khi có số liệu tải.
+**Công nghệ** — Giữ React, TypeScript, Vite, Leaflet và Three.js. IndexedDB cho lưu trữ cục bộ trình duyệt; FastAPI + Uvicorn cho `services/api/`. Lớp lưu trữ dùng adapter 2 chặng tại `services/api/storage/`: **Chặng 1 (đa người dùng ngay trên máy, không cần Docker)** dùng SQLite 3.45 (WAL + `BEGIN IMMEDIATE` + partial unique index `uq_team_occupied`) và ổ đĩa cục bộ `data/media/` kèm URL ký HMAC; **Chặng 2 (vận hành thực tế nhiều máy)** chuyển qua cấu hình sang PostgreSQL/PostGIS và kho tương thích S3 (MinIO/R2/AWS S3) mà không đổi REST API hay Frontend. Chỉ bổ sung Redis hoặc TimescaleDB khi có số liệu tải.
 
-**Căn cứ** — [Cấu trúc mã](source-structure.md), [hợp đồng dữ liệu](data-contract.md), [nghiệp vụ hành trình](../product/road-journey.md), [kế hoạch an toàn cứu hộ](../superpowers/plans/2026-12-26-rescue-safety.md) và [kiểm tra workspace](../quality/workspace-review.md).
+**Căn cứ** — [Thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md), [cấu trúc mã](source-structure.md), [hợp đồng dữ liệu](data-contract.md), [nghiệp vụ hành trình](../product/road-journey.md), [kế hoạch an toàn cứu hộ](../superpowers/plans/2026-12-26-rescue-safety.md) và [kiểm tra workspace](../quality/workspace-review.md).
 
-> Khi triển khai bằng Superpowers, dùng `superpowers:executing-plans` cho từng công việc. T01 là tài liệu chung. T02–T12 được theo dõi tại Frontend. T13–T16 có phần việc riêng trong từng phân hệ và chỉ hoàn thành khi đạt [nghiệm thu tích hợp](#nghiem-thu). Các đường dẫn thuộc platform là đề xuất cần đối chiếu với repo đích.
+> Khi triển khai bằng Superpowers, dùng `superpowers:writing-plans` và `superpowers:executing-plans` cho từng công việc. T01 là tài liệu chung. T02–T12 đã hoàn thành trên `DEM_to_3D/viewer/`. T13–T16 triển khai trực tiếp tại `services/api/`, `DEM_to_3D/viewer/src/repositories/api/` và `pipelines/` của repo này và chỉ hoàn thành khi đạt [nghiệm thu tích hợp](#nghiem-thu).
 
 ## Ràng buộc chung
 
@@ -47,20 +47,20 @@ Sơ đồ dưới đây thể hiện ranh giới giữa lớp Client (Web 5 vai 
 flowchart TB
     subgraph CLIENT["FRONTEND · Web, mobile và thiết bị offline"]
         direction LR
-        subgraph WEB["apps/web (React 18 + Vite + Leaflet + Three.js)"]
+        subgraph WEB["DEM_to_3D/viewer (React 18 + Vite + Leaflet + Three.js)"]
             SHELLS["5 Role Shells\nCoordinator | Citizen | RescueTeam\nPublicAlerts (ẩn PII) | GIS"]
-            FEATS["9 Bounded Features\n+ Map Engine (Leaflet / Three)"]
-            CORE_W["@dear/core (Pure TS - tsconfig.core)\ndomain/ (roads, exclusions, response, landslides)\ngeo/ (đa CRS, vector, DEM + householdPath A*)\ncontracts/"]
+            FEATS["Bounded Features\n+ Map Engine (Leaflet / Three)"]
+            CORE_W["Lõi thuần TS (tsconfig.core.json)\ndomain/ (roads, exclusions, rescue, response, landslides)\ngeo/ (đa CRS, vector, DEM + pathfinding A*)\ncontracts/"]
             DI["RepositoryProvider (DI ở app/)\nChọn adapter tại bootstrap, không rẽ nhánh bằng Regex"]
             LOCAL_ADAPTER["local/ Adapter\nDemo Vercel & Offline Mode"]
             DRILL_ADAPTER["drill/ Adapter · diễn tập localhost"]
-            API_ADAPTER["api/ Adapter\nREST + WebSocket + Outbox / Fail-Closed"]
-            IDB["IndexedDB (Dexie.js)\nOffline Cache, Multi-Report Outbox, Blob Media"]
+            API_ADAPTER["api/ Adapter\nREST + SSE/WS + Outbox / Fail-Closed"]
+            IDB["IndexedDB\nOffline Cache, Multi-Report Outbox, Blob Media"]
             LS["localStorage\nChỉ giữ UI Preferences (storageKeys.ts)"]
         end
 
-        subgraph MOBILE["apps/mobile (T16 · Android)"]
-            RN["React Native + MapLibre Native\nDùng lại @dear/core"]
+        subgraph MOBILE["apps/mobile (T16 · Android, tùy chọn)"]
+            RN["React Native + MapLibre Native\nDùng lại lõi pure TS"]
             MSQLITE["SQLite + MapLibre Offline Packs\nFile ảnh cục bộ"]
         end
 
@@ -69,40 +69,40 @@ flowchart TB
         end
     end
 
-    subgraph BACKEND["BACKEND · apps/api và pipelines"]
+    subgraph BACKEND["BACKEND · services/api và pipelines (trong cùng repo)"]
         direction TB
         AUTH["Auth & RBAC Gateway\nJWT + Role: resident | rescue_team | coordinator | rs_reviewer | admin\n(+ Endpoint công khai chỉ đọc ẩn PII)"]
-        subgraph API["REST API Service (đề xuất FastAPI)"]
+        subgraph API["REST API Service (FastAPI + Uvicorn)"]
             SVC_INC["Incident & Revision Service\nSnapshot bất biến, Manifest SHA-256, hazard_revision"]
             SVC_PUB["Public Summary Service (Ẩn PII)\nĐếm SOS + tọa độ cảnh báo làm tròn (thay /api/drill/public)"]
             SVC_REP["Field Report & Review Service\nTiếp nhận, Presign Upload, Hàng đợi duyệt"]
-            SVC_GIS["GIS & Landslide Service\nĐa giác sạt lở + PostGIS Road Links + Saved Routes"]
+            SVC_GIS["GIS & Landslide Service\nĐa giác sạt lở + Road Links + Saved Routes"]
             SVC_OPS["Rescue Ops & Safety Service\nDispatch Lifecycle (phase/alternatives/terrainLegs)\nKiểm expected_hazard_revision (409), Work, Guidance, Presence"]
             SVC_EXP["Export Service\nGeoJSON, GeoPackage (.gpkg), Briefing"]
         end
-        WS_GW["Realtime Gateway (WebSocket / SSE)\nĐẩy báo cáo mới, trạng thái duyệt, lệnh cứu hộ, vị trí GPS"]
+        WS_GW["Realtime Gateway (SSE / WebSocket)\nĐẩy báo cáo mới, trạng thái duyệt, lệnh cứu hộ, vị trí GPS"]
         subgraph WORKERS["Async EO & GIS Workers (Python - pipelines/)"]
             W_DEM["DEM & 3D Worker\ndem_to_3d_v2.py, split_dem, grid.bin, GLB"]
             W_EO["EO Imagery Worker\nPlanet, Sentinel-1, StriX SAR -> COG"]
-            W_MEDIA["Media Verify Worker\nVerify SHA-256, tách EXIF/Azimuth (MODFI), WebP Thumb"]
+            W_MEDIA["Media Verify Worker\nVerify SHA-256, tách EXIF/Azimuth, WebP Thumb"]
         end
-        subgraph TILES["Tile Services (Khi mở rộng đa tỉnh)"]
+        subgraph TILES["Tile Services (Chặng 2 · khi mở rộng đa tỉnh)"]
             MARTIN["Martin / pg_tileserv\nVector Tiles (MVT) từ PostGIS"]
             TITILER["TiTiler\nDynamic Raster Tiles từ COG"]
         end
     end
 
-    subgraph DATA["DATABASE · PostgreSQL/PostGIS và object storage"]
-        direction LR
-        subgraph PG_CLUSTER["Cụm PostgreSQL 16/17 (1 Engine duy nhất)"]
-            PG_GIS["PostGIS · RLS · GiST · hazard_revision"]
-            TSDB["device_positions · TimescaleDB tùy tải"]
-            EVENT["outbox_events · sự kiện đã commit"]
+    subgraph DATA["DATABASE · Lớp lưu trữ 2 chặng (services/api/storage/)"]
+        direction TB
+        STORAGE_IF["Storage & Media Adapter Interface\nChuyển Chặng 1 -> Chặng 2 qua biến môi trường (0 sửa API/Frontend)"]
+        subgraph STAGE1["Chặng 1 · Đa người dùng cục bộ (Zero-Docker)"]
+            SQLITE_DB["SQLite 3.45 (data/dear.sqlite)\nWAL · BEGIN IMMEDIATE · uq_team_occupied · outbox_events"]
+            DISK_MEDIA["Ổ đĩa cục bộ (data/media/)\nURL ký HMAC có hạn · private-media & geo"]
         end
-        REDIS["Redis (Tùy chọn khi scale realtime)\nHot Device Cache + WebSocket Pub/Sub"]
-        subgraph S3["S3-Compatible Object Storage (MinIO / R2 / AWS S3)"]
-            B_PRIV["Bucket: private-media · ảnh gốc, thumbnail, voice"]
-            B_GEO["Bucket: geospatial-assets · COG, DEM, GLB, PMTiles"]
+        subgraph STAGE2["Chặng 2 · Vận hành thực tế nhiều máy"]
+            PG_GIS["PostgreSQL 16/17 + PostGIS\nRLS · GiST · hazard_revision · outbox_events · device_positions"]
+            S3["S3-Compatible Object Storage (MinIO / R2 / AWS S3)\nBucket: private-media & geospatial-assets"]
+            REDIS["Redis (Tùy chọn khi scale realtime)\nHot Device Cache + Pub/Sub"]
         end
     end
 
@@ -116,49 +116,44 @@ flowchart TB
     API_ADAPTER --> IDB
     SHELLS --> LS
 
-    API_ADAPTER -->|"HTTPS REST + JWT"| AUTH
-    API_ADAPTER <-->|"WSS Realtime"| WS_GW
-    API_ADAPTER -->|"Presigned PUT/GET (Binary)"| S3
+    API_ADAPTER -->|"HTTPS/HTTP REST + JWT"| AUTH
+    API_ADAPTER <-->|"SSE / WSS Realtime"| WS_GW
+    API_ADAPTER -->|"Signed / Presigned PUT-GET"| STORAGE_IF
     RN --> MSQLITE
     RN -->|"HTTPS Sync"| AUTH
     SVC_EXP -->|"Export .gpkg"| EDGE
 
     AUTH --> API
-    SVC_INC --> PG_GIS
-    SVC_PUB --> PG_GIS
-    SVC_REP --> PG_GIS
-    SVC_GIS --> PG_GIS
-    SVC_OPS --> PG_GIS
-    SVC_EXP --> PG_GIS
+    SVC_INC --> STORAGE_IF
+    SVC_PUB --> STORAGE_IF
+    SVC_REP --> STORAGE_IF
+    SVC_GIS --> STORAGE_IF
+    SVC_OPS --> STORAGE_IF
+    SVC_EXP --> STORAGE_IF
 
-    SVC_REP -->|"Cấp Presigned URL"| S3
-    SVC_REP --> EVENT
-    SVC_OPS --> EVENT
-    SVC_INC --> EVENT
-    SVC_GIS --> EVENT
-    SVC_OPS -->|"GPS"| TSDB
-    EVENT -->|"Đọc sau commit"| WS_GW
-    EVENT -.-> REDIS
+    STORAGE_IF --> SQLITE_DB
+    STORAGE_IF --> DISK_MEDIA
+    STORAGE_IF -.->|"Chặng 2 (env switch)"| PG_GIS
+    STORAGE_IF -.->|"Chặng 2 (env switch)"| S3
+    STORAGE_IF -->|"Đọc outbox sau commit"| WS_GW
+    PG_GIS -.-> REDIS
     REDIS -.-> WS_GW
 
     SVC_REP -.->|"Enqueue Job"| W_MEDIA
     SVC_INC -.->|"Enqueue Job"| W_DEM
     SVC_INC -.->|"Enqueue Job"| W_EO
-    W_MEDIA --> S3
-    W_MEDIA --> PG_GIS
-    W_DEM --> S3
-    W_DEM --> PG_GIS
-    W_EO --> S3
-    W_EO --> PG_GIS
+    W_MEDIA --> STORAGE_IF
+    W_DEM --> STORAGE_IF
+    W_EO --> STORAGE_IF
 
-    MARTIN --> PG_GIS
-    TITILER --> B_GEO
+    MARTIN -.-> PG_GIS
+    TITILER -.-> S3
     FEATS -.->|"MVT / COG Tiles"| TILES
 ```
 
 > [!IMPORTANT]
 > **Ba ranh giới bất biến để không bị trộn tầng hay mất an toàn cứu hộ:**
-> 1. **Tệp nhị phân** đi trực tiếp giữa client và object storage qua URL có thời hạn. PostgreSQL giữ khóa, checksum, kích thước và metadata. Ảnh gốc, thumbnail và voice đều riêng tư. Kiểm quyền cho cả thao tác cấp URL và liên kết tệp với báo cáo.
+> 1. **Tệp nhị phân** đi qua URL có thời hạn do Backend cấp (URL ký HMAC cục bộ ở Chặng 1 hoặc Presigned URL S3/MinIO ở Chặng 2). DB giữ khóa, checksum, kích thước và metadata — không lưu Base64 trong dòng DB. Ảnh gốc, thumbnail và voice đều riêng tư. Kiểm quyền cho cả thao tác cấp URL và liên kết tệp với báo cáo.
 > 2. **Tách rõ 2 chính sách ghi khi mất mạng (*Rescue Safety*)**:
 >    - **Offline-Queueable (`QueuedMutation` qua IndexedDB Outbox)**: Báo cáo hiện trường, SOS, ảnh/ghi âm của người dân — được lưu cục bộ đa bản ghi (thay giới hạn 1 SOS ở `pendingSOS`), tự thử lại khi có sóng và cảnh báo nếu `session`/`incident` đã cũ.
 >    - **Online-Required / Fail-Closed (`StrictServerMutation`)**: Phát lệnh điều phối, đội cứu hộ xác nhận `accepted/declined/contact/handover`, công bố revision — **tuyệt đối không fallback ghi cục bộ** khi mất mạng hay gặp `409 Conflict`, tránh di chuyển theo tuyến cũ đã bị đóng.
@@ -170,7 +165,7 @@ flowchart TB
 
 ## Phân hệ Frontend
 
-**Phạm vi** — Web demo tại `DEM_to_3D/viewer/` và client sản phẩm dự kiến tại `apps/web/`, `apps/mobile/`. Frontend có thể tính và hiển thị phương án, nhưng chỉ cập nhật trạng thái lệnh vận hành khi nhận xác nhận của Backend. Giao diện phải phân biệt bản nháp, chờ gửi, đã lưu trên server và xung đột.
+**Phạm vi** — Web ứng phó tại `DEM_to_3D/viewer/` (đã hoàn thành T02–T12, giữ nguyên demo tĩnh Vercel/offline/drill và bổ sung adapter `src/repositories/api/` từ T13) cùng client di động dự kiến tại `apps/mobile/` (T16). Frontend có thể tính và hiển thị phương án, nhưng chỉ cập nhật trạng thái lệnh vận hành khi nhận xác nhận của Backend. Giao diện phải phân biệt bản nháp, chờ gửi, đã lưu trên server và xung đột.
 
 ### 2. Kiến trúc frontend và thứ tự tách phụ thuộc
 
@@ -302,33 +297,33 @@ Các đường dẫn T02–T12 tính từ `DEM_to_3D/viewer/` trừ khi ghi rõ 
 
 #### Giai đoạn 0 · Kiểm thử trước khi refactor
 
-- [ ] **T02 — Lập mốc hồi quy trước khi sửa code.** Kiểm kê import trong `src/architecture.test.ts`, ghi nhận kết quả của các lệnh mục 8 trên cùng revision. Bổ sung vào `.github/workflows/dear-web.yml` ở gốc repo các bài diễn tập, logic tuyến và giao lệnh còn thiếu. Giữ kiểm tra hiện có. Chạy trên build mới, bao gồm gói offline, và ghi riêng lỗi nền nếu có.
+- [x] **T02 — Lập mốc hồi quy trước khi sửa code.** Kiểm kê import trong `src/architecture.test.ts`, ghi nhận kết quả của các lệnh mục 8 trên cùng revision. Bổ sung vào `.github/workflows/dear-web.yml` ở gốc repo các bài diễn tập, logic tuyến và giao lệnh còn thiếu. Giữ kiểm tra hiện có. Chạy trên build mới, bao gồm gói offline, và ghi riêng lỗi nền nếu có.
 
 #### Giai đoạn 1 · Core độc lập, sau T02
 
-- [ ] **T03 — Tách kiểu và toán địa hình.** Tạo `src/contracts/terrain.ts`, `src/geo/geometry/areaContact.ts` và `src/geo/terrain/{coordinate,elevationGrid,terrainSurface,terrainSampling,pathfinding}.ts`. Tách từ `src/types/terrain.ts`, `src/domain/roads/roadAreaContact.ts` và `src/terrain/`. Giữ `selectAnalysisTerrain` gắn GLTF ở adapter. Đưa `TerrainTile`, `sampleTiles` và phần A* thuần vào `tsconfig.core.json`. Chạy `terrainSurface.test.ts`, `householdPath.test.ts` và kiểm biên tile, NoData, giao cạnh, lỗ polygon. Core không được kéo kiểu DOM hoặc Three.js.
-- [ ] **T04 — Tách quy tắc cứu hộ.** Từ `src/features/routes/rescueApproachRoutes.ts`, `src/features/tracking/dispatchOrders.ts` và `src/terrain/householdPath.ts`, tách `src/contracts/dispatch.ts` cùng `src/domain/rescue/{rescueApproach,rescueSafety,dispatchLifecycle}.ts`. Giữ `deviceFeed` và đồng hồ mô phỏng ngoài domain. Bảo toàn dữ liệu lệnh v1 hoặc yêu cầu lập lại khi thiếu căn cứ. Mở rộng `rescueSafety.test.ts` và `dispatchOrders.test.ts` với đầu mút bị cấm, chặng DEM ở giữa, xe đi vào chặng bộ, chiều về bị chặn, bàn giao và mất GPS. Ngưỡng 55 m và 30° chỉ thuộc mô phỏng.
-- [ ] **T05 — Hỗ trợ nhiều CRS.** Thêm `src/geo/projection/projector.ts` với `createProjector(crs: string): Projector`, `toProjected` và `toGeographic`. Giữ API v1 trong `src/geo/projection.ts`. Thêm `incident-v2.schema.json` cho loader và gói public, cập nhật `src/data/{incidentPacket,localNetwork,scenarioManifest}.ts`, `scripts/validate_dataset.py`, `analysisImagery.ts` và `residentPresence.ts`. Thử hai múi chiếu bằng điểm chuẩn độc lập, kiểm phép đổi ngược, overlay, AOI, sai CRS và nạp gói v1 qua cả prepared/API.
+- [x] **T03 — Tách kiểu và toán địa hình.** Tạo `src/contracts/terrain.ts`, `src/geo/geometry/areaContact.ts` và `src/geo/terrain/{coordinate,elevationGrid,terrainSurface,terrainSampling,pathfinding}.ts`. Tách từ `src/types/terrain.ts`, `src/domain/roads/roadAreaContact.ts` và `src/terrain/`. Giữ `selectAnalysisTerrain` gắn GLTF ở adapter. Đưa `TerrainTile`, `sampleTiles` và phần A* thuần vào `tsconfig.core.json`. Chạy `terrainSurface.test.ts`, `householdPath.test.ts` và kiểm biên tile, NoData, giao cạnh, lỗ polygon. Core không được kéo kiểu DOM hoặc Three.js.
+- [x] **T04 — Tách quy tắc cứu hộ.** Từ `src/features/routes/rescueApproachRoutes.ts`, `src/features/tracking/dispatchOrders.ts` và `src/terrain/householdPath.ts`, tách `src/contracts/dispatch.ts` cùng `src/domain/rescue/{rescueApproach,rescueSafety,dispatchLifecycle}.ts`. Giữ `deviceFeed` và đồng hồ mô phỏng ngoài domain. Bảo toàn dữ liệu lệnh v1 hoặc yêu cầu lập lại khi thiếu căn cứ. Mở rộng `rescueSafety.test.ts` và `dispatchOrders.test.ts` với đầu mút bị cấm, chặng DEM ở giữa, xe đi vào chặng bộ, chiều về bị chặn, bàn giao và mất GPS. Ngưỡng 55 m và 30° chỉ thuộc mô phỏng.
+- [x] **T05 — Hỗ trợ nhiều CRS.** Thêm `src/geo/projection/projector.ts` với `createProjector(crs: string): Projector`, `toProjected` và `toGeographic`. Giữ API v1 trong `src/geo/projection.ts`. Thêm `incident-v2.schema.json` cho loader và gói public, cập nhật `src/data/{incidentPacket,localNetwork,scenarioManifest}.ts`, `scripts/validate_dataset.py`, `analysisImagery.ts` và `residentPresence.ts`. Thử hai múi chiếu bằng điểm chuẩn độc lập, kiểm phép đổi ngược, overlay, AOI, sai CRS và nạp gói v1 qua cả prepared/API.
 
 #### Giai đoạn 2 · Repository, sau T05
 
-- [ ] **T06 — Định nghĩa hợp đồng.** Tạo `src/repositories/contracts/` theo mục 6, tách thao tác đọc, ghi có xác nhận và xếp hàng. Giữ `snapshot()`, `subscribe()` và kết quả `saved | refused | failed` của `RecordStore` trong adapter tương thích. Tách `queued` khỏi `saved` ở lớp báo cáo. Viết `src/repositories/repositoryContract.test.ts` để kiểm snapshot ổn định, cập nhật liên tab, lỗi giải mã và từ chối ghi.
-- [ ] **T07 — Chọn adapter khi khởi động.** Tạo `src/app/RepositoryProvider.tsx`, `src/repositories/local/` và `src/repositories/drill/`. Chuyển chọn mode từ `src/shared/storage/{recordStore,drillStore}.ts` về `src/App.tsx` và provider. Chuyển các hook work, revision, dispatch, guidance, signals và `DrillPublic` sang hợp đồng tương ứng. Kiểm Local không gọi Drill, Drill mất mạng hoặc nhận 409 không ghi Local, khởi động offline không mở polling. Chạy `recordStore.test.ts`, `test_serve_workspace.py` và `check_rescue_drill.py`.
+- [x] **T06 — Định nghĩa hợp đồng.** Tạo `src/repositories/contracts/` theo mục 6, tách thao tác đọc, ghi có xác nhận và xếp hàng. Giữ `snapshot()`, `subscribe()` và kết quả `saved | refused | failed` của `RecordStore` trong adapter tương thích. Tách `queued` khỏi `saved` ở lớp báo cáo. Viết `src/repositories/repositoryContract.test.ts` để kiểm snapshot ổn định, cập nhật liên tab, lỗi giải mã và từ chối ghi.
+- [x] **T07 — Chọn adapter khi khởi động.** Tạo `src/app/RepositoryProvider.tsx`, `src/repositories/local/` và `src/repositories/drill/`. Chuyển chọn mode từ `src/shared/storage/{recordStore,drillStore}.ts` về `src/App.tsx` và provider. Chuyển các hook work, revision, dispatch, guidance, signals và `DrillPublic` sang hợp đồng tương ứng. Kiểm Local không gọi Drill, Drill mất mạng hoặc nhận 409 không ghi Local, khởi động offline không mở polling. Chạy `recordStore.test.ts`, `test_serve_workspace.py` và `check_rescue_drill.py`.
 
 #### Giai đoạn 3 · IndexedDB và đồng bộ, sau T07
 
-- [ ] **T08 — Migration và công bố GIS.** Tạo `src/repositories/local/database.ts` và `src/repositories/migration/migrateLegacy.ts`. Giữ đường đọc cũ trong `src/features/geodata/publishedGis.ts` đến khi đối soát xong. Chuyển `GisEditSession.tsx`, `useGeometrySession.ts` và `src/features/routes/savedRoutes.ts` sang ghi bất đồng bộ. Mở rộng `publishedGis.test.ts`, `publishedGisMerge.test.ts` và thêm `scripts/check_storage_migration.py`. Thử ngắt giữa lô, hết quota, chạy hai lần, xung đột hai tab và khôi phục sau khi ghi mới.
-- [ ] **T09 — Blob và nhiều báo cáo chờ gửi.** Tạo `src/repositories/local/{mediaStore,outbox}.ts`, chuyển `src/features/tracking/useDrillSignals.ts` về `src/features/field-reports/`, cập nhật `src/features/observations/{photo,model,voice}.ts` và `CitizenWorkspace.tsx`. Thử nhiều SOS, ảnh cũ chỉ có preview, upload đứt, đổi tài khoản, đổi phiên, gửi trùng từ hai tab. Dùng adapter giả lập cho API tới T13. Test Drill phải giữ media trên máy và chỉ phát bản rút gọn.
+- [x] **T08 — Migration và công bố GIS.** Tạo `src/repositories/local/database.ts` và `src/repositories/migration/migrateLegacy.ts`. Giữ đường đọc cũ trong `src/features/geodata/publishedGis.ts` đến khi đối soát xong. Chuyển `GisEditSession.tsx`, `useGeometrySession.ts` và `src/features/routes/savedRoutes.ts` sang ghi bất đồng bộ. Mở rộng `publishedGis.test.ts`, `publishedGisMerge.test.ts` và thêm `scripts/check_storage_migration.py`. Thử ngắt giữa lô, hết quota, chạy hai lần, xung đột hai tab và khôi phục sau khi ghi mới.
+- [x] **T09 — Blob và nhiều báo cáo chờ gửi.** Tạo `src/repositories/local/{mediaStore,outbox}.ts`, chuyển `src/features/tracking/useDrillSignals.ts` về `src/features/field-reports/`, cập nhật `src/features/observations/{photo,model,voice}.ts` và `CitizenWorkspace.tsx`. Thử nhiều SOS, ảnh cũ chỉ có preview, upload đứt, đổi tài khoản, đổi phiên, gửi trùng từ hai tab. Dùng adapter giả lập cho API tới T13. Test Drill phải giữ media trên máy và chỉ phát bản rút gọn.
 
 #### Giai đoạn 4 · Giao diện và bản đồ, sau T09
 
-- [ ] **T10 — Tách năm shell.** Tách `src/app/ResponseWorkspace.tsx` và `src/features/access/CitizenWorkspace.tsx` thành các shell ở mục 2. Giữ `useCommuneResponse`, tái sử dụng `useWorkspaceInteraction`, tách lựa chọn, lớp, công cụ và hành động vào `src/app/controllers/`. Chuyển panel khỏi `src/components/dear/` theo feature sở hữu. Kiểm đổi vai trò, vòng đời bản nháp, focus, Việt/Anh và 320–1440 px bằng `check_workspace.py`, `check_citizen_mobile.py` và `check_ui_layout.py`.
-- [ ] **T11 — Hợp nhất Leaflet.** Tạo `src/map-engine/core/{MapSceneModel,MapEvents,LayerOrder}.ts` và `src/map-engine/leaflet/LeafletEngine.ts`. Chuyển từng nơi gọi `L.map` trong `Map2D`, `GeometryMap`, `DrillMission`, `DrillPublic`, `MapOverview`, `ImageCompareDialog` và `PreparedImageryComparison`. Di chuyển cả overlay, đo, vẽ và import kiểu trước khi khóa luật. Thử đồng bộ camera, pan/zoom độc lập khi so sánh, attribution, hủy listener, mở lại dialog và chuyển 2D/3D.
-- [ ] **T12 — Tách Three.js.** Tách `src/components/TerrainViewer.tsx` thành `src/map-engine/three/{TerrainEngine,TerrainCamera,TerrainLayers,TerrainPicking,TerrainResources}.ts`. Renderer nhận scene cùng revision với 2D, trả sự kiện chọn. Kiểm GLB, BVH, grid, LOD, lớp ảnh, giải phóng tài nguyên và fallback 2D. Chạy `check_terrain_overlays.py`, `check_map_performance.py` và `check_map_layer_order.py` trên build và gói offline. Khóa các hướng import mới trong `src/architecture.test.ts`.
+- [x] **T10 — Tách năm shell.** Tách `src/app/ResponseWorkspace.tsx` và `src/features/access/CitizenWorkspace.tsx` thành các shell ở mục 2. Giữ `useCommuneResponse`, tái sử dụng `useWorkspaceInteraction`, tách lựa chọn, lớp, công cụ và hành động vào `src/app/controllers/`. Chuyển panel khỏi `src/components/dear/` theo feature sở hữu. Kiểm đổi vai trò, vòng đời bản nháp, focus, Việt/Anh và 320–1440 px bằng `check_workspace.py`, `check_citizen_mobile.py` và `check_ui_layout.py`.
+- [x] **T11 — Hợp nhất Leaflet.** Tạo `src/map-engine/core/{MapSceneModel,MapEvents,LayerOrder}.ts` và `src/map-engine/leaflet/LeafletEngine.ts`. Chuyển từng nơi gọi `L.map` trong `Map2D`, `GeometryMap`, `DrillMission`, `DrillPublic`, `MapOverview`, `ImageCompareDialog` và `PreparedImageryComparison`. Di chuyển cả overlay, đo, vẽ và import kiểu trước khi khóa luật. Thử đồng bộ camera, pan/zoom độc lập khi so sánh, attribution, hủy listener, mở lại dialog và chuyển 2D/3D.
+- [x] **T12 — Tách Three.js.** Tách `src/components/TerrainViewer.tsx` thành `src/map-engine/three/{TerrainEngine,TerrainCamera,TerrainLayers,TerrainPicking,TerrainResources}.ts`. Renderer nhận scene cùng revision với 2D, trả sự kiện chọn. Kiểm GLB, BVH, grid, LOD, lớp ảnh, giải phóng tài nguyên và fallback 2D. Chạy `check_terrain_overlays.py`, `check_map_performance.py` và `check_map_layer_order.py` trên build và gói offline. Khóa các hướng import mới trong `src/architecture.test.ts`.
 
-#### Giai đoạn 5–6 · Tích hợp client sản phẩm
+#### Giai đoạn 5–6 · Tích hợp client với Backend tự chủ
 
-- [ ] **FE-T13 — Kết nối API.** Tạo adapter tại `apps/web/src/repositories/api/` theo [hợp đồng tích hợp](#hop-dong). Kiểm đăng nhập, chuyển sự kiện, đọc snapshot, gửi báo cáo có media và hiển thị lỗi phân quyền. So sánh kết quả với fixture đã thống nhất tại T06.
+- [ ] **FE-T13 — Kết nối API.** Tạo adapter tại `DEM_to_3D/viewer/src/repositories/api/` theo [hợp đồng tích hợp](#hop-dong). Kiểm đăng nhập, chuyển sự kiện, đọc snapshot, gửi báo cáo có media và hiển thị lỗi phân quyền. So sánh kết quả với fixture đã thống nhất tại T06. Giữ `dataSource: "prepared"` mặc định cho Vercel và gói offline.
 - [ ] **FE-T14 — Nhận trạng thái điều phối.** Gửi khóa chống trùng và phiên bản khi thao tác. Khi gặp 409, tải lại lệnh và nguy cơ. Khi mất kết nối, hiển thị lần cập nhật cuối, không xác nhận thay đội. Thử mở đồng thời hai cửa sổ và kết nối lại sau khi có lệnh tạm dừng.
 - [ ] **FE-T15 — Hiển thị GPS và ảnh EO.** Kiểm tuổi mẫu, độ chính xác, vị trí thiết bị, NoData và lớp ảnh cùng revision trên cả 2D và 3D. Mẫu đến muộn không được thay vị trí mới hơn.
 - [ ] **FE-T16 — Mobile và trạm dã chiến.** Đề xuất `apps/mobile/` dùng core đã đóng gói, SQLite, bản đồ offline và ảnh trên thiết bị. Thử mất sóng, khởi động lại, đồng bộ lại, đổi tài khoản và mở gói GeoPackage do Backend xuất.
@@ -341,7 +336,7 @@ Các đường dẫn T02–T12 tính từ `DEM_to_3D/viewer/` trừ khi ghi rõ 
 
 ## Phân hệ Backend
 
-**Phạm vi** — API sản phẩm tại `apps/api/` và worker tại `pipelines/` thuộc platform dự kiến. Server snapshot và `--drill` của demo tiếp tục phục vụ kiểm thử cục bộ. Backend xác thực người dùng, giới hạn truy cập theo sự kiện, kiểm tra lại tuyến từ dữ liệu đã duyệt và điều phối giao dịch với DB.
+**Phạm vi** — API đa người dùng tại `services/api/` và worker EO/DEM tại `pipelines/` ngay trong repo này. Server snapshot và `--drill` tại `DEM_to_3D/viewer/scripts/serve_workspace.py` tiếp tục phục vụ kiểm thử cục bộ. Backend xác thực người dùng, giới hạn truy cập theo sự kiện, kiểm tra lại tuyến từ dữ liệu đã duyệt và điều phối giao dịch qua lớp `services/api/storage/` (Chặng 1: SQLite 3.45 + ổ đĩa; Chặng 2: PostgreSQL/PostGIS + S3/MinIO).
 
 ### 3. Báo cáo hiện trường, đồng bộ và duyệt
 
@@ -354,8 +349,8 @@ sequenceDiagram
     participant RepRepo as FieldReportRepo + MediaRepo
     participant IDB as Bộ đồng bộ và IndexedDB
     participant API as Backend API (Auth + Report/GIS)
-    participant S3 as Object Storage (MinIO / S3)
-    participant PG as PostgreSQL + PostGIS
+    participant S3 as Media Store (Disk / S3)
+    participant PG as DB (SQLite / PostGIS)
     participant WS as Gateway đọc outbox sau commit
     actor Coord as Điều phối viên (CoordinatorShell)
 
@@ -414,7 +409,7 @@ sequenceDiagram
     autonumber
     actor Coord as Điều phối viên
     participant API as API có phân quyền
-    participant PG as PostgreSQL và PostGIS
+    participant PG as DB (SQLite / PostGIS)
     participant WS as Gateway đọc outbox sau commit
     actor Team as Đội cứu hộ
 
@@ -487,7 +482,7 @@ sequenceDiagram
 1. Kiểm vai trò theo sự kiện, chủ thể và khóa chống trùng. Cùng khóa và cùng nội dung trả kết quả trước đó. Cùng khóa khác nội dung trả 409. Không tự phát lệnh mới sau timeout.
 2. Các thao tác đổi nguy cơ, công bố, giao, đổi phase và thu hồi cùng khóa theo thứ tự sự kiện → đội → lệnh, sắp ID khi có nhiều bản ghi. So `expectedHazardRevision` và `ifVersion` ngay trong transaction. Khi cần dừng khẩn cấp vẫn cho phép yêu cầu dừng, không suy ra quyền tiếp tục di chuyển.
 3. Xác thực phía server theo snapshot và phiên bản mạng. Kiểm đội, căn cứ, đích, mã đoạn đường, điểm đầu/cuối, vùng cấm, chặng DEM, dốc và NoData của từng lựa chọn. Kiểm lại phương án lúc nhận và chiều về. Dữ liệu thiếu hoặc chưa xác minh phải chặn giao tuyến.
-4. Khi nguồn nguy cơ thay đổi, tăng revision và đánh dấu tạm dừng các lệnh bị ảnh hưởng trong cùng transaction. Nếu chưa xác định được phạm vi, tạm dừng các lệnh có thể bị ảnh hưởng cho tới khi tái kiểm. Không khôi phục di chuyển chỉ vì kết nối trở lại.
+4. Khi nguồn nguy cơ đã được điều phối viên xác nhận thay đổi (cập nhật đánh giá đường, khoanh/duyệt vùng sạt lở) hoặc có lệnh dừng khẩn cấp, tăng `hazard_revision` và đánh dấu tạm dừng (`suspended`) các lệnh bị ảnh hưởng trong cùng transaction. Tin nguy cơ chưa duyệt từ người dân lập tức phát cảnh báo kiểm tra tuyến nổi bật tới điều phối viên qua SSE nhưng không tự động dừng đội đang đi. Nếu chưa xác định được phạm vi sau khi xác nhận nguy cơ, tạm dừng các lệnh có thể bị ảnh hưởng cho tới khi tái kiểm. Không khôi phục di chuyển chỉ vì kết nối trở lại.
 5. Ghi lệnh, sự kiện, phân công, kết quả chống trùng và `outbox_events` trước commit. Gateway chỉ phát sau commit, lọc theo quyền và hỗ trợ tiếp tục từ cursor. Khi mất kết nối, hiển thị trạng thái chưa xác nhận và đọc lại snapshot trước khi thao tác. Thiếu GPS không chứng minh đội đã về.
 
 DB phải bảo vệ [ràng buộc một lệnh chiếm đội](#khoa-doi) kể cả khi hai yêu cầu đi qua hai tiến trình API khác nhau.
@@ -496,10 +491,10 @@ DB phải bảo vệ [ràng buộc một lệnh chiếm đội](#khoa-doi) kể 
 
 ### Công việc Backend
 
-- [ ] **BE-T13 — API, phân quyền và media.** Đề xuất `apps/api/services/{incidents,reports,media,gis}.py`. Công bố OpenAPI và ví dụ request/response cho [các endpoint](#hop-dong). Dùng quyền theo sự kiện, kiểm URL hết hạn, checksum, chủ tệp, public summary và công bố GIS trong một transaction. Thử bằng hai tài khoản ở hai sự kiện.
-- [ ] **BE-T14 — Điều phối và realtime.** Đề xuất `apps/api/services/{dispatch,hazards,outbox}.py` và `apps/api/tests/test_dispatch_concurrency.py`. Áp dụng mục 4, trả 409 khi xung đột, hỗ trợ gửi lại cùng khóa và tiếp tục từ cursor. Kiểm quyền từng kênh, xác minh giao dịch rollback không phát sự kiện.
-- [ ] **BE-T15 — Telemetry và xử lý EO.** Đề xuất `apps/api/services/telemetry.py` và `pipelines/imagery/`. Xác minh thiết bị, nhiệm vụ, thời gian và độ chính xác trước khi ghi GPS. Thử chuyển raster sang COG và phục vụ qua TiTiler. Đo độ trễ đầu cuối và đánh giá nhu cầu Redis với DB.
-- [ ] **BE-T16 — Xuất dữ liệu.** Đề xuất `apps/api/services/export.py` xuất GeoPackage theo sự kiện, phạm vi và quyền. Gắn revision, CRS, nguồn, thời điểm và manifest kiểm tra tệp. Kiểm trường hợp thu hồi quyền trước khi tạo hoặc tải gói.
+- [ ] **BE-T13 — API, phân quyền và media.** Triển khai `services/api/app.py`, `services/api/auth/`, `services/api/routers/` và `services/api/services/{incidents,reports,media,gis}.py`. Công bố OpenAPI và ví dụ request/response cho [các endpoint](#hop-dong), hỗ trợ đăng nhập JWT, cấp tài khoản vận hành qua CLI/Admin, người dân tự đăng ký và tham gia sự kiện bằng mã mời/QR, cùng tùy chọn HTTPS cục bộ (cert/`mkcert`) cho kết nối đa thiết bị trong LAN. Dùng quyền theo sự kiện, kiểm URL ký/presign hết hạn, checksum, chủ tệp, public summary và công bố GIS trong một transaction. Thử bằng hai tài khoản ở hai sự kiện, chạy mượt trên Chặng 1 (SQLite + ổ đĩa) và giữ giao diện `storage/` sạch cho Chặng 2.
+- [ ] **BE-T14 — Điều phối và realtime.** Triển khai `services/api/services/{dispatch,hazards,outbox}.py`, SSE `/api/v1/incidents/{id}/events` (hỗ trợ cursor) và `services/api/tests/test_dispatch_concurrency.py`. Áp dụng mục 4, trả 409 khi xung đột, hỗ trợ gửi lại cùng khóa và tiếp tục từ cursor. Kiểm quyền từng kênh, xác minh giao dịch rollback không phát sự kiện.
+- [ ] **BE-T15 — Telemetry và xử lý EO.** Triển khai `services/api/services/telemetry.py` và `pipelines/imagery/` (tái sử dụng `DEM_to_3D/tools/`). Xác minh thiết bị, nhiệm vụ, thời gian và độ chính xác trước khi ghi GPS. Thử chuyển raster sang COG và phục vụ qua TiTiler (Chặng 2). Đo độ trễ đầu cuối và đánh giá nhu cầu Redis với DB.
+- [ ] **BE-T16 — Xuất dữ liệu.** Triển khai `services/api/services/export.py` xuất GeoPackage theo sự kiện, phạm vi và quyền. Gắn revision, CRS, nguồn, thời điểm và manifest kiểm tra tệp. Kiểm trường hợp thu hồi quyền trước khi tạo hoặc tải gói.
 
 **Bàn giao** — OpenAPI, schema sự kiện, quyền truy cập, mã lỗi, quy tắc retry và kết quả integration test với DB thật trong môi trường kiểm thử. Frontend dùng cùng hợp đồng để kiểm adapter và hiển thị trạng thái. DB dùng cùng kịch bản để kiểm tính nguyên tử.
 
@@ -509,11 +504,15 @@ DB phải bảo vệ [ràng buộc một lệnh chiếm đội](#khoa-doi) kể 
 
 ## Phân hệ Database (DB)
 
-**Phạm vi** — Quản lý dữ liệu dùng chung trên PostgreSQL/PostGIS và object storage. DB chịu trách nhiệm về cấu trúc, quan hệ, phân quyền mức hàng, migration, chỉ mục, sao lưu và phục hồi. Backend chịu trách nhiệm mở giao dịch, kiểm nghiệp vụ và phát sự kiện đã commit.
+**Phạm vi** — Quản lý dữ liệu dùng chung qua lớp `services/api/storage/` theo lộ trình 2 chặng trên cùng một lược đồ logic:
+- **Chặng 1 (Local Multi-User, không cần Docker):** SQLite 3.45 (`WAL`, `foreign_keys=ON`, `BEGIN IMMEDIATE`) tại `data/dear.sqlite` và kho tệp cục bộ tại `data/media/`. Hình học lưu WGS84 GeoJSON kèm hộp bao `(min_lon, min_lat, max_lon, max_lat)` và kiểm tra tọa độ phẳng theo `incidents.default_crs` phía Python.
+- **Chặng 2 (Production nhiều máy):** PostgreSQL 16/17 + PostGIS + Row-Level Security (RLS) + S3/MinIO qua cấu hình môi trường (`DEAR_STORAGE_BACKEND=postgres`, `DEAR_MEDIA_BACKEND=s3`), đi kèm công cụ di chuyển dữ liệu Chặng 1 → Chặng 2 bảo toàn ID, revision và SHA-256.
 
-### 5. Lược đồ dữ liệu đích trên PostgreSQL/PostGIS
+DB chịu trách nhiệm về cấu trúc, quan hệ, ràng buộc toàn vẹn, phân quyền mức hàng (Chặng 2), migration, chỉ mục, sao lưu và phục hồi. Backend chịu trách nhiệm mở giao dịch, kiểm nghiệp vụ và phát sự kiện đã commit.
 
-Hình học nghiệp vụ trong PostGIS dùng **WGS84 (`SRID 4326`)**. Đo khoảng cách và diện tích bằng `geography` hoặc chuyển sang CRS phẳng phù hợp. Trước khi cắt tuyến, kiểm vùng cấm hay tính lý trình theo mét, dùng `ST_Transform` với SRID đã kiểm tra từ `incidents.default_crs`.
+### 5. Lược đồ dữ liệu dùng chung (SQLite Chặng 1 & PostgreSQL/PostGIS Chặng 2)
+
+Hình học nghiệp vụ luôn dùng **WGS84 (`SRID 4326`, `[lon, lat]`)**. Ở Chặng 2 (PostGIS), đo khoảng cách và diện tích bằng `geography` hoặc dùng `ST_Transform` sang `incidents.default_crs` đã kiểm tra. Ở Chặng 1 (SQLite), giữ nguyên cấu trúc bảng, khóa ngoại, `idempotency_records`, `outbox_events` và partial unique index `uq_team_occupied`, lưu hình học dạng GeoJSON WGS84 và kiểm tra trên CRS phẳng trong tầng dịch vụ Python.
 
 ```mermaid
 erDiagram
@@ -961,7 +960,7 @@ erDiagram
 
 ### Ràng buộc một lệnh chiếm đội
 
-`team_id` định danh đội trên toàn hệ thống. Cả `team_id` và `status` bắt buộc có giá trị. Giới hạn trạng thái theo [vòng đời lệnh ở mục 4](#dieu-phoi). Kiểm dữ liệu hiện hữu và xử lý từng trường hợp trùng trước khi tạo chỉ mục.
+`team_id` định danh đội trên toàn hệ thống. Cả `team_id` và `status` bắt buộc có giá trị. Giới hạn trạng thái theo [vòng đời lệnh ở mục 4](#dieu-phoi). Kiểm dữ liệu hiện hữu và xử lý từng trường hợp trùng trước khi tạo chỉ mục. Chỉ mục một phần dưới đây chạy đồng nhất trên cả **SQLite 3.45 (Chặng 1)** và **PostgreSQL 16/17 (Chặng 2)**.
 
 ```sql
 CREATE UNIQUE INDEX uq_team_occupied
@@ -973,10 +972,10 @@ WHERE status IN ('active', 'suspended', 'returning', 'recalling');
 
 ### Công việc Database
 
-- [ ] **DB-T13 — Schema, RLS và lưu trữ tệp.** Đề xuất migration có phiên bản tại `apps/api/migrations/`. Tạo bảng, khóa ngoại, chỉ mục GiST, ràng buộc cùng sự kiện và chính sách RLS theo mục 5. Tách kho media riêng tư và tài sản GIS. Thử tạo mới, nâng cấp từ bản trước, khôi phục bản sao và kiểm tra đọc chéo sự kiện bằng vai trò ứng dụng.
-- [ ] **DB-T14 — Toàn vẹn giao dịch.** Áp dụng `uq_team_occupied`, khóa chống trùng và ràng buộc phiên bản. Dùng hai kết nối DB độc lập cùng giao một đội. Xác minh chỉ một lệnh chiếm đội, rollback không để lại phân công hay outbox, nhiệm vụ đang về vẫn giữ đội bận.
-- [ ] **DB-T15 — GPS và dữ liệu EO.** Đo tốc độ ghi, truy vấn theo thiết bị và thời gian, dung lượng, thời hạn giữ mẫu và chi phí chỉ mục. Thử mẫu trùng, đến muộn và khác sự kiện. Chỉ đề xuất TimescaleDB khi kết quả đo cho thấy lợi ích. Kiểm metadata, footprint và checksum của COG trong object storage.
-- [ ] **DB-T16 — Snapshot và phục hồi.** Cung cấp dữ liệu nhất quán theo revision cho dịch vụ export. Phục hồi DB và phiên bản object tương ứng trong môi trường tách biệt. Đối chiếu ID, số đối tượng, liên kết, checksum và phạm vi truy cập trước khi dùng dữ liệu phục hồi.
+- [ ] **DB-T13 — Schema, Storage Adapter Chặng 1 (SQLite + ổ đĩa) và giao diện cho Chặng 2.** Tạo giao diện `services/api/storage/base.py`, migration Chặng 1 tại `services/api/migrations/sqlite/` và lưu tệp cục bộ `media_local.py` (URL ký HMAC có hạn, tách kho media riêng tư và tài sản GIS). Tạo đủ bảng, khóa ngoại và ràng buộc cùng sự kiện theo mục 5; thử tạo mới, nâng cấp, sao lưu/khôi phục và kiểm tra cô lập giữa các sự kiện bằng bộ contract test độc lập DB. *(Migration PostgreSQL/PostGIS/RLS tại `migrations/postgres/` và `storage/postgres/` + `media_s3.py` được kích hoạt riêng ở đợt nâng cấp Chặng 2).*
+- [ ] **DB-T14 — Toàn vẹn giao dịch.** Áp dụng `uq_team_occupied`, khóa chống trùng và ràng buộc phiên bản trên SQLite 3.45 (`BEGIN IMMEDIATE`). Dùng hai kết nối DB độc lập cùng giao một đội để xác minh chỉ một lệnh chiếm đội, rollback không để lại phân công hay outbox, nhiệm vụ đang về vẫn giữ đội bận. Khi lên Chặng 2, chạy lại đúng bộ kiểm thử này trên PostgreSQL (`FOR UPDATE` + RLS).
+- [ ] **DB-T15 — GPS và dữ liệu EO.** Đo tốc độ ghi, truy vấn theo thiết bị và thời gian, dung lượng, thời hạn giữ mẫu và chi phí chỉ mục. Thử mẫu trùng, đến muộn và khác sự kiện. Chỉ đề xuất TimescaleDB ở Chặng 2 khi kết quả đo cho thấy lợi ích. Kiểm metadata, footprint và checksum của COG trong kho lưu trữ.
+- [ ] **DB-T16 — Snapshot, nâng cấp Chặng 2 (PostGIS/S3) và phục hồi.** Cung cấp dữ liệu nhất quán theo revision cho dịch vụ export. Hoàn thiện adapter `storage/postgres/` (PostGIS + GiST + RLS), `media_s3.py`, `migrations/postgres/` và kiểm chứng lệnh di chuyển dữ liệu `cli migrate-storage` từ SQLite + đĩa cục bộ sang PostgreSQL/PostGIS + S3/MinIO cùng quy trình phục hồi trong môi trường tách biệt. Đối chiếu ID, số đối tượng, liên kết, checksum và phạm vi truy cập trước khi dùng dữ liệu phục hồi.
 
 **Bàn giao** — Migration có phiên bản, hướng dẫn phục hồi, bộ dữ liệu kiểm thử, kết quả kiểm khóa đồng thời và RLS, cùng bằng chứng tái dựng snapshot. Backend chỉ sử dụng schema tương thích với phiên bản API đang triển khai.
 
@@ -993,12 +992,12 @@ Chọn adapter một lần tại bootstrap. Chính sách áp dụng theo **thao 
 | `IncidentRepo` | Strict (Fail-Closed) | `preparedRepository` (JSON + SHA-256) | `GET /api/v1/incidents/{id}/workspace`<br>`GET /api/v1/incidents/{id}/revisions`<br>`POST /api/v1/incidents/{id}/revisions/publish` | `incidents` (`hazard_revision`), `incident_revisions`, `communities`, `road_segments`, `road_assessments`, `response_sites` |
 | `PublicAlertsRepo` *(mới — thay `DrillPublic` fetch)* | Read-Only (Ẩn PII) | Tổng hợp cục bộ hoặc `/api/drill/public` | `GET /api/v1/incidents/{id}/public-summary` | View/Query ẩn PII từ `field_submissions` + `road_assessments` |
 | `FieldReportRepo` | Gửi báo cáo và SOS qua outbox. Duyệt trực tuyến với `ifVersion` | `fieldReports`, `outbox`, Drill gửi bản rút gọn | `GET/POST /api/v1/incidents/{id}/submissions` và `PATCH /api/v1/submissions/{id}/review` | `field_submissions`, `submission_reviews`, `idempotency_records` |
-| `MediaRepo` | Blob xếp hàng theo chủ và sự kiện | `mediaBlobs`, Drill không phát ảnh hay voice | `POST /api/v1/media/presign`, `POST /api/v1/media/{id}/complete`, `GET /api/v1/media/{id}/url`, `POST /api/v1/submissions/{id}/media` | `media_objects`, `submission_media`, `private-media` |
+| `MediaRepo` | Blob xếp hàng theo chủ và sự kiện | `mediaBlobs`, Drill không phát ảnh hay voice | `POST /api/v1/media/presign`, `POST /api/v1/media/{id}/complete`, `GET /api/v1/media/{id}/url`, `POST /api/v1/submissions/{id}/media` | `media_objects`, `submission_media`, `private-media` (Disk Chặng 1 / S3 Chặng 2) |
 | `LandslideRepo` | Ghi có version, kiểm nguy cơ tại server | `landslides` | `GET/POST /api/v1/incidents/{id}/landslides`, `PATCH/DELETE /api/v1/landslides/{id}` | `landslide_areas`, `landslide_road_links`, `landslide_evidence_links` |
 | `GisLayerRepo` | Bản nháp cục bộ, công bố trực tuyến nguyên tử | `gisLayers`, `savedRoutes`, `scenarioEdits` | `GET/POST /api/v1/incidents/{id}/gis-layers`, `GET/POST /api/v1/incidents/{id}/saved-routes`, `POST /api/v1/incidents/{id}/gis-publications` | `user_gis_layers`, `saved_routes`, `scenario_edits` |
 | `OpsRepo` gồm `DispatchRepository` | Chỉ ghi khi có xác nhận của adapter đã chọn. API kiểm version và nguy cơ | Local mô phỏng hoặc Drill | `POST /api/v1/incidents/{id}/dispatch-orders`, `PATCH /api/v1/dispatch-orders/{id}/phase`, `POST /api/v1/dispatch-orders/{id}/recall`, `POST /api/v1/incidents/{id}/work-events`, `POST/PATCH /api/v1/incidents/{id}/guidance` | `dispatch_orders`, `dispatch_options`, `dispatch_route_legs`, `dispatch_events`, `team_assignments`, `response_work_events`, `resident_guidance`, `presence_clusters` |
 | `TelemetryRepo` | Gửi vị trí khi có kết nối, ghi rõ độ chính xác và tuổi mẫu | `deviceFeed` mô phỏng | `WSS /ws/v1/incidents/{id}/telemetry` | `device_positions`, Redis tùy tải |
-| `EoCatalogRepo` *(thay fetch cứng `catalog/che-tao.json`)* | Read-Only | Prepared `imagery.json` & `catalog/*.json` | `GET /api/v1/incidents/{id}/eo-assets?bbox=...` | `eo_assets` + S3/MinIO (COG/GLB) + TiTiler |
+| `EoCatalogRepo` *(thay fetch cứng `catalog/che-tao.json`)* | Read-Only | Prepared `imagery.json` & `catalog/*.json` | `GET /api/v1/incidents/{id}/eo-assets?bbox=...` | `eo_assets` + Local Disk / S3/MinIO (COG/GLB) + TiTiler (Chặng 2) |
 | `PreferencesStore` *(giữ lại `storageKeys.ts`)* | Local Only | `localStorage` / `sessionStorage` | *(Không lên server — thuộc riêng thiết bị)* | Không lưu DB |
 
 ---
@@ -1011,24 +1010,24 @@ File đích mới là đề xuất. Mỗi công việc có thể kiểm tra đ�
 
 | Giai đoạn | Mã | Phân hệ thực hiện | Điều kiện chuyển bước |
 |---|---|---|---|
-| 0 · Phạm vi và kiểm thử | T01–T02 | Tài liệu chung và [Frontend](#viec-fe) | Có mốc hồi quy của build hiện tại |
-| 1 · Lõi GIS và cứu hộ | T03–T05 | Frontend | Core độc lập, tương thích v1 và kiểm tra nhiều CRS |
-| 2 · Repository | T06–T07 | Frontend | Local và Drill qua cùng hợp đồng, giữ quy tắc ghi |
-| 3 · Lưu trữ cục bộ | T08–T09 | Frontend | Đối soát dữ liệu và thử phục hồi thành công |
-| 4 · UI và bản đồ | T10–T12 | Frontend | Demo chạy độc lập, giữ hành vi 2D/3D, offline và Drill |
-| 5 · Tích hợp platform | T13–T14 | [DB](#viec-db), [Backend](#viec-be), [Frontend](#viec-fe) | API và giao dịch đạt kiểm thử liên phân hệ |
+| 0 · Phạm vi và kiểm thử | T01–T02 | Tài liệu chung và [Frontend](#viec-fe) *(đã xong)* | Có mốc hồi quy của build hiện tại |
+| 1 · Lõi GIS và cứu hộ | T03–T05 | Frontend *(đã xong)* | Core độc lập, tương thích v1 và kiểm tra nhiều CRS |
+| 2 · Repository | T06–T07 | Frontend *(đã xong)* | Local và Drill qua cùng hợp đồng, giữ quy tắc ghi |
+| 3 · Lưu trữ cục bộ | T08–T09 | Frontend *(đã xong)* | Đối soát dữ liệu và thử phục hồi thành công |
+| 4 · UI và bản đồ | T10–T12 | Frontend *(đã xong)* | Demo chạy độc lập, giữ hành vi 2D/3D, offline và Drill |
+| 5 · Backend & lưu trữ tự chủ | T13–T14 | [DB](#viec-db), [Backend](#viec-be), [Frontend](#viec-fe) | API và giao dịch đạt kiểm thử liên phân hệ (Chặng 1 SQLite/Disk; sẵn sàng Chặng 2 PostGIS/S3) |
 | 6 · Mở rộng có điều kiện | T15–T16 | Cả ba phân hệ | Có số đo, kiểm tra thực địa và kết quả đối soát gói xuất |
 
-- [x] **T01 — Đồng bộ tài liệu kiến trúc.** Cập nhật `docs/architecture/architecture-blueprint.md` với ranh giới hai repo, sơ đồ, ERD, lộ trình và tiêu chí. Kiểm tra liên kết nội bộ và render cả năm khối Mermaid. Phạm vi hoàn thành chỉ là tài liệu.
+- [x] **T01 — Đồng bộ tài liệu kiến trúc.** Cập nhật `docs/architecture/architecture-blueprint.md` và [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md) với kiến trúc monorepo tự chủ, sơ đồ 2 chặng lưu trữ, ERD, lộ trình và tiêu chí. Kiểm tra liên kết nội bộ và render cả năm khối Mermaid. Phạm vi hoàn thành chỉ là tài liệu.
 
 <a id="nghiem-thu"></a>
 
 ### Nghiệm thu tích hợp T13–T16
 
-Các hạng mục sau dự kiến triển khai tại `vsp-eo-platform` sau T12. Trước khi tạo file, đối chiếu cấu trúc thật của repo đích và thống nhất phiên bản contract bàn giao. Dùng gói có phiên bản hoặc fixture công khai. Giữ demo hoạt động độc lập. Thống nhất hợp đồng trước, kiểm DB và Backend trên cùng schema, rồi kiểm client với API thật. Chỉ đánh dấu mốc chung khi cả ba phần việc cùng mã đã đạt. Ví dụ, T14 cần đủ FE-T14, BE-T14 và DB-T14.
+Các hạng mục sau triển khai trực tiếp trong repo này (`services/api/`, `DEM_to_3D/viewer/src/repositories/api/`, `pipelines/`) sau khi Frontend T02–T12 đã hoàn tất. Giữ bản demo Vercel, gói offline và `--drill` hoạt động độc lập. Thống nhất hợp đồng trước, kiểm DB và Backend trên cùng schema (Chặng 1 trên SQLite 3.45 + đĩa cục bộ ngay trên máy; Chặng 2 trên PostgreSQL/PostGIS + S3/MinIO), rồi kiểm client với API thật. Chỉ đánh dấu mốc chung khi cả ba phần việc cùng mã đã đạt. Ví dụ, T14 cần đủ FE-T14, BE-T14 và DB-T14.
 
-- [ ] **T13 — API, phân quyền và lưu trữ.** Triển khai ERD mục 5, endpoint mục 6, RLS, kiểm media, snapshot và public summary. Chạy integration test với PostgreSQL/PostGIS và object storage thật trong môi trường test. Thử đọc chéo sự kiện, URL hết hạn, sai checksum, gửi lại, công bố GIS nguyên tử và tái dựng revision cũ. Không đưa vào vận hành điều phối ở T13.
-- [ ] **T14 — Điều phối và realtime.** Thực thi mục 4 trên hai kết nối DB độc lập. Hai người giao cùng đội chỉ một giao dịch thành công. Thử đổi nguy cơ khi giao, phương án dự phòng hết an toàn, nhận và thu hồi đồng thời, timeout sau commit, rollback, mất GPS, chặn chiều về, phát lại sự kiện trùng và kết nối lại từ cursor. Xác minh cả phản hồi HTTP, dữ liệu đã commit và thông báo đúng đối tượng.
+- [ ] **T13 — API, phân quyền và lưu trữ (Chặng 1 SQLite + ổ đĩa).** Triển khai ERD mục 5 trên `migrations/sqlite/` qua `storage/base.py`, endpoint mục 6, kiểm quyền theo sự kiện, kiểm media (URL ký HMAC cục bộ), snapshot và public summary. Chạy integration test trên SQLite thật. Thử đọc chéo sự kiện, URL hết hạn, sai checksum, gửi lại, công bố GIS nguyên tử và tái dựng revision cũ. Không đưa vào vận hành điều phối ở T13. *(Adapter PostgreSQL/PostGIS/RLS + S3/MinIO tái sử dụng cùng contract test ở đợt nâng cấp Chặng 2).*
+- [ ] **T14 — Điều phối và realtime.** Thực thi mục 4 trên hai kết nối DB độc lập. Hai người giao cùng đội chỉ một giao dịch thành công. Thử đổi nguy cơ khi giao, phương án dự phòng hết an toàn, nhận và thu hồi đồng thời, timeout sau commit, rollback, mất GPS, chặn chiều về, phát lại sự kiện trùng và kết nối lại từ cursor SSE/WS. Xác minh cả phản hồi HTTP, dữ liệu đã commit và thông báo đúng đối tượng.
 
 **Giai đoạn 6** chỉ bắt đầu sau khi T14 đạt.
 
@@ -1072,9 +1071,9 @@ python scripts/check_overview_navigation.py --url http://127.0.0.1:5213
 
 ### Backend và Database
 
-- **Backend** — Kiểm OpenAPI, phân quyền, HTTP 409, gửi lại, kết nối WebSocket sau gián đoạn và kiểm tra nội dung công khai. Đối chiếu phản hồi với sự kiện thực sự được phát.
-- **Database** — Kiểm migration, quyền đọc và ghi, giao dịch đồng thời, tính nguyên tử của outbox, sao lưu và khôi phục. Đối chiếu từng revision với object storage.
-- **Tích hợp** — Dùng chung ID yêu cầu, ID sự kiện và revision để đối chiếu trạng thái UI, phản hồi API, bản ghi DB và sự kiện realtime. Chạy cả đường thành công, xung đột và gián đoạn kết nối.
+- **Backend (`services/api/`)** — Chạy `pytest services/api/tests` kiểm OpenAPI, đăng nhập/JWT, phân quyền theo sự kiện, HTTP 409, gửi lại theo `idempotencyKey`, upload/xác minh SHA-256 media, kết nối SSE/WebSocket sau gián đoạn và nội dung `public-summary` ẩn PII. Đối chiếu phản hồi với sự kiện thực sự được phát.
+- **Database (`services/api/storage/` & `migrations/`)** — Chặng 1 chạy bộ kiểm thử migration, quyền đọc/ghi, hai kết nối đồng thời (`uq_team_occupied`), tính nguyên tử của `outbox_events` và sao lưu/khôi phục trên SQLite 3.45 thật. Chặng 2 chạy lại cùng bộ contract & concurrency test trên PostgreSQL/PostGIS + RLS + S3/MinIO cùng kiểm thử di chuyển dữ liệu từ Chặng 1. Đối chiếu từng revision với kho tệp.
+- **Tích hợp** — Dùng chung ID yêu cầu, ID sự kiện và revision để đối chiếu trạng thái UI (`DEM_to_3D/viewer/` ở chế độ `api`), phản hồi API, bản ghi DB và sự kiện realtime. Chạy cả đường thành công, xung đột và gián đoạn kết nối.
 
 ### Ghi nhận kết quả
 

@@ -1,6 +1,6 @@
 # Cấu trúc mã và trách nhiệm
 
-Phạm vi: `DEM_to_3D/viewer`. Công nghệ ở [kiến trúc GIS](../../../vsp-eo-platform/docs/architecture/geospatial-platform.md), thứ tự triển khai ở [lộ trình platform](../../../vsp-eo-platform/docs/plans/roadmap.md).
+Phạm vi: `DEM_to_3D/viewer`. Kiến trúc tổng thể và thứ tự triển khai ở [kiến trúc ba phân hệ](architecture-blueprint.md) và [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md).
 
 ## Ranh giới hiện tại
 
@@ -91,7 +91,7 @@ Báo cáo của người dân, lớp GIS và nhật ký sửa đi qua `features/
 
 Phần còn cần tách: phân tích địa hình khỏi shell, toán địa lý khỏi renderer và vòng đời scene/camera. Kiểm phụ thuộc chưa được lint toàn bộ; mỗi đợt cần giữ kiểm tra tương tác, fallback và tài nguyên.
 
-Giữ đường dẫn web hiện tại cho CI/Vercel. Backend và monorepo sản phẩm thuộc [platform](../../../vsp-eo-platform/docs/architecture/source-structure.md), không xây tại repo demo. Kế thừa code theo [handoff](../../../vsp-eo-platform/docs/plans/handoff.md); không import source qua hai repo.
+Giữ đường dẫn web `DEM_to_3D/viewer/` hiện tại cho CI/Vercel và gói offline. Backend đa người dùng (`services/api/`) và worker EO (`pipelines/`) được tổ chức tách lớp ngay trong cùng repo theo [kiến trúc ba phân hệ](architecture-blueprint.md#backend), không phụ thuộc repo ngoài và không trộn vào bundle tĩnh của viewer.
 
 Không duy trì danh sách từng file, số dòng hoặc nhật ký refactor ở đây. Git giữ lịch sử; tài liệu chỉ đổi khi trách nhiệm hoặc hướng phụ thuộc đổi.
 
@@ -106,4 +106,4 @@ Không duy trì danh sách từng file, số dòng hoặc nhật ký refactor �
 
 `features/access/` sở hữu phiên vai trò demo, màn người dân, tiếp nhận/kiểm tra và tên hiển thị của tình huống. `features/observations/` sở hữu ảnh, EXIF, ghi nhận và vùng gắn điểm. `domain/roads/selectedRoadJourney.ts` tính đường giữa hai vị trí trên mạng prepared; panel chỉ nhận kết quả. `features/map/imagerySource.ts` giữ cấu hình nguồn ảnh và attribution dùng chung cho 2D, GIS và nền ngữ cảnh 3D. Chữ mới của phần vai trò/hành trình có catalog Việt/Anh cạnh feature. Chưa có backend auth hoặc API ghi.
 
-Ranh giới Workbench/DEAR được ghi tại [nền tảng EO và DEAR](../../../vsp-eo-platform/docs/architecture/platform-and-dear.md). Hiện demo chưa dùng package EO hoặc adapter `reference-handoff/v1`; không coi Reference Viewer là app DEAR. Inbox chỉ sở hữu lựa chọn; `ReportReviewForm` giữ bản nháp kiểm tra. `photoSummary` so sánh metadata ảnh với thông tin đã trình bày, giữ sai khác và thời gian thiếu múi giờ để đối chiếu.
+Ranh giới giữa các bề mặt vai trò và luồng dữ liệu được ghi tại [kiến trúc ba phân hệ](architecture-blueprint.md#frontend). Inbox chỉ sở hữu lựa chọn; `ReportReviewForm` giữ bản nháp kiểm tra. `photoSummary` so sánh metadata ảnh với thông tin đã trình bày, giữ sai khác và thời gian thiếu múi giờ để đối chiếu.

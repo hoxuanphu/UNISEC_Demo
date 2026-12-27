@@ -1,6 +1,6 @@
 # Hợp đồng dữ liệu
 
-Cập nhật: 2026-10-07. Gói mặc định: [Chế Tạo v0.2](../../DEM_to_3D/viewer/public/scenarios/che-tao/v0.2/manifest.json), dữ liệu mô phỏng ở trạng thái `draft`.
+Cập nhật: 2026-12-27. Gói mặc định: [Chế Tạo v0.3](../../DEM_to_3D/viewer/public/scenarios/che-tao/v0.3/manifest.json), dữ liệu mô phỏng ở trạng thái `draft`.
 
 ## Gói hiện hành
 
@@ -70,10 +70,10 @@ Liên hệ cần truy được: **địa bàn, tuyến, đoạn đường, đi�
 
 Chạy bằng `npm run serve:workspace` sau build. Đây là dịch vụ cục bộ chỉ đọc. Chưa có tiếp nhận tin, xử lý ảnh, phân quyền hoặc lưu thay đổi. `workspace-config.json` chọn nguồn `prepared` hoặc `api`; API lỗi phải báo lỗi, không lấy bộ mô phỏng thay thế.
 
-Luồng ghi sản phẩm cần contract riêng cho nhiều báo cáo và assessment có phiên bản, xem [tiếp nhận dữ liệu](../../../vsp-eo-platform/docs/architecture/response-publication.md). Đây là thiết kế dự kiến, thuộc [kế hoạch nghiên cứu backend](../../../vsp-eo-platform/docs/plans/roadmap.md#backend-và-worker), không triển khai trong đợt demo hiện tại. Không thêm báo cáo tùy ý vào packet v1 hoặc đổi cờ `updated` rồi coi là đã lưu backend.
+Luồng ghi đa người dùng dùng contract riêng cho nhiều báo cáo, media tách tệp và assessment có phiên bản; xem [luồng tiếp nhận và công bố dữ liệu](architecture-blueprint.md#backend) cùng [hợp đồng tích hợp](architecture-blueprint.md#hop-dong). Các luồng này triển khai tại `services/api/` (T13–T14), tách riêng khỏi bản demo tĩnh. Không thêm báo cáo tùy ý vào packet v1 hoặc đổi cờ `updated` rồi coi là đã lưu backend.
 
 ## Mở rộng cho dữ liệu thực
 
-[Danh mục trường dự kiến](../../../vsp-eo-platform/docs/architecture/response-publication.md#trường-dữ-liệu) bổ sung GeoJSON WGS84, sensor/ngày ảnh, footprint, mây/nodata, provenance DEM và hệ độ cao, quyền dùng, trạng thái duyệt, người kiểm tra và điều kiện phương tiện. Đường được xác nhận đi được cần nguồn, thời điểm và loại phương tiện. AOI, vùng quan sát và vùng ảnh hưởng là ba hình học khác nhau.
+[Lược đồ dữ liệu mục tiêu](architecture-blueprint.md#database) bổ sung GeoJSON WGS84, sensor/ngày ảnh, footprint, mây/nodata, provenance DEM và hệ độ cao, quyền dùng, trạng thái duyệt, người kiểm tra và điều kiện phương tiện. Gói v2 (`incident-v2.schema.json`) hỗ trợ khai báo CRS đa múi chiếu từ manifest. Đường được xác nhận đi được cần nguồn, thời điểm và loại phương tiện. AOI, vùng quan sát và vùng ảnh hưởng là ba hình học khác nhau.
 
 RS/PO duyệt nội dung trước công bố. Kiểm tra schema không thay cho kiểm chứng dữ liệu hoặc nghiệm thu nghiệp vụ.

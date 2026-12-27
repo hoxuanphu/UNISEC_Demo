@@ -1,6 +1,6 @@
 # Dữ liệu GIS và ghi nhận thực địa
 
-Phạm vi: công cụ thử nghiệm trong demo, lưu dữ liệu cục bộ tại trình duyệt. AOI nhập/vẽ ở đây không sửa AOI sự kiện hoặc kết quả tuyến/ưu tiên của DEAR. Luồng có project, quyền, xử lý và công bố được xây tại [Workbench của platform](../../../vsp-eo-platform/docs/architecture/overview.md#workspace).
+Phạm vi: công cụ thử nghiệm trong demo, lưu dữ liệu cục bộ tại trình duyệt. AOI nhập/vẽ ở đây không sửa AOI sự kiện hoặc kết quả tuyến/ưu tiên của DEAR. Luồng đa người dùng có phân quyền, lưu trữ dùng chung và công bố được thiết kế tại [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#backend).
 
 Mở **GIS** trên thanh công cụ bản đồ, hoặc `/?workspace=geodata`. Công cụ độc lập với DEM và chạy tại trình duyệt, dùng được trên Vercel. Thêm `&offline=1` để không tải nền ngoài.
 
@@ -82,7 +82,7 @@ Khi mở từ DEAR với vai trò điều phối viên, GIS hiển thị cùng c
 
 Điểm tham chiếu nhập từ KML/GeoJSON vẫn thuộc bộ dữ liệu GIS. Sửa tên/tọa độ hoặc khoanh vùng không tự xác nhận một sự cố hay cập nhật trạng thái đường. Nguồn ảnh, tọa độ GPS gốc và vị trí hiển thị được giữ riêng để đối chiếu. Workspace độc lập không có gói tình huống vẫn chỉ quản lý dữ liệu nhập.
 
-Backend dùng chung với EO là bước tiếp theo: [thiết kế lát cắt đầu tiên](../../../vsp-eo-platform/docs/plans/backend-first-slice.md). Hiện hai repo chưa đồng bộ qua server; liên kết GIS/ứng phó nêu trên là trong cùng DEAR và cùng trình duyệt.
+Backend đa người dùng và đồng bộ qua máy chủ là bước tiếp theo tại `services/api/`: xem [thiết kế nền tảng tự chủ](../superpowers/specs/2026-12-27-self-contained-platform-design.md) và [hợp đồng tích hợp](../architecture/architecture-blueprint.md#hop-dong). Ở bản demo tĩnh hiện tại, liên kết GIS/ứng phó diễn ra trong cùng trình duyệt.
 
 ## Vùng nguy cơ và vết sạt lở
 
@@ -94,7 +94,7 @@ Liên kết vùng với một hay nhiều đoạn đường theo nhận định 
 
 GeoJSON/KML giữ metadata `dearLandslideArea`, hình học, nguồn, trạng thái rà soát và liên kết. Khi nhập lại, nguồn điểm chỉ nối với điểm nằm trong cùng bộ nhập; nguồn ngoài bộ vẫn được đánh dấu chưa có hồ sơ. Vùng nhập từ mạng đường khác không tự gắn vào đường trùng mã. Các quy tắc này tham khảo [USGS inventory và susceptibility](https://www.usgs.gov/tools/us-landslide-inventory-and-susceptibility-map?items_per_page=6), [dấu hiệu chuyển động sườn dốc](https://www.usgs.gov/programs/landslide-hazards/science/landslide-basics) và [phân biệt nguồn, lan truyền và bồi tích](https://pubs.usgs.gov/ds/1064/ds1064.pdf). Công cụ khoanh vùng hỗ trợ diễn giải và ghi nhận; chưa có mô hình ổn định sườn dốc hoặc mô phỏng runout.
 
-Ảnh GeoTIFF Planet và điều chỉnh band/range/gamma, nhập nhiều raster và xuất ảnh hiển thị thuộc Workbench EO; nguồn gốc, giới hạn raster và timeline được giữ tại [quy trình ảnh EO](../../../vsp-eo-platform/docs/plans/imagery-timeline-and-planet.md). DEAR không dùng ảnh nền cũ để xác nhận vết sạt mới.
+Xử lý ảnh vệ tinh nhiều raster (Planet/Sentinel-1/StriX → COG) và dịch vụ tile thuộc phân hệ worker EO tại `pipelines/` (T15); xem [kiến trúc ba phân hệ](../architecture/architecture-blueprint.md#viec-be). DEAR không dùng ảnh nền cũ để xác nhận vết sạt mới.
 
 ## Hồ sơ điểm và ảnh
 
@@ -169,7 +169,7 @@ flowchart LR
 | Lớp và pointer | Từ dưới lên: nền → footprint → tham chiếu → AOI → phần giao → đối tượng chọn → điểm → bản nháp. Chỉ một chế độ nhận thao tác chỉnh; chưa có raster catalog |
 | Màn nhỏ | Chuyển **Dữ liệu / Bản đồ**. Inspector thay vùng map/data; Xem phạm vi đóng inspector và mở map. Không chồng ba panel nổi |
 
-Catalog này có phạm vi/ngày hữu hạn; không có kết quả không có nghĩa là kho ảnh vệ tinh không có ảnh. Độ phủ footprint không thay độ phủ pixel hợp lệ hay tỷ lệ không mây trong AOI. GSD sản phẩm chưa mô tả độ phân giải từng band Sentinel-2. Contract sản phẩm, nguồn trực tiếp, asset raster/QA, worker và công bố thuộc [lộ trình platform](../../../vsp-eo-platform/docs/plans/roadmap.md), không mở rộng thành backend trong repo demo.
+Catalog này có phạm vi/ngày hữu hạn; không có kết quả không có nghĩa là kho ảnh vệ tinh không có ảnh. Độ phủ footprint không thay độ phủ pixel hợp lệ hay tỷ lệ không mây trong AOI. GSD sản phẩm chưa mô tả độ phân giải từng band Sentinel-2. Contract sản phẩm, nguồn trực tiếp, asset raster/QA, worker và công bố thuộc [lộ trình T13–T16](../architecture/architecture-blueprint.md#lo-trinh) tại `services/api/` và `pipelines/`, tách riêng khỏi bản demo tĩnh.
 
 ### Tham chiếu và lựa chọn
 
