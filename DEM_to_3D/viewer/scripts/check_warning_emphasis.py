@@ -45,7 +45,13 @@ def run(url,chrome=None,captures=None):
     expect(page.locator('.household-overlay .household-alert').first if mode=='3d' else page.locator('.household-alert').first).to_have_css('width','26px')
     sign=page.locator('.road-closure-sign:visible').first
     expect(sign).to_be_visible(timeout=15000)
-    assert sign.evaluate("n=>getComputedStyle(n,'::after').animationName")=='closure-sign-breathe'
+    # Leaflet replaces signs while fitting the selected household. Resolve the
+    # visible sign and its pseudo-element style in the same animation frame.
+    page.wait_for_function('''() => {
+      const sign = [...document.querySelectorAll('.road-closure-sign')].find(node =>
+        node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
+      return sign && getComputedStyle(sign, '::after').animationName === 'closure-sign-breathe';
+    }''', timeout=15000)
     page.wait_for_timeout(600)
     if mode=='3d':
      page.evaluate('window.redRoadDraws=[]')

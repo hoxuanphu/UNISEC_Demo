@@ -331,6 +331,26 @@ Các đường dẫn T02–T12 tính từ `DEM_to_3D/viewer/` trừ khi ghi rõ 
 - [ ] **FE-F06 (P2) — Loại bỏ phụ thuộc còn lại của Map Engine.** Đóng gói các lớp vẽ/adapter còn dùng `leaflet as L` vào `map-engine/leaflet/` và gỡ export `leaflet` thô khỏi API công khai; tách `savedRouteOf` khỏi `features/routes/` để gỡ phụ thuộc gián tiếp `TerrainLayers → terrainReferenceRoads → savedRoutes`, đồng thời khóa luật kiểm phụ thuộc bắc cầu trong `architecture.test.ts`.
 - [ ] **FE-F07 (P1) — Bổ sung regression tests và nghiệm thu toàn bộ Frontend.** Bổ sung unit test và browser E2E tái hiện đầy đủ các ca P0/P1/P2 (quota `localStorage` → ghi tiếp không mất bản ghi A, đổi phiên Drill giữa 2 SOS, chiếu tọa độ EPSG:32649 end-to-end, `offline:true` + `?drill=1`, lease recovery, `discardStale`, `localOps` IDB, phụ thuộc Map Engine) và chạy toàn bộ bộ kiểm chứng mục 8.
 
+**Nghiệm thu cục bộ FE-F07 ngày 27/12/2026** — Nhánh `refactor/dear-architecture`, mã ứng dụng `e739c93`, Windows 11, Node 22.24.0, Python 3.12 và Chromium 153 qua Playwright 1.63.0.
+
+- `npm ci`, kiểm tra định dạng, TypeScript, build và đóng gói offline đạt. Kiểm tra 112 tài sản dữ liệu đạt. ESLint còn 53 cảnh báo, không có lỗi. `npm audit` ghi nhận 0 lỗ hổng.
+- Vitest đạt 907/907 ca trong 169 tệp. Python của viewer đạt 39/39 ca, gồm 5 ca API. Mười nhóm công cụ địa hình đạt 40/40 ca sau khi chạy lại bộ STRIX bằng Python của QGIS với GDAL 3.13.3.
+
+| Phạm vi | Bằng chứng và giới hạn |
+|---|---|
+| FE-F01 | `check_storage_migration.py` kiểm tra ghi A khi hết quota, ghi tiếp B và nạp lại sau khi tab cũ ghi bản sao lỗi thời. `check_citizen_photos.py` buộc IndexedDB từ chối ghi kết quả kiểm tra, sau đó cho phép lưu lại và mở báo cáo bằng tài khoản người gửi. |
+| FE-F02, FE-F04 | `check_gis_storage_sync.py` kiểm tra đổi phiên giữa hai SOS, từ chối xóa SOS đã chuyển sang phiên hiện tại và gửi lại khi hết hạn khóa. Ca này dùng đồng hồ và kênh gửi mô phỏng. `check_rescue_drill.py` kiểm tra riêng luồng Drill trên máy cục bộ. |
+| FE-F03 | `check_measurement_tools.py` xác nhận nhãn, kinh vĩ độ và tọa độ phẳng sau sửa phép đo. `check_rescue_dispatch.py` kiểm tra điều đội, vị trí dừng và gọi về trên bản đồ 3D, đối chiếu kinh vĩ độ với dấu đội qua Proj4 ở cả EPSG:32648 và EPSG:32649. Vùng 49 dùng dữ liệu mô phỏng dịch 6° về phía đông, loại các lớp ảnh và dữ liệu thực địa gắn với vùng 48. |
+| FE-F05 | `check_gis_storage_sync.py` kiểm tra hai thao tác cùng nhận lệnh và ngăn khôi phục lệnh đã xóa khi không xóa được bản sao. `check_offline_package.py` mở gói offline với `?drill=1` khi trình duyệt báo có mạng và kiểm tra không phát sinh yêu cầu Drill. |
+| FE-F06 | `src/architecture.test.ts` kiểm tra giới hạn import Leaflet, Three.js và phụ thuộc bắc cầu của Map Engine. `check_map_layer_order.py`, `check_map_performance.py` và `check_terrain_overlays.py` kiểm tra bản đồ trên trình duyệt. |
+
+**Chromium trên Windows đạt 74/74 bài** trong [workflow DEAR web](../../.github/workflows/dear-web.yml), gồm 44 bài chính, 25 bài mở rộng và 5 bài dùng Vite. Hai bài cần chạy lại.
+
+- `check_warning_emphasis.py` đạt hai lần sau khi kiểm tra biển báo đang hiện và hiệu ứng `closure-sign-breathe` trong cùng khung hình. Kiểm tra GPU và chế độ giảm chuyển động đều đạt.
+- `check_flyover.py` hoàn tất sau 823 giây khi chạy riêng bằng script gốc. Lần trước trình chạy tạm dừng ở 650 giây. Video MP4 dài 25 giây, các khung hình có chuyển động và khớp đủ 3 ảnh hiện trường.
+
+**FE-F07 còn chờ xác nhận trên Linux.** Cổng mạng trả HTTP 403 khi đẩy nhánh lên GitHub. Theo [quy trình kiểm chứng](../quality/workspace-review.md), cần kết quả GitHub Actions trên Ubuntu 24.04 cho cả ba job `terrain-tools`, `validate` và `map-fixtures` với `extended=true` trước khi chốt FE-F07 và chuyển sang T13.
+
 #### Giai đoạn 5–6 · Tích hợp client với Backend tự chủ
 
 - [ ] **FE-T13 — Kết nối API.** Tạo adapter tại `DEM_to_3D/viewer/src/repositories/api/` theo [hợp đồng tích hợp](#hop-dong). Kiểm đăng nhập, chuyển sự kiện, đọc snapshot, gửi báo cáo có media và hiển thị lỗi phân quyền. So sánh kết quả với fixture đã thống nhất tại T06. Giữ `dataSource: "prepared"` mặc định cho Vercel và gói offline.
