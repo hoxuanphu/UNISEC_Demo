@@ -806,8 +806,9 @@ export function createTerrainLayers<TFeed = unknown, THousehold = unknown>({
     coverageMask?.dispose();
     coverageMask = null;
     const state = getState();
-    if (!state.rescueCoverage || !state.rescueCoverageOnMap) return;
     const coverage = state.rescueCoverage;
+    const coverageLayers = coverage?.layers;
+    if (!coverage || !coverageLayers || !state.rescueCoverageOnMap) return;
     coverageMask = createCoverageCanvas(
       host,
       (point) => {
@@ -822,7 +823,7 @@ export function createTerrainLayers<TFeed = unknown, THousehold = unknown>({
           : null;
       },
       coverage.spots,
-      () => coverage.layers!,
+      () => coverageLayers,
       coverage.rescued,
       false,
       0.32

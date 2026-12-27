@@ -109,4 +109,38 @@ describe('bootstrap repository adapter selection', () => {
     expect(drill.connection.status()).toBe('offline');
     expect(map.size).toBe(0);
   });
+
+  it('drill publicAlerts unsubscribes cleanly mid-flight without throwing or spawning duplicate poll timers', async () => {
+    let resolveFirst!: (res: Response) => void;
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return new Response(JSON.stringify({ requests: calls, warnings: [] }), { status: 200 });
+    });
+
+    const drill = createDrillRepositories({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      storage: () => memoryStorage().storage,
+      events: () => new EventTarget(),
+      pollIntervalMs: 30
+    });
+
+    const unsub1 = drill.publicAlerts.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).toBe(1);
+    // Unsubscribe while first fetch is still pending, then immediately resubscribe.
+    unsub1();
+    const unsub2 = drill.publicAlerts.subscribe(() => {});
+    // Resolve the aborted first response — must not throw TypeError or schedule a second parallel timer.
+    resolveFirst(new Response(JSON.stringify({ requests: 1, warnings: [] }), { status: 200 }));
+    await new Promise((r) => setTimeout(r, 80));
+    unsub2();
+    // Should be 1 (aborted) + 1 (initial for sub2) + at most ~2 ticks at 30ms — definitely not runaway duplicate loops.
+    expect(calls).toBeLessThanOrEqual(5);
+  });
 });

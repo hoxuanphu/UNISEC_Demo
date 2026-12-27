@@ -21,14 +21,15 @@ export function DrillPublic({ locale }: { locale: Locale }) {
       roads: [...packet.roads, ...(network?.roads ?? [])],
       hazards: packet.hazards,
       aoiPoints: packet.aoi.points,
-      locale
+      locale,
+      crs: manifest?.crs ?? packet.crs
     });
     mapHandle.current = mounted;
     return () => {
       mapHandle.current = undefined;
       mounted.dispose();
     };
-  }, [packet, network, locale]);
+  }, [packet, network, locale, manifest?.crs]);
   useEffect(() => {
     mapHandle.current?.setWarnings(summary?.warnings ?? [], locale);
   }, [summary, packet, network, locale]);

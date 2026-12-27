@@ -19,11 +19,14 @@ import { VoiceRecorder } from './VoiceRecorder';
 import type { FieldVoice } from './voice';
 import { submissionLocationLabel } from '../access/submissions';
 import { FileDropZone } from '../../shared/ui/FileDropZone';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import { deviceLocal, recordCaptureTime, photoCaptureTime, observationTimeLabel } from './captureMetadata';
 
 export function ObservationEditor({
   record,
   locale,
+  incidentVersion,
+  ownerId,
   onSave,
   onResponse,
   initialEditing = false,
@@ -36,6 +39,8 @@ export function ObservationEditor({
 }: {
   record: GeometryRecord;
   locale: Locale;
+  incidentVersion?: string;
+  ownerId?: string;
   disabled?: boolean;
   initialEditing?: boolean;
   compact?: boolean;
@@ -47,6 +52,7 @@ export function ObservationEditor({
   onResponse?: () => void;
 }): JSX.Element {
   const t = translator(locale);
+  const { media } = useRepositories();
   const current = observationOf(record);
   const [editing, setEditing] = useState(initialEditing),
     [kind, setKind] = useState<ObservationKind>(current?.kind ?? 'other');
@@ -101,7 +107,15 @@ export function ObservationEditor({
     setError('');
     try {
       const additions: FieldPhoto[] = [];
-      for (const file of files) additions.push(await readFieldPhoto(file));
+      for (const file of files) {
+        additions.push(
+          await readFieldPhoto(file, undefined, {
+            mediaRepo: media,
+            incidentVersion,
+            ownerId
+          })
+        );
+      }
       if (alive.current) {
         setPhotos((previous) => [...previous, ...additions]);
         onPhotosRead?.(additions);
@@ -273,6 +287,8 @@ export function ObservationEditor({
               onChange={setVoice}
               onBusyChange={setVoiceBusy}
               locale={locale}
+              incidentVersion={incidentVersion}
+              ownerId={ownerId}
               active={editing}
               disabled={busy || disabled}
             />

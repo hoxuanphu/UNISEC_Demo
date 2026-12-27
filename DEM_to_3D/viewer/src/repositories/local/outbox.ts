@@ -194,38 +194,114 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           continue;
         }
 
-        // Atomically acquire a finite single-tab lease before touching the network.
+        // Atomically acquire a unique per-attempt finite lease before touching the network.
+        // Rejects any active lease (including another concurrent flush in the same tab).
+        const leaseToken = `${tabId}:${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`;
         const claimed = await db.transaction(['outbox'], 'readwrite', async (tx) => {
           const current = await tx.store('outbox').get<OutboxStoredRow>(candidate.id);
           if (!current || current.ownerId !== ownerId || current.incidentVersion !== incidentVersion) return null;
           if (current.sessionId !== activeSessionId) return null;
           const timestamp = now();
-          if (current.leaseOwner && current.leaseOwner !== tabId && (current.leaseExpiresAt ?? 0) > timestamp) {
+          if (current.leaseOwner && (current.leaseExpiresAt ?? 0) > timestamp) {
             return null;
           }
+          const prevStatus = current.status;
           const next: OutboxStoredRow = {
             ...current,
             status: 'syncing',
             attempts: current.attempts + 1,
-            leaseOwner: tabId,
+            leaseOwner: leaseToken,
             leaseExpiresAt: timestamp + leaseMs
           };
           await tx.store('outbox').put(next as unknown as Record<string, unknown>);
-          return next;
+          return { row: next, prevStatus };
         });
         if (!claimed) continue;
 
-        const allMediaIds = claimed.mediaIds ?? [];
+        const { row: claimedRow, prevStatus } = claimed;
+        const allMediaIds = claimedRow.mediaIds ?? [];
         const verifiedIds = flushOptions.verifiedMediaIds
           ? allMediaIds.filter((id) => flushOptions.verifiedMediaIds!.has(id))
           : allMediaIds;
+
+        // Resume delayed media attachment for a minimal SOS that was already accepted by the server.
+        if (prevStatus === 'media-pending' && claimedRow.serverId) {
+          const alreadyAttached = new Set(claimedRow.attachedMediaIds ?? []);
+          const remaining = allMediaIds.filter((id) => !alreadyAttached.has(id));
+          const ready = remaining.filter((id) => verifiedIds.includes(id));
+          if (!remaining.length) {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').delete(claimedRow.id);
+            });
+            summary.synced.push(claimedRow.id);
+            broadcastOutboxSync();
+            continue;
+          }
+          if (!ready.length || !transport.attachMedia) {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'media-pending',
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+            summary.deferred.push(claimedRow.id);
+            continue;
+          }
+          let failedAttach = false;
+          for (const mediaId of ready) {
+            try {
+              const res = await transport.attachMedia({
+                serverId: claimedRow.serverId,
+                mediaId,
+                idempotencyKey: `${claimedRow.idempotencyKey}:media:${mediaId}`
+              });
+              if (res === 'saved') alreadyAttached.add(mediaId);
+              else failedAttach = true;
+            } catch {
+              failedAttach = true;
+            }
+          }
+          const stillRemaining = allMediaIds.filter((id) => !alreadyAttached.has(id));
+          if (!stillRemaining.length) {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').delete(claimedRow.id);
+            });
+            summary.synced.push(claimedRow.id);
+            broadcastOutboxSync();
+          } else {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'media-pending',
+                attachedMediaIds: [...alreadyAttached],
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+            if (failedAttach) summary.failed.push(claimedRow.id);
+            else summary.deferred.push(claimedRow.id);
+            broadcastOutboxSync();
+          }
+          continue;
+        }
+
         const hasPendingMedia = verifiedIds.length < allMediaIds.length;
-        const allowMinimal = flushOptions.allowMinimalSos !== false && isHelpRecord(claimed.record);
+        const allowMinimal = flushOptions.allowMinimalSos !== false && isHelpRecord(claimedRow.record);
 
         if (hasPendingMedia && !allowMinimal && flushOptions.waitForMedia) {
           await db.transaction(['outbox'], 'readwrite', async (tx) => {
-            const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
-            if (!current || current.leaseOwner !== tabId) return;
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+            if (!current || current.leaseOwner !== leaseToken) return;
             await tx.store('outbox').put({
               ...current,
               status: 'queued',
@@ -233,26 +309,46 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               leaseExpiresAt: undefined
             } as unknown as Record<string, unknown>);
           });
-          summary.deferred.push(claimed.id);
+          summary.deferred.push(claimedRow.id);
           continue;
         }
 
         try {
           const response = await transport.send({
-            idempotencyKey: claimed.idempotencyKey,
-            incidentVersion: claimed.incidentVersion,
-            ownerId: claimed.ownerId,
-            record: claimed.record,
+            idempotencyKey: claimedRow.idempotencyKey,
+            incidentVersion: claimedRow.incidentVersion,
+            ownerId: claimedRow.ownerId,
+            record: claimedRow.record,
             mediaIds: verifiedIds
           });
           if (response.status === 'saved') {
-            await db.transaction(['outbox'], 'readwrite', (tx) => tx.store('outbox').delete(claimed.id));
-            summary.synced.push(claimed.id);
+            const unattached = allMediaIds.filter((id) => !verifiedIds.includes(id));
+            if (unattached.length > 0 && response.serverId && transport.attachMedia) {
+              await db.transaction(['outbox'], 'readwrite', async (tx) => {
+                const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+                if (!current || current.leaseOwner !== leaseToken) return;
+                await tx.store('outbox').put({
+                  ...current,
+                  status: 'media-pending',
+                  serverId: response.serverId,
+                  attachedMediaIds: verifiedIds,
+                  leaseOwner: undefined,
+                  leaseExpiresAt: undefined
+                } as unknown as Record<string, unknown>);
+              });
+            } else {
+              await db.transaction(['outbox'], 'readwrite', async (tx) => {
+                const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+                if (!current || current.leaseOwner !== leaseToken) return;
+                await tx.store('outbox').delete(claimedRow.id);
+              });
+            }
+            summary.synced.push(claimedRow.id);
             broadcastOutboxSync();
           } else {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
-              const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
-              if (!current) return;
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
               await tx.store('outbox').put({
                 ...current,
                 status: 'failed',
@@ -260,12 +356,12 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
                 leaseExpiresAt: undefined
               } as unknown as Record<string, unknown>);
             });
-            summary.failed.push(claimed.id);
+            summary.failed.push(claimedRow.id);
           }
         } catch {
           await db.transaction(['outbox'], 'readwrite', async (tx) => {
-            const current = await tx.store('outbox').get<OutboxStoredRow>(claimed.id);
-            if (!current) return;
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+            if (!current || current.leaseOwner !== leaseToken) return;
             await tx.store('outbox').put({
               ...current,
               status: 'failed',
@@ -273,7 +369,7 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               leaseExpiresAt: undefined
             } as unknown as Record<string, unknown>);
           });
-          summary.failed.push(claimed.id);
+          summary.failed.push(claimedRow.id);
         }
       }
 
@@ -326,17 +422,46 @@ export async function migrateLegacyPendingSos(options: {
     if (typeof parsed.session !== 'string' || !parsed.session || !parsed.report) return 0;
     const submission = parsed.report.feature?.properties?.dearSubmission as { authorId?: unknown } | undefined;
     if (submission?.authorId !== options.ownerId) return 0;
-    const outbox = createLocalOutbox({ db });
-    const res = await outbox.enqueue({
-      id: parsed.report.id,
-      idempotencyKey: `legacy-sos:${parsed.report.id}`,
-      incidentVersion: options.incidentVersion,
-      ownerId: options.ownerId,
-      sessionId: parsed.session,
-      createdAt: parsed.report.source?.importedAt ?? new Date().toISOString(),
-      record: parsed.report
+    if (!isObservationRecord(parsed.report)) return 0;
+    const markerId = `legacy-sos:${options.incidentVersion}:${options.ownerId}`;
+    const inserted = await db.transaction(['outbox', 'migrationState'], 'readwrite', async (tx) => {
+      const marker = await tx.store('migrationState').get<{ id: string; sourceFingerprint?: string }>(markerId);
+      if (marker?.sourceFingerprint === raw) return false;
+      const existing = await tx.store('outbox').getAll<OutboxStoredRow>();
+      const idempotencyKey = `legacy-sos:${parsed.report!.id}`;
+      const duplicate = existing.some(
+        (row) =>
+          row.incidentVersion === options.incidentVersion &&
+          row.ownerId === options.ownerId &&
+          row.idempotencyKey === idempotencyKey
+      );
+      const ops: Array<Promise<void>> = [
+        tx.store('migrationState').put({
+          id: markerId,
+          status: 'verified',
+          sourceFingerprint: raw,
+          updatedAt: new Date().toISOString()
+        })
+      ];
+      if (!duplicate) {
+        const row: OutboxStoredRow = {
+          id: parsed.report!.id,
+          idempotencyKey,
+          incidentVersion: options.incidentVersion,
+          ownerId: options.ownerId,
+          sessionId: parsed.session as string,
+          createdAt: parsed.report!.source?.importedAt ?? new Date().toISOString(),
+          record: parsed.report!,
+          status: 'queued',
+          attempts: 0
+        };
+        ops.push(tx.store('outbox').put(row as unknown as Record<string, unknown>));
+      }
+      await Promise.all(ops);
+      return !duplicate;
     });
-    return res === 'queued' ? 1 : 0;
+    if (inserted) broadcastOutboxSync();
+    return inserted ? 1 : 0;
   } catch {
     return 0;
   }

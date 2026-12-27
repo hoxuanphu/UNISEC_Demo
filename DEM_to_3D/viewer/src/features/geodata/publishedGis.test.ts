@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { readPublishedGis, publishGisDraft, publishedGisKey } from './publishedGis';
-import { createMemoryDearDatabase, type DearLocalDatabase } from '../../repositories/local/database';
+import {
+  createMemoryDearDatabase,
+  DEAR_STORES,
+  openDearDatabase,
+  type DearLocalDatabase
+} from '../../repositories/local/database';
 import {
   exportGisReconciliation,
   migrateLegacyGis,
@@ -261,5 +266,165 @@ describe('IndexedDB GIS migration and atomic publication', () => {
     const reconciled = await migrateLegacyGis({ db, storage: legacy });
     expect(reconciled.status).toBe('migrated');
     expect((await readPublishedGisAsync({ db, storage: legacy })).records.map((r) => r.id)).toEqual(['ext-1', 'r1']);
+  });
+
+  it('keeps IndexedDB authoritative and avoids GIS_CONFLICT lockout or data loss when localStorage mirror hits quota', async () => {
+    const legacy = store();
+    const r1 = sampleRecord('r1', 'Initial');
+    legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [r1], scenarios: {} }));
+    const db = createMemoryDearDatabase();
+    expect((await migrateLegacyGis({ db, storage: legacy })).status).toBe('migrated');
+
+    // Simulate localStorage hitting its 5 MB quota on subsequent writes.
+    legacy.setItem = () => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    };
+
+    const r2 = sampleRecord('r2', 'Post-quota record 1');
+    const first = await publishGisDraftAsync({
+      db,
+      storage: legacy,
+      datasetVersion: 'demo',
+      baseRecords: [r1],
+      baseEdits: [],
+      records: [r1, r2],
+      edits: [],
+      mirrorLegacy: true
+    });
+    expect(first.records.map((r) => r.id)).toEqual(['r1', 'r2']);
+
+    // Next publish against IDB base must succeed (no false GIS_CONFLICT against stale localStorage).
+    const r3 = sampleRecord('r3', 'Post-quota record 2');
+    const second = await publishGisDraftAsync({
+      db,
+      storage: legacy,
+      datasetVersion: 'demo',
+      baseRecords: [r1, r2],
+      baseEdits: [],
+      records: [r1, r2, r3],
+      edits: [],
+      mirrorLegacy: true
+    });
+    expect(second.records.map((r) => r.id)).toEqual(['r1', 'r2', 'r3']);
+
+    // Reload migration must NOT overwrite IDB with stale localStorage [r1].
+    const reloaded = await migrateLegacyGis({ db, storage: legacy });
+    expect(reloaded.status).toBe('already-migrated');
+    expect((await readPublishedGisAsync({ db, storage: legacy })).records.map((r) => r.id)).toEqual(['r1', 'r2', 'r3']);
+  });
+
+  it('clears orphan IDB records when retrying an interrupted migration after legacy deletions', async () => {
+    const legacy = store();
+    const r1 = sampleRecord('r1', 'Kept');
+    const r2 = sampleRecord('r2', 'Deleted before retry');
+    legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [r1, r2], scenarios: {} }));
+    const db = createMemoryDearDatabase();
+
+    // Interrupt migration after writing r1 and r2 by mutating legacy to delete r2.
+    let mutated = false;
+    const first = await migrateLegacyGis({
+      db,
+      storage: legacy,
+      batchSize: 2,
+      onBatchWritten: () => {
+        if (!mutated) {
+          mutated = true;
+          legacy.setItem(publishedGisKey, JSON.stringify({ schema: 'dear-gis/v2', records: [r1], scenarios: {} }));
+        }
+      }
+    });
+    expect(first.status).toBe('source-changed');
+
+    // Retrying migration must NOT resurrect deleted orphan r2.
+    const retried = await migrateLegacyGis({ db, storage: legacy });
+    expect(retried.status).toBe('migrated');
+    expect((await readPublishedGisAsync({ db, storage: legacy })).records.map((r) => r.id)).toEqual(['r1']);
+  });
+
+  it('reopens a self-healed v2 IndexedDB without VersionError and closes on versionchange', async () => {
+    let dbVersion = 1;
+    const stores = new Set<string>();
+    const openedDbs: Array<{ closed: boolean; onversionchange: ((ev: Event) => void) | null }> = [];
+
+    const fakeFactory = {
+      open(_name: string, requestedVersion?: number) {
+        const req: Record<string, unknown> = {
+          result: null,
+          error: null,
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+          onblocked: null
+        };
+        queueMicrotask(() => {
+          if (requestedVersion !== undefined && requestedVersion < dbVersion) {
+            req.error = new DOMException('VersionError', 'VersionError');
+            (req.onerror as (() => void) | null)?.();
+            return;
+          }
+          const needsUpgrade = requestedVersion !== undefined && requestedVersion > dbVersion;
+          if (needsUpgrade) dbVersion = requestedVersion!;
+          const fakeDb = {
+            version: dbVersion,
+            closed: false,
+            onversionchange: null as ((ev: Event) => void) | null,
+            objectStoreNames: {
+              contains: (s: string) => stores.has(s)
+            },
+            createObjectStore: (s: string) => {
+              stores.add(s);
+              return { createIndex: () => {} };
+            },
+            close() {
+              this.closed = true;
+            },
+            transaction: () => {
+              const tx: Record<string, unknown> = {
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                abort: () => {},
+                objectStore: () => ({
+                  get: () => {
+                    const r: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+                    queueMicrotask(() => {
+                      (r.onsuccess as (() => void) | null)?.();
+                      (tx.oncomplete as (() => void) | null)?.();
+                    });
+                    return r;
+                  }
+                })
+              };
+              return tx;
+            }
+          };
+          openedDbs.push(fakeDb);
+          req.result = fakeDb;
+          if (needsUpgrade) (req.onupgradeneeded as (() => void) | null)?.();
+          (req.onsuccess as (() => void) | null)?.();
+        });
+        return req;
+      }
+    } as unknown as IDBFactory;
+
+    // First open sees empty v1 DB, upgrades to v2 creating all stores.
+    const dbA = openDearDatabase({ indexedDB: fakeFactory, name: 'test-db' });
+    await dbA.transaction(['gisMeta'], 'readonly', (tx) => tx.store('gisMeta').get('gis'));
+    expect(dbVersion).toBe(2);
+    expect(DEAR_STORES.every((s) => stores.has(s))).toBe(true);
+
+    // Second open (new page load) must open existing v2 DB without throwing VersionError.
+    const dbB = openDearDatabase({ indexedDB: fakeFactory, name: 'test-db' });
+    await expect(
+      dbB.transaction(['gisMeta'], 'readonly', (tx) => tx.store('gisMeta').get('gis'))
+    ).resolves.toBeUndefined();
+
+    // Firing versionchange closes the open handle so another tab's upgrade is never blocked.
+    const activeHandle = openedDbs.at(-1)!;
+    expect(typeof activeHandle.onversionchange).toBe('function');
+    activeHandle.onversionchange?.(new Event('versionchange'));
+    expect(activeHandle.closed).toBe(true);
+    dbA.close();
+    dbB.close();
   });
 });

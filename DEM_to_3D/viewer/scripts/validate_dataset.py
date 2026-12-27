@@ -241,7 +241,7 @@ def main(prepare: bool = False, manifest_path: Path | None = None) -> None:
         if error := check_asset(packet_path, packet):
             fail(error)
         packet_data = json.loads(packet_path.read_text(encoding='utf-8'))
-        if 'crs' in packet_data and packet_data['crs'] != manifest['crs']:
+        if packet_data.get('crs', 'EPSG:32648') != manifest['crs']:
             fail('workspace CRS mismatch')
         assets['workspace'] = packet_path
 

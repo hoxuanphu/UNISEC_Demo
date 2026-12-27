@@ -98,6 +98,7 @@ jobs:
           python scripts/check_geodata_workspace.py --url http://127.0.0.1:5213
           python scripts/check_basemap_recovery.py --url http://127.0.0.1:5213
           python scripts/check_gis_draft_publish.py --url http://127.0.0.1:5213
+          python scripts/check_storage_migration.py --url http://127.0.0.1:5213
           python scripts/check_gis_workspace_review.py --url http://127.0.0.1:5213
           python scripts/check_gis_imagery_navigation.py --url http://127.0.0.1:5213
           python scripts/check_landslide_areas.py --url http://127.0.0.1:5213

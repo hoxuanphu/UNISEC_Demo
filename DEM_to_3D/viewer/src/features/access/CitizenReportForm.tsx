@@ -8,6 +8,7 @@ import { VoiceRecorder } from '../observations/VoiceRecorder';
 import type { FieldVoice } from '../observations/voice';
 import { PhotoPreview } from '../observations/PhotoPreview';
 import { UiIcon } from '../../shared/ui/UiIcon';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import { CameraCapture, canStreamCamera } from './CameraCapture';
 
 /** A native picker remains available when the browser cannot stream its camera. */
@@ -15,6 +16,8 @@ const nativeCapture = () => typeof window !== 'undefined' && window.matchMedia?.
 export function CitizenReportForm({
   locale,
   observer,
+  incidentVersion,
+  ownerId,
   locationControl,
   accuracy,
   active,
@@ -23,6 +26,8 @@ export function CitizenReportForm({
 }: {
   locale: Locale;
   observer: string;
+  incidentVersion?: string;
+  ownerId?: string;
   locationControl: ReactNode;
   accuracy: number | null;
   active: boolean;
@@ -30,6 +35,7 @@ export function CitizenReportForm({
   onPhotosChange: (photos: FieldPhoto[]) => void;
 }): JSX.Element {
   const t = translator(locale);
+  const { media } = useRepositories();
   const [photos, setPhotos] = useState<FieldPhoto[]>([]),
     [voice, setVoice] = useState<FieldVoice>(),
     [note, setNote] = useState(''),
@@ -81,7 +87,15 @@ export function CitizenReportForm({
     setError('');
     try {
       const added: FieldPhoto[] = [];
-      for (const f of files) added.push(await readFieldPhoto(f, capture));
+      for (const f of files) {
+        added.push(
+          await readFieldPhoto(f, capture, {
+            mediaRepo: media,
+            incidentVersion,
+            ownerId
+          })
+        );
+      }
       if (!alive.current) return;
       updatePhotos([...photos, ...added]);
     } catch {
@@ -256,6 +270,8 @@ export function CitizenReportForm({
           onChange={setVoice}
           onBusyChange={setVoiceBusy}
           locale={locale}
+          incidentVersion={incidentVersion}
+          ownerId={ownerId}
           active={active}
           disabled={busy}
         />

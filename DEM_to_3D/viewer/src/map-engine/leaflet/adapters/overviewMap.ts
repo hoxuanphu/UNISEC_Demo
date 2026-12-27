@@ -1,4 +1,4 @@
-import { roadGeographic, roadProjected } from '../../../geo/projection';
+import { createProjector } from '../../../geo/projection/projector';
 import {
   imagerySource,
   localMapSource,
@@ -19,11 +19,6 @@ import {
   type LeafletMouseEvent
 } from '../LeafletEngine';
 
-const latLng = (point: { x: number; y: number }) => {
-  const g = roadGeographic(point);
-  return leaflet.latLng(g.latitude, g.longitude);
-};
-
 export type OverviewMapOptions = {
   mainMap: LeafletMap | null;
   viewApi: ViewControls | null;
@@ -31,6 +26,7 @@ export type OverviewMapOptions = {
   area: ReadonlyArray<[number, number]>;
   contextPoints: ReadonlyArray<[number, number]>;
   basemapEnabled: boolean;
+  crs?: string;
   coverage?: MapRescueCoverage;
   getLayers: () => MapCoverageLayers;
   onNavigate?: (point: { x: number; y: number }) => void;
@@ -47,6 +43,11 @@ export function mountOverviewMap(
   dispose: () => void;
 } {
   let disposed = false;
+  const projector = createProjector(options.crs ?? 'EPSG:32648');
+  const latLng = (point: { x: number; y: number }) => {
+    const g = projector.toGeographic(point);
+    return leaflet.latLng(g.latitude, g.longitude);
+  };
   const main = options.mainMap;
   const viewApi = options.viewApi;
 
@@ -240,7 +241,7 @@ export function mountOverviewMap(
       stopCamera(main);
       main.panTo(main.unproject(main.project(at).add(offset)), { animate: false });
     } else {
-      options.onNavigate?.(roadProjected(at.lat, at.lng));
+      options.onNavigate?.(projector.toProjected(at.lat, at.lng));
     }
   };
 

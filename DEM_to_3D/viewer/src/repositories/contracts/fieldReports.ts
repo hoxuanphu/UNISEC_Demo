@@ -1,7 +1,7 @@
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { QueuedMutationResult, RecordStore, SaveResult, StrictMutationResult } from './types';
 
-export type OutboxEntryStatus = 'queued' | 'syncing' | 'stale-session' | 'failed';
+export type OutboxEntryStatus = 'queued' | 'syncing' | 'media-pending' | 'stale-session' | 'failed';
 
 export type ReportOutboxItem = {
   id: string;
@@ -14,6 +14,8 @@ export type ReportOutboxItem = {
   status: OutboxEntryStatus;
   record: GeometryRecord;
   mediaIds?: string[];
+  serverId?: string;
+  attachedMediaIds?: string[];
 };
 
 export type OutboxFlushSummary = {

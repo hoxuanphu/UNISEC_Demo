@@ -14,21 +14,25 @@ const files = new Map(
 type Import = { from: string; to: string; typeOnly: boolean };
 function importsOf(from: string, text: string): Import[] {
   const folder = from.split('/').slice(0, -1);
-  return [...text.matchAll(/^\s*(?:import|export)\s+(type\s)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map(
-    ([, type, name]) => {
-      if (!name.startsWith('.')) return { from, to: name, typeOnly: !!type };
-      const path = [...folder];
-      for (const part of name.split('/'))
-        if (part === '..') path.pop();
-        else if (part !== '.') path.push(part);
-      const base = path.join('/');
-      return {
-        from,
-        to: [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((item) => files.has(item)) ?? base,
-        typeOnly: !!type
-      };
-    }
-  );
+  const resolveTarget = (name: string) => {
+    if (!name.startsWith('.')) return name;
+    const path = [...folder];
+    for (const part of name.split('/'))
+      if (part === '..') path.pop();
+      else if (part !== '.') path.push(part);
+    const base = path.join('/');
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((item) => files.has(item)) ?? base;
+  };
+  const staticImports: Import[] = [
+    ...text.matchAll(/^\s*(?:import|export)\s+(type\s)?(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)
+  ].map(([, type, name]) => ({ from, to: resolveTarget(name), typeOnly: !!type }));
+  // Also capture dynamic import('...') and inline type import('...') expressions.
+  const dynamicImports: Import[] = [...text.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map(([, name]) => ({
+    from,
+    to: resolveTarget(name),
+    typeOnly: true
+  }));
+  return [...staticImports, ...dynamicImports];
 }
 const imports = [...files].flatMap(([path, text]) => importsOf(path, text));
 const under = (path: string, ...folders: string[]) => folders.some((folder) => path.startsWith(`${folder}/`));
@@ -52,7 +56,7 @@ describe('import directions', () => {
     const directThreeEngine = [...files].filter(
       ([path, text]) =>
         !under(path, 'map-engine/three') &&
-        (/\bnew\s+THREE\.WebGLRenderer\s*\(/.test(text) || /\bnew\s+ThreeMapControls\s*\(/.test(text))
+        (/\bnew\s+(?:THREE\.)?WebGLRenderer\s*\(/.test(text) || /\bnew\s+(?:Three)?MapControls\s*\(/.test(text))
     );
     expect(directThreeEngine.map(([path]) => path)).toEqual([]);
     // T11/T12 lock: map-engine must stay independent of app, components, features and repositories.
@@ -97,7 +101,9 @@ describe('import directions', () => {
   it('keeps data loading and shared code independent of features', () => {
     expect(
       broken(
-        (item) => under(item.from, 'data', 'shared', 'repositories') && under(item.to, 'app', 'components', 'features')
+        (item) =>
+          (under(item.from, 'data', 'shared', 'repositories') && under(item.to, 'app', 'components', 'features')) ||
+          (under(item.from, 'shared') && under(item.to, 'repositories'))
       )
     ).toEqual([]);
     const storageUrlOrApi = [...files].filter(

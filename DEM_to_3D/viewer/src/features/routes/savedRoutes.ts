@@ -4,7 +4,6 @@ import type { TravelMode } from '../../domain/roads/hybridRoutePlan';
 import type { GeometryRecord } from '../../geo/vector/types';
 import { validateGeometry } from '../../geo/vector/validateGeometry';
 import { roadGeographic, roadProjected } from '../../geo/projection';
-import { getDefaultDearDatabase, type DearLocalDatabase } from '../../repositories/local/database';
 
 export type RouteTravelMode = TravelMode;
 
@@ -170,23 +169,4 @@ export function savedRouteToSelections(meta: SavedRouteMeta): JourneySelection[]
 export function savedRouteProjectedPoints(record: GeometryRecord): Array<{ x: number; y: number }> {
   if (record.feature.geometry.type !== 'LineString') return [];
   return record.feature.geometry.coordinates.map(([lon, lat]) => roadProjected(lat, lon));
-}
-
-export async function saveRouteRecordAsync(
-  record: GeometryRecord,
-  db: DearLocalDatabase = getDefaultDearDatabase()
-): Promise<void> {
-  if (!savedRouteOf(record)) throw new Error('Invalid saved route record');
-  await db.transaction(['savedRoutes'], 'readwrite', async (tx) => {
-    await tx.store('savedRoutes').put(record as unknown as Record<string, unknown>);
-  });
-}
-
-export async function listSavedRoutesAsync(
-  db: DearLocalDatabase = getDefaultDearDatabase()
-): Promise<GeometryRecord[]> {
-  return db.transaction(['savedRoutes'], 'readonly', async (tx) => {
-    const all = await tx.store('savedRoutes').getAll<GeometryRecord>();
-    return all.filter((record) => savedRouteOf(record) !== null);
-  });
 }

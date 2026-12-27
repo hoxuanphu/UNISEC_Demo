@@ -44,13 +44,13 @@ export function createDrillPublicAlertsRepo(options: DrillPublicAlertsOptions = 
   };
 
   const tick = async () => {
+    timer = undefined;
     if (!listeners.size) return;
-    activeController = new AbortController();
-    await refresh(activeController.signal);
-    if (listeners.size && !activeController.signal.aborted) {
+    const controller = new AbortController();
+    activeController = controller;
+    await refresh(controller.signal);
+    if (listeners.size && !controller.signal.aborted && activeController === controller && timer === undefined) {
       timer = setTimeout(tick, pollIntervalMs);
-    } else {
-      timer = undefined;
     }
   };
 

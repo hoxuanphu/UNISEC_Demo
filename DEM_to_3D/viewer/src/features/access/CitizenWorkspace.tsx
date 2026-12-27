@@ -135,7 +135,8 @@ export function CitizenWorkspace({
   );
   // Keep the demo commune graph separate from published village access routes.
   const [roadMode, setRoadMode] = useState<'village' | 'journey' | 'local'>(hasLocalNetwork ? 'local' : 'village');
-  const local = useLocalNetwork(manifest?.roadNetwork?.url, gis.records);
+  const workspaceCrs = manifest?.crs ?? packet.crs;
+  const local = useLocalNetwork(manifest?.roadNetwork?.url, gis.records, workspaceCrs);
   const localPlaces = useMemo(
     () =>
       (local.network?.places ?? []).map((place) => ({
@@ -241,7 +242,11 @@ export function CitizenWorkspace({
     if (!drillEnabled || guidance.entry?.mode === 'hold') setWaiting(false);
   }, [guidance.entry?.id, guidance.entry?.mode]);
   // The commune's rescue teams, on the same timetable as the coordination map. Residents see teams only.
-  const presence = useResidentPresence(scope ? manifest?.residentPresence : undefined);
+  const presenceBounds = useMemo(
+    () => (packet.aoi?.points?.length ? { crs: workspaceCrs, aoiPoints: packet.aoi.points } : undefined),
+    [workspaceCrs, packet.aoi?.points]
+  );
+  const presence = useResidentPresence(scope ? manifest?.residentPresence : undefined, presenceBounds);
   const households = useMemo(
     () => (local.network && presence ? assessHouseholdAccess(local.network, presence.clusters) : []),
     [local.network, presence]
@@ -717,8 +722,10 @@ export function CitizenWorkspace({
       gis.add([record]);
       if (drillEnabled)
         void signals.send(record).then((result) => {
-          if (result !== 'saved')
-            setMessage(t('Đã lưu cục bộ. Chưa đồng bộ báo cáo.', 'Saved locally. Report not synced.'));
+          if (result !== 'saved') {
+            void signals.queue(record);
+            setMessage(t('Đã lưu cục bộ và xếp hàng chờ đồng bộ.', 'Saved locally and queued for sync.'));
+          }
         });
       gps.cancel();
       setOwnSelected(record.id);
@@ -1054,6 +1061,8 @@ export function CitizenWorkspace({
                 key={draftId}
                 locale={locale}
                 observer={identity.name}
+                incidentVersion={packet.datasetVersion}
+                ownerId={identity.id}
                 active={tab === 'report' && !mapOnMobile}
                 accuracy={accuracy}
                 onSave={submit}
@@ -1257,6 +1266,8 @@ export function CitizenWorkspace({
                                     record={record}
                                     key={record.id + o.updatedAt}
                                     locale={locale}
+                                    incidentVersion={packet.datasetVersion}
+                                    ownerId={identity.id}
                                     compact
                                     onSave={(value) =>
                                       gis.annotate(record.id, value, {

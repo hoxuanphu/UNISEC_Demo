@@ -577,10 +577,9 @@ export function ResponseWorkspace({
         })
       : [];
     const needsHold = !target.id.startsWith('household:') && !target.id.startsWith('report:');
-    const holdSaved =
-      needsHold && order && !rescueDispatch.busy ? await guidance.issue(target, null, identity.name) : 'saved';
     const result = await rescueDispatch.dispatchCustom(order, alternatives);
     if (result === 'ok') {
+      const holdSaved = needsHold ? await guidance.issue(target, null, identity.name) : 'saved';
       setLayers((previous) => (previous.route ? previous : { ...previous, route: true }));
       rescueApproaches.clear();
       roadJourney.setOpen(false);

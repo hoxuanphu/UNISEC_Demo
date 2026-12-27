@@ -1,5 +1,5 @@
 import type { DispatchOrder } from '../../../contracts/dispatch';
-import { roadGeographic } from '../../../geo/projection';
+import { createProjector } from '../../../geo/projection/projector';
 import { createLeafletEngine, leaflet } from '../LeafletEngine';
 
 type PositionFeed = {
@@ -13,10 +13,12 @@ export function mountMissionMap(
   options: {
     order: DispatchOrder;
     feed: PositionFeed | null;
+    crs?: string;
   }
 ): { dispose: () => void } {
+  const projector = createProjector(options.crs ?? 'EPSG:32648');
   const ll = (p: { x: number; y: number }): [number, number] => {
-    const g = roadGeographic(p);
+    const g = projector.toGeographic(p);
     return [g.latitude, g.longitude];
   };
   const engine = createLeafletEngine(container, { attributionControl: false });

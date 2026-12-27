@@ -263,13 +263,32 @@ describe('local multi-report outbox (T09)', () => {
     });
 
     const transport = createSimulatedFieldReportTransport();
-    // photo-pending-1 is not verified yet, so SOS still dispatches minimal payload (mediaIds: []) immediately.
+    // photo-pending-1 is not verified yet: minimal SOS sends immediately, retains row in media-pending for delayed attachment.
     const result = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport, {
       verifiedMediaIds: new Set<string>(),
       allowMinimalSos: true
     });
     expect(result.synced).toEqual(['sos-media']);
+    expect(transport.received).toHaveLength(1);
     expect(transport.received[0].mediaIds).toEqual([]);
+    const pendingAfterMinimal = await outbox.list('che-tao-v0.3', 'resident-a');
+    expect(pendingAfterMinimal).toHaveLength(1);
+    expect(pendingAfterMinimal[0].status).toBe('media-pending');
+
+    // Once photo-pending-1 finishes upload/verification, a subsequent flush attaches it idempotently and removes the row.
+    const attachResult = await outbox.flush('che-tao-v0.3', 'resident-a', 'sess-1', transport, {
+      verifiedMediaIds: new Set<string>(['photo-pending-1']),
+      allowMinimalSos: true
+    });
+    expect(attachResult.synced).toEqual(['sos-media']);
+    expect(transport.received).toHaveLength(1);
+    expect(transport.attachments).toHaveLength(1);
+    expect(transport.attachments[0]).toEqual({
+      serverId: transport.received[0].serverId,
+      mediaId: 'photo-pending-1',
+      idempotencyKey: 'sos:media-1:media:photo-pending-1'
+    });
+    expect(await outbox.list('che-tao-v0.3', 'resident-a')).toEqual([]);
 
     // Non-observation records (e.g. GIS polygon or operational mutations) are refused from outbox.
     const nonObs: GeometryRecord = {
@@ -307,7 +326,82 @@ describe('local multi-report outbox (T09)', () => {
     ).toBe('refused');
   });
 
-  it('migrates legacy dear.pending-sos.v1 into IndexedDB outbox without cross-owner reassignment', async () => {
+  it('prevents same-tab concurrent flush double-sends and protects renewed leases from stale failures', async () => {
+    let nowMs = 1_000;
+    const db = createMemoryDearDatabase();
+    const sameTab = createLocalOutbox({ db, tabId: 'tab-same', leaseMs: 10_000, now: () => nowMs });
+    const otherTab = createLocalOutbox({ db, tabId: 'tab-other', leaseMs: 10_000, now: () => nowMs });
+
+    await sameTab.enqueue({
+      id: 'sos-same',
+      idempotencyKey: 'sos:same',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:00:00Z',
+      record: makeSosRecord('sos-same', 'resident-a')
+    });
+
+    let releaseFirst!: () => void;
+    let sendCalls = 0;
+    const slowTransport = createSimulatedFieldReportTransport({
+      beforeSend: async () => {
+        sendCalls += 1;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+    });
+
+    const flush1 = sameTab.flush('che-tao-v0.3', 'resident-a', 'sess-1', slowTransport);
+    await new Promise((r) => setTimeout(r, 10));
+    // Second concurrent flush in the SAME tab must NOT steal the active lease or double-send.
+    const flush2 = await sameTab.flush('che-tao-v0.3', 'resident-a', 'sess-1', slowTransport);
+    expect(flush2.synced).toEqual([]);
+    expect(sendCalls).toBe(1);
+    releaseFirst();
+    expect((await flush1).synced).toEqual(['sos-same']);
+
+    // Stale expired-lease failure must NOT clobber a newer tab's active lease.
+    await sameTab.enqueue({
+      id: 'sos-expire',
+      idempotencyKey: 'sos:expire',
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a',
+      sessionId: 'sess-1',
+      createdAt: '2026-10-15T01:01:00Z',
+      record: makeSosRecord('sos-expire', 'resident-a')
+    });
+    let rejectStale!: (err: Error) => void;
+    const staleAttempt = sameTab.flush('che-tao-v0.3', 'resident-a', 'sess-1', {
+      send: () =>
+        new Promise((_, reject) => {
+          rejectStale = reject;
+        })
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    // Lease expires and otherTab acquires it and is in flight.
+    nowMs += 20_000;
+    let resolveOther!: () => void;
+    const otherAttempt = otherTab.flush('che-tao-v0.3', 'resident-a', 'sess-1', {
+      send: async () => {
+        await new Promise<void>((resolve) => {
+          resolveOther = resolve;
+        });
+        return { status: 'saved', serverId: 'srv-ok' };
+      }
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    // Stale tab now rejects — must NOT overwrite otherTab's syncing status or delete/corrupt it.
+    rejectStale(new Error('timeout'));
+    await staleAttempt;
+    const mid = await otherTab.list('che-tao-v0.3', 'resident-a');
+    expect(mid[0]?.status).toBe('syncing');
+    resolveOther();
+    expect((await otherAttempt).synced).toEqual(['sos-expire']);
+  });
+
+  it('migrates legacy dear.pending-sos.v1 once without resurrecting after sync or discard', async () => {
     const db = createMemoryDearDatabase();
     const storage = makeMemoryStorage();
     const record = makeSosRecord('legacy-sos-1', 'resident-a');
@@ -329,5 +423,18 @@ describe('local multi-report outbox (T09)', () => {
     expect(itemsA[0].id).toBe('legacy-sos-1');
     expect(itemsA[0].sessionId).toBe('sess-legacy');
     expect(await outbox.list('che-tao-v0.3', 'resident-b')).toEqual([]);
+
+    // After discarding or syncing, legacy storage remains untouched (no auto-delete),
+    // and re-running migration on reload must NOT re-enqueue the same legacy SOS.
+    await outbox.discard('legacy-sos-1');
+    expect(storage.getItem(storageKeys.pendingSOS('che-tao-v0.3', 'resident-a'))).not.toBeNull();
+    const migratedAgain = await migrateLegacyPendingSos({
+      db,
+      storage,
+      incidentVersion: 'che-tao-v0.3',
+      ownerId: 'resident-a'
+    });
+    expect(migratedAgain).toBe(0);
+    expect(await outbox.list('che-tao-v0.3', 'resident-a')).toEqual([]);
   });
 });

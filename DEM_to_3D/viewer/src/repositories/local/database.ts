@@ -71,22 +71,29 @@ function createMissingStores(db: IDBDatabase): void {
   }
 }
 
-function openIdbAtVersion(factory: IDBFactory, name: string, version: number): Promise<IDBDatabase> {
+function openIdbRaw(factory: IDBFactory, name: string, version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = factory.open(name, version);
+    const req = version === undefined ? factory.open(name) : factory.open(name, version);
     req.onupgradeneeded = () => createMissingStores(req.result);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
+    req.onblocked = () => reject(new Error('IndexedDB upgrade blocked by another open tab'));
   });
 }
 
-async function openIdb(factory: IDBFactory, name: string): Promise<IDBDatabase> {
-  const db = await openIdbAtVersion(factory, name, DEAR_DB_VERSION);
+async function openIdb(factory: IDBFactory, name: string, onVersionChange: () => void): Promise<IDBDatabase> {
+  let db = await openIdbRaw(factory, name);
   const missing = DEAR_STORES.some((storeName) => !db.objectStoreNames.contains(storeName));
-  if (!missing) return db;
-  const nextVersion = db.version + 1;
-  db.close();
-  return openIdbAtVersion(factory, name, nextVersion);
+  if (db.version < DEAR_DB_VERSION || missing) {
+    const nextVersion = Math.max(DEAR_DB_VERSION, db.version + 1);
+    db.close();
+    db = await openIdbRaw(factory, name, nextVersion);
+  }
+  db.onversionchange = () => {
+    db.close();
+    onVersionChange();
+  };
+  return db;
 }
 
 /** Browser IndexedDB implementation supporting real multi-store atomic transactions. */
@@ -95,9 +102,12 @@ export function openDearDatabase(options: { indexedDB?: IDBFactory; name?: strin
   if (!factory) return createMemoryDearDatabase();
   const dbName = options.name ?? DEAR_DB_NAME;
   let connection: Promise<IDBDatabase> | null = null;
+  const resetConnection = () => {
+    connection = null;
+  };
   const connect = () => {
     if (!connection) {
-      connection = openIdb(factory, dbName).catch((err) => {
+      connection = openIdb(factory, dbName, resetConnection).catch((err) => {
         connection = null;
         throw err;
       });

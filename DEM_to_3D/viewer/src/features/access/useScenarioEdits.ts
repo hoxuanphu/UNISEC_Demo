@@ -8,7 +8,13 @@ import {
   type ScenarioEdit
 } from '../../domain/response/scenarioEdits';
 import { roadHazardIds, roadsForHazard, sameLinks } from '../../domain/roads/roadHazards';
-import { publishedGisKey, readPublishedGis, writePublishedEdits } from '../geodata/publishedGis';
+import {
+  publishedGisKey,
+  readPublishedGis,
+  readPublishedGisAsync,
+  subscribeGisSync,
+  writePublishedEdits
+} from '../geodata/publishedGis';
 import type { DemoIdentity } from './demoSession';
 
 export function useScenarioEdits(
@@ -33,17 +39,35 @@ export function useScenarioEdits(
     currentEdits.current = restored;
     setEdits(restored);
   }, [version]);
-  // Another tab may record edits too; keep this tab's view of the log current.
+  // Another tab may record edits too (via localStorage or IndexedDB BroadcastChannel); keep this tab's log current.
   useEffect(() => {
     if (options.draft) return;
-    const sync = (event: StorageEvent) => {
+    let active = true;
+    const syncLegacy = (event: StorageEvent) => {
       if (event.key !== publishedGisKey) return;
       const restored = restore();
       currentEdits.current = restored;
       setEdits(restored);
     };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    const syncIdb = () => {
+      void readPublishedGisAsync()
+        .then((snapshot) => {
+          if (!active) return;
+          const raw = snapshot.scenarios[version] ?? [];
+          const restored = Array.isArray(raw) ? raw.filter(validEdit) : [];
+          currentEdits.current = restored;
+          setEdits(restored);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener('storage', syncLegacy);
+    const unsubIdb = subscribeGisSync(syncIdb);
+    syncIdb();
+    return () => {
+      active = false;
+      window.removeEventListener('storage', syncLegacy);
+      unsubIdb();
+    };
   }, [version, options.draft]);
   const edited = useMemo(() => (packet ? applyScenarioEdits(packet, edits) : null), [packet, edits]);
   const persist = (next: ScenarioEdit[]) => {

@@ -91,7 +91,11 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   );
   const { error: legacyQueueError } = useRecord(legacyPendingStore);
 
-  const outboxRef = useRef(createLocalOutbox());
+  const outboxRef = useRef<ReturnType<typeof createLocalOutbox> | null>(null);
+  const getOutbox = useCallback(() => {
+    if (!outboxRef.current) outboxRef.current = createLocalOutbox();
+    return outboxRef.current;
+  }, []);
   const [pendingItems, setPendingItems] = useState<ReportOutboxItem[]>([]);
   const [outboxError, setOutboxError] = useState(false);
 
@@ -101,13 +105,13 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       return;
     }
     try {
-      const items = await outboxRef.current.list(version, owner);
+      const items = await getOutbox().list(version, owner);
       setPendingItems(items);
       setOutboxError(false);
     } catch {
       setOutboxError(true);
     }
-  }, [isDrill, owner, version]);
+  }, [isDrill, owner, version, getOutbox]);
 
   useEffect(() => {
     if (!isDrill || !owner || !version) {
@@ -120,14 +124,14 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       .catch(() => {
         if (active) setOutboxError(true);
       });
-    const unsubscribe = outboxRef.current.subscribe(() => {
+    const unsubscribe = getOutbox().subscribe(() => {
       if (active) void refreshOutbox();
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [isDrill, owner, version, refreshOutbox]);
+  }, [isDrill, owner, version, refreshOutbox, getOutbox]);
 
   const staleItems = useMemo(
     () => (session ? pendingItems.filter((item) => item.sessionId !== session) : []),
@@ -141,9 +145,9 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   const queue = useCallback(
     async (report: GeometryRecord): Promise<QueuedMutationResult> => {
       if (!session || !owner) return 'refused';
-      const result = await outboxRef.current.enqueue({
+      const result = await getOutbox().enqueue({
         id: report.id,
-        idempotencyKey: `sos:${report.id}`,
+        idempotencyKey: `report:${report.id}`,
         incidentVersion: version,
         ownerId: owner,
         sessionId: session,
@@ -153,31 +157,31 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       await refreshOutbox();
       return result;
     },
-    [session, owner, version, refreshOutbox]
+    [session, owner, version, refreshOutbox, getOutbox]
   );
 
   const discard = useCallback(
     async (id?: string) => {
       if (id) {
-        await outboxRef.current.discard(id);
+        await getOutbox().discard(id);
       } else {
         const targets = staleItems.length ? staleItems : pendingItems;
-        for (const item of targets) await outboxRef.current.discard(item.id);
+        for (const item of targets) await getOutbox().discard(item.id);
         await legacyPendingStore.clear();
       }
       await refreshOutbox();
     },
-    [staleItems, pendingItems, legacyPendingStore, refreshOutbox]
+    [staleItems, pendingItems, legacyPendingStore, refreshOutbox, getOutbox]
   );
 
   const reconcile = useCallback(
     async (id: string) => {
       if (!session) return 'refused' as const;
-      const res = await outboxRef.current.reconcileStale(id, session);
+      const res = await getOutbox().reconcileStale(id, session);
       await refreshOutbox();
       return res;
     },
-    [session, refreshOutbox]
+    [session, refreshOutbox, getOutbox]
   );
 
   useEffect(() => {
@@ -186,7 +190,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     let timer: number | undefined;
     const retry = async () => {
       if (stopped || connection.sessionId() !== session) return;
-      const summary = await outboxRef.current.flush(version, owner, session, {
+      const summary = await getOutbox().flush(version, owner, session, {
         async send(payload) {
           const status = await send(payload.record);
           return { status };
@@ -203,7 +207,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       stopped = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [isDrill, online, owner, session, activePending.length, version, send, connection, refreshOutbox]);
+  }, [isDrill, online, owner, session, activePending.length, version, send, connection, refreshOutbox, getOutbox]);
 
   const pending = pendingItems[0] ?? null;
   const previousSession = staleItems.length > 0;

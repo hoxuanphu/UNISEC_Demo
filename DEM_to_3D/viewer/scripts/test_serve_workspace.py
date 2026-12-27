@@ -68,6 +68,63 @@ class SnapshotApiTests(unittest.TestCase):
                     with self.assertRaises(HTTPError) as denied:
                         save('dear.demo-session.v1')
                     self.assertEqual(denied.exception.code,400)
+
+                    # Resident hold guidance written after dispatch must NOT invalidate a team's rescue-order response
+                    # that already observed the dispatch revision, whereas a new signal/hazard MUST return 409.
+                    after_order = json.load(urlopen(url))
+                    order_rev = after_order['revision']
+                    order_ver = after_order['records'][key]['version']
+                    guidance_res = json.load(urlopen(Request(
+                        url,
+                        data=json.dumps({
+                            'session': initial['session'],
+                            'revision': order_rev,
+                            'key': 'dear.resident-guidance.v1:example',
+                            'version': 0,
+                            'value': '[]'
+                        }).encode(),
+                        headers={'Content-Type': 'application/json'}
+                    )))
+                    self.assertGreater(guidance_res['revision'], order_rev)
+                    # Team accepts using order_rev (pre-guidance) — must succeed (200).
+                    accepted = json.load(urlopen(Request(
+                        url,
+                        data=json.dumps({
+                            'session': initial['session'],
+                            'revision': order_rev,
+                            'key': key,
+                            'version': order_ver,
+                            'value': '["accepted"]'
+                        }).encode(),
+                        headers={'Content-Type': 'application/json'}
+                    )))
+                    self.assertEqual(accepted['records'][key]['version'], order_ver + 1)
+                    # A new hazard signal bumps hazardRevision and MUST reject stale rescue-order writes with 409.
+                    after_accept_rev = accepted['revision']
+                    urlopen(Request(
+                        url,
+                        data=json.dumps({
+                            'session': initial['session'],
+                            'revision': after_accept_rev,
+                            'key': 'dear.signals.v1:v1',
+                            'version': 0,
+                            'value': '[]'
+                        }).encode(),
+                        headers={'Content-Type': 'application/json'}
+                    ))
+                    with self.assertRaises(HTTPError) as hazard_stale:
+                        urlopen(Request(
+                            url,
+                            data=json.dumps({
+                                'session': initial['session'],
+                                'revision': after_accept_rev,
+                                'key': key,
+                                'version': order_ver + 1,
+                                'value': '["contact"]'
+                            }).encode(),
+                            headers={'Content-Type': 'application/json'}
+                        ))
+                    self.assertEqual(hazard_stale.exception.code, 409)
                 finally:
                     server.shutdown()
                     thread.join()

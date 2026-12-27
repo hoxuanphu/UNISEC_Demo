@@ -41,7 +41,7 @@ def create_server(directory=DEFAULT_DIST, host='127.0.0.1', port=5212, offline=F
     if drill and (offline or host not in ('localhost','127.0.0.1')):
         raise ValueError('Drill mode requires the local online server')
     lock = threading.Lock()
-    state = {'session': uuid.uuid4().hex, 'revision': 0, 'records': {}}
+    state = {'session': uuid.uuid4().hex, 'revision': 0, 'hazardRevision': 0, 'records': {}}
     drill_keys = re.compile(r'dear\.(rescue-order|resident-guidance|response-work|scenario-revision|signals)\.v1:[a-zA-Z0-9_.:-]{1,150}')
 
     def public_summary():
@@ -94,12 +94,19 @@ def create_server(directory=DEFAULT_DIST, host='127.0.0.1', port=5212, offline=F
                     version = records.get(key, {}).get('version', 0)
                     if key not in records and len(records) >= 16:
                         raise ValueError()
-                    stale_route = key.startswith('dear.rescue-order.') and message.get('revision') != state['revision']
+                    req_rev = message.get('revision')
+                    stale_route = key.startswith('dear.rescue-order.') and (
+                        not isinstance(req_rev, int)
+                        or req_rev < state['hazardRevision']
+                        or req_rev > state['revision']
+                    )
                     if stale_route or message['session'] != state['session'] or message['version'] != version:
                         status = 409
                     else:
                         records[key] = {'version': version+1, 'value': value}
                         state['revision'] += 1
+                        if not key.startswith('dear.resident-guidance.'):
+                            state['hazardRevision'] = state['revision']
                         status = 200
                     payload = json.dumps(state, ensure_ascii=False).encode()
             except (KeyError, TypeError, ValueError, RecursionError):

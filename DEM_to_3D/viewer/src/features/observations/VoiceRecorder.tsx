@@ -3,10 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { readFieldVoice, voiceFileDuration, voiceLimit, type FieldVoice } from './voice';
 import { VoicePlayback } from './VoicePlayback';
 import { UiIcon } from '../../shared/ui/UiIcon';
+import { useRepositories } from '../../repositories/RepositoryContext';
 export function VoiceRecorder({
   voice,
   onChange,
   locale,
+  incidentVersion,
+  ownerId,
   active = true,
   disabled = false,
   onBusyChange
@@ -14,11 +17,14 @@ export function VoiceRecorder({
   voice?: FieldVoice;
   onChange: (value: FieldVoice | undefined) => void;
   locale: 'vi' | 'en';
+  incidentVersion?: string;
+  ownerId?: string;
   active?: boolean;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }): JSX.Element {
   const t = translator(locale);
+  const { media } = useRepositories();
   const [state, setState] = useState<'idle' | 'permission' | 'recording' | 'saving'>('idle'),
     [seconds, setSeconds] = useState(0),
     [error, setError] = useState('');
@@ -110,7 +116,8 @@ export function VoiceRecorder({
           if (failed) throw new Error('size');
           const value = await readFieldVoice(
             new Blob(chunks, { type: r.mimeType }),
-            Math.min(voiceLimit.seconds, (performance.now() - began) / 1000)
+            Math.min(voiceLimit.seconds, (performance.now() - began) / 1000),
+            { mediaRepo: media, incidentVersion, ownerId }
           );
           if (alive.current && id === version.current) onChange(value);
         } catch {
@@ -152,7 +159,7 @@ export function VoiceRecorder({
       const abort = new AbortController();
       fileAbort.current = abort;
       const duration = await voiceFileDuration(file, abort.signal);
-      const value = await readFieldVoice(file, duration);
+      const value = await readFieldVoice(file, duration, { mediaRepo: media, incidentVersion, ownerId });
       if (alive.current && id === version.current) onChange(value);
     } catch {
       if (alive.current && id === version.current)

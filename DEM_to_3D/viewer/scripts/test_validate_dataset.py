@@ -202,6 +202,15 @@ class PreparedDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'CRS'):
             self.run_validator()
 
+        # Restore valid network, then pair v2 EPSG:32649 manifest with v1 packet omitting 'crs' (implicitly EPSG:32648).
+        (folder / 'local-network.json').write_bytes(net_bytes)
+        self.manifest['roadNetwork'].update(byteLength=len(net_bytes), sha256=hashlib.sha256(net_bytes).hexdigest())
+        v1_packet = json.dumps({'schemaVersion': 1, 'incident': {'id': 'fixture'}}).encode()
+        (folder / 'incident.json').write_bytes(v1_packet)
+        self.manifest['workspace'].update(byteLength=len(v1_packet), sha256=hashlib.sha256(v1_packet).hexdigest())
+        with self.assertRaisesRegex(SystemExit, 'workspace CRS mismatch'):
+            self.run_validator()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,4 +1,4 @@
-import { roadGeographic } from '../../../geo/projection';
+import { createProjector } from '../../../geo/projection/projector';
 import type { Hazard, Locale, RoadSegment } from '../../../types/dear';
 import { createLeafletEngine, leaflet } from '../LeafletEngine';
 
@@ -16,15 +16,17 @@ export function mountPublicAlertsMap(
     hazards: readonly Hazard[];
     aoiPoints: ReadonlyArray<{ x: number; y: number }>;
     locale: Locale;
+    crs?: string;
   }
 ): {
   setWarnings: (warnings: readonly PublicWarningPin[], locale: Locale) => void;
   dispose: () => void;
 } {
+  const projector = createProjector(options.crs ?? 'EPSG:32648');
   const engine = createLeafletEngine(container, { attributionControl: false });
   const { map } = engine;
   const ll = (point: { x: number; y: number }): [number, number] => {
-    const p = roadGeographic(point);
+    const p = projector.toGeographic(point);
     return [p.latitude, p.longitude];
   };
   for (const r of options.roads) {
