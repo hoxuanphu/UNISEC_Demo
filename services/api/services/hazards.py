@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from services.api.auth.rbac import IncidentActor
 from services.api.auth.tokens import format_utc, utc_now
+from services.api.geo.projection import normalize_projected_crs, project_to_crs
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -74,7 +75,11 @@ def _extract_positions(value: Any, out: list[tuple[float, float]]) -> bool:
         ):
             lon = float(value[0])
             lat = float(value[1])
-            if not (math.isfinite(lon) and math.isfinite(lat)):
+            if (
+                not (math.isfinite(lon) and math.isfinite(lat))
+                or abs(lon) > 180.0
+                or abs(lat) > 90.0
+            ):
                 return False
             out.append((lon, lat))
             return True
@@ -85,7 +90,10 @@ def _extract_positions(value: Any, out: list[tuple[float, float]]) -> bool:
     return False
 
 
-def _geom_bbox_from_json(raw_geojson: str | None) -> tuple[float, float, float, float] | None:
+def _projected_route_bbox_from_json(
+    raw_geojson: str | None,
+    crs: str,
+) -> tuple[float, float, float, float] | None:
     if not raw_geojson:
         return None
     try:
@@ -110,13 +118,18 @@ def _geom_bbox_from_json(raw_geojson: str | None) -> tuple[float, float, float, 
             return None
     if not positions:
         return None
-    lons = [p[0] for p in positions]
-    lats = [p[1] for p in positions]
-    return (min(lons), min(lats), max(lons), max(lats))
+    try:
+        projected = [project_to_crs(lon, lat, crs) for lon, lat in positions]
+    except ValidationError:
+        return None
+    xs = [p[0] for p in projected]
+    ys = [p[1] for p in projected]
+    return (min(xs), min(ys), max(xs), max(ys))
 
 
-def _expand_bbox_meters(
+def _project_bbox_with_buffer_m(
     bbox: tuple[float, float, float, float],
+    crs: str,
     buffer_m: float,
 ) -> tuple[float, float, float, float] | None:
     if len(bbox) != 4:
@@ -126,18 +139,27 @@ def _expand_bbox_meters(
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in vals):
         return None
     min_lon_f, min_lat_f, max_lon_f, max_lat_f = (float(v) for v in vals)
+    if abs(min_lon_f) > 180.0 or abs(max_lon_f) > 180.0 or abs(min_lat_f) > 90.0 or abs(max_lat_f) > 90.0:
+        return None
     if min_lon_f > max_lon_f or min_lat_f > max_lat_f:
         return None
-    # Conservative buffer factor so bbox pre-check never misses a projected-meter overlap.
-    pad_m = max(buffer_m, DEFAULT_BUFFER_M) * 1.25
-    max_abs_lat = min(89.9, max(abs(min_lat_f), abs(max_lat_f)))
-    lat_pad = pad_m / 110_574.0
-    lon_pad = pad_m / max(10_000.0, 111_320.0 * math.cos(math.radians(max_abs_lat)))
+    try:
+        norm_crs = normalize_projected_crs(crs)
+        corners = [
+            project_to_crs(min_lon_f, min_lat_f, norm_crs),
+            project_to_crs(max_lon_f, min_lat_f, norm_crs),
+            project_to_crs(max_lon_f, max_lat_f, norm_crs),
+            project_to_crs(min_lon_f, max_lat_f, norm_crs),
+        ]
+    except ValidationError:
+        return None
+    xs = [pt[0] for pt in corners]
+    ys = [pt[1] for pt in corners]
     return (
-        min_lon_f - lon_pad,
-        min_lat_f - lat_pad,
-        max_lon_f + lon_pad,
-        max_lat_f + lat_pad,
+        min(xs) - buffer_m,
+        min(ys) - buffer_m,
+        max(xs) + buffer_m,
+        max(ys) + buffer_m,
     )
 
 
@@ -153,27 +175,38 @@ def _order_affected_by_hazard(
     *,
     order_id: str,
     chosen_option_id: str | None,
+    crs: str,
     road_ids: set[str],
-    expanded_bbox: tuple[float, float, float, float] | None,
+    expanded_projected_bbox: tuple[float, float, float, float] | None,
 ) -> bool:
     if chosen_option_id is not None:
-        options = tx.fetchall(
+        chosen = tx.fetchone(
             """
-            SELECT id, route_geom_geojson
+            SELECT id
             FROM dispatch_options
             WHERE id = ? AND order_id = ?
             """,
             (chosen_option_id, order_id),
         )
-        if not options:
+        if chosen is None:
             # Fail closed: cannot resolve chosen option.
             return True
+        options = tx.fetchall(
+            """
+            SELECT id, route_geom_geojson
+            FROM dispatch_options
+            WHERE order_id = ? AND (id = ? OR direction = 'return')
+            ORDER BY id ASC
+            """,
+            (order_id, chosen_option_id),
+        )
     else:
         options = tx.fetchall(
             """
             SELECT id, route_geom_geojson
             FROM dispatch_options
             WHERE order_id = ?
+            ORDER BY id ASC
             """,
             (order_id,),
         )
@@ -195,12 +228,12 @@ def _order_affected_by_hazard(
             if opt_road_ids & road_ids:
                 return True
 
-        if expanded_bbox is not None:
-            route_bbox = _geom_bbox_from_json(opt["route_geom_geojson"])
+        if expanded_projected_bbox is not None:
+            route_bbox = _projected_route_bbox_from_json(opt["route_geom_geojson"], crs)
             if route_bbox is None:
-                # Fail closed: unparseable route geometry.
+                # Fail closed: unparseable, out-of-range, or unprojectable route geometry.
                 return True
-            if _bboxes_overlap(route_bbox, expanded_bbox):
+            if _bboxes_overlap(route_bbox, expanded_projected_bbox):
                 return True
 
     return False
@@ -229,13 +262,14 @@ def apply_confirmed_hazard_change(
         raise NotFoundError(f"Incident {incident_id!r} not found")
 
     inc_row = tx.fetchone(
-        "SELECT hazard_revision, safety_policy_json FROM incidents WHERE id = ?",
+        "SELECT hazard_revision, default_crs, safety_policy_json FROM incidents WHERE id = ?",
         (incident_id,),
     )
     if inc_row is None:
         raise NotFoundError(f"Incident {incident_id!r} not found")
 
     new_hazard_revision = int(inc_row["hazard_revision"])
+    incident_crs = str(inc_row["default_crs"])
     buffer_m = DEFAULT_BUFFER_M
     try:
         policy = json.loads(inc_row["safety_policy_json"] or "{}")
@@ -253,10 +287,14 @@ def apply_confirmed_hazard_change(
 
     indeterminate = affected_road_ids is None and affected_landslide_bbox is None
     road_ids: set[str] = set(affected_road_ids) if affected_road_ids else set()
-    expanded_bbox: tuple[float, float, float, float] | None = None
+    expanded_projected_bbox: tuple[float, float, float, float] | None = None
     if affected_landslide_bbox is not None:
-        expanded_bbox = _expand_bbox_meters(affected_landslide_bbox, buffer_m)
-        if expanded_bbox is None:
+        expanded_projected_bbox = _project_bbox_with_buffer_m(
+            affected_landslide_bbox,
+            incident_crs,
+            buffer_m,
+        )
+        if expanded_projected_bbox is None:
             indeterminate = True
 
     orders = tx.fetchall(
@@ -281,8 +319,9 @@ def apply_confirmed_hazard_change(
                 tx,
                 order_id=order_id,
                 chosen_option_id=order["chosen_option_id"],
+                crs=incident_crs,
                 road_ids=road_ids,
-                expanded_bbox=expanded_bbox,
+                expanded_projected_bbox=expanded_projected_bbox,
             )
         if not should_suspend:
             continue

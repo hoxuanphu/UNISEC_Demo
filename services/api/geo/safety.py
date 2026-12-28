@@ -400,7 +400,7 @@ def validate_dispatch_option(
             polys, custom_buf = _extract_projected_polygons(entry, norm_crs)
         except ValidationError as exc:
             return SafetyValidationResult(ok=False, reason=f"invalid landslide polygon: {exc}")
-        buf_m = default_buffer_m if custom_buf is None else custom_buf
+        buf_m = default_buffer_m if custom_buf is None else max(default_buffer_m, custom_buf)
         for poly in polys:
             projected_hazards.append((poly, buf_m))
 
