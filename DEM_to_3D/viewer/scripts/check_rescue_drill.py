@@ -98,8 +98,40 @@ def run(chrome):
             expect(team.locator('.drill-team')).to_contain_text('Suspended',timeout=10000)
             expect(admin.locator('.rescue-invalid')).to_be_visible(timeout=10000)
             expect(public.locator('.drill-public')).to_contain_text('1 hazard reports',timeout=10000)
+
+            # FE-F05 regression: offline:true in workspace-config.json must block all /api/drill polling even with ?drill=1.
+            offline_ctx = browser.new_context(viewport={'width': 1440, 'height': 960})
+            drill_hits = []
+            def route_offline(route):
+                url_req = route.request.url
+                if '/api/drill' in url_req:
+                    drill_hits.append(url_req)
+                    route.abort()
+                elif url_req.endswith('/workspace-config.json'):
+                    route.fulfill(
+                        status=200,
+                        content_type='application/json',
+                        body=json.dumps({
+                            'dataSource': 'prepared',
+                            'offline': True,
+                            'manifestUrl': '/scenarios/che-tao/v0.3/manifest.json'
+                        })
+                    )
+                elif url_req.startswith((base + '/', 'blob:', 'data:')):
+                    route.continue_()
+                else:
+                    route.abort()
+            offline_ctx.route('**/*', route_offline)
+            offline_page = offline_ctx.new_page()
+            offline_page.on('pageerror', lambda error: errors.append(str(error)))
+            offline_page.goto(base + '/?map=2d&lang=en&drill=1&demoRole=manager')
+            expect(offline_page.locator('.map-pin:visible').first).to_be_visible(timeout=30000)
+            offline_page.wait_for_timeout(2500)
+            assert not drill_hits, f'FE-F05 regression: offline config still polled Drill: {drill_hits}'
+            offline_ctx.close()
+
             assert not errors, errors
-            print('Drill passed: public summary, SOS, route, order, acceptance, reconnect, contact and handover in four independent profiles.')
+            print('Drill passed: public summary, SOS, route, order, acceptance, reconnect, contact, handover and FE-F05 offline guard.')
         finally:
             browser.close()
             server.shutdown()
