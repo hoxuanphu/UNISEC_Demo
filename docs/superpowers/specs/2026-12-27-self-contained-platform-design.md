@@ -1,6 +1,6 @@
 # Thiết kế nền tảng tự chủ (Self-Contained Monorepo) cho DEAR
 
-Ngày lập: 2026-12-27 · Trạng thái: Chờ duyệt trước khi lập kế hoạch triển khai (`writing-plans`)  
+Ngày lập: 2026-12-27 · Trạng thái: Đã triển khai và nghiệm thu Chặng 1 (T13–T14, SQLite + Disk + API Client); Chặng 2 (PostGIS + S3) giữ cho đợt nâng cấp tiếp theo  
 Tham chiếu chính: [Kiến trúc ba phân hệ](../../architecture/architecture-blueprint.md)
 
 ## 1. Mục đích và bối cảnh (Intent & Why)
