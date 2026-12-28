@@ -7,12 +7,14 @@ from pydantic import BaseModel
 from services.api.auth.dependencies import (
     get_current_actor,
     get_media,
+    get_outbox_broker,
     get_storage,
     require_incident_permission,
 )
 from services.api.auth.rbac import Actor, IncidentActor
 from services.api.services import hazards as hazards_service
 from services.api.services import incidents as incidents_service
+from services.api.services.outbox import OutboxBroker
 from services.api.storage.base import MediaStorage, StorageBackend
 
 router = APIRouter(prefix="/api/v1", tags=["incidents"])
@@ -85,6 +87,7 @@ def publish_revision(
     incident_actor: IncidentActor = Depends(require_incident_permission("revision:publish")),
     storage: StorageBackend = Depends(get_storage),
     media: MediaStorage = Depends(get_media),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict:
     return incidents_service.publish_revision(
         storage,
@@ -92,6 +95,7 @@ def publish_revision(
         incident_actor=incident_actor,
         expected_hazard_revision=body.expectedHazardRevision,
         note=body.note,
+        outbox_broker=outbox_broker,
     )
 
 
@@ -144,6 +148,7 @@ def create_road_assessment(
     body: CreateRoadAssessmentRequest,
     incident_actor: IncidentActor = Depends(require_incident_permission("road:assess")),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict:
     return hazards_service.create_road_assessment(
         storage,
@@ -155,4 +160,5 @@ def create_road_assessment(
         observed_at=body.observedAt,
         note=body.note,
         revision_id=body.revisionId,
+        outbox_broker=outbox_broker,
     )

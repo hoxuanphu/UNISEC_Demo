@@ -8,11 +8,13 @@ from pydantic import BaseModel, StrictInt
 
 from services.api.auth.dependencies import (
     get_current_actor,
+    get_outbox_broker,
     get_storage,
     require_incident_permission,
 )
 from services.api.auth.rbac import Actor, IncidentActor
 from services.api.services import gis as gis_service
+from services.api.services.outbox import OutboxBroker
 from services.api.storage.base import StorageBackend, ValidationError
 
 router = APIRouter(prefix="/api/v1", tags=["gis"])
@@ -96,6 +98,7 @@ def create_landslide(
     body: CreateLandslideRequest,
     incident_actor: IncidentActor = Depends(require_incident_permission("landslide:write")),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict[str, Any]:
     return gis_service.create_landslide(
         storage,
@@ -110,6 +113,7 @@ def create_landslide(
         geom=body.geom,
         submission_ids=body.submissionIds,
         road_links=[link.model_dump() for link in body.roadLinks] if body.roadLinks is not None else None,
+        outbox_broker=outbox_broker,
     )
 
 
@@ -119,6 +123,7 @@ def update_landslide(
     body: UpdateLandslideRequest,
     actor: Actor = Depends(get_current_actor),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict[str, Any]:
     updates = body.model_dump(exclude={"ifVersion"}, exclude_unset=True)
     return gis_service.update_landslide(
@@ -128,6 +133,7 @@ def update_landslide(
         if_version=body.ifVersion,
         updates=updates,
         provided_fields=set(body.model_fields_set) - {"ifVersion"},
+        outbox_broker=outbox_broker,
     )
 
 
@@ -138,6 +144,7 @@ def delete_landslide(
     body: DeleteLandslideRequest | None = Body(default=None),
     actor: Actor = Depends(get_current_actor),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict[str, Any]:
     body_version = body.ifVersion if body is not None else None
     if if_version_query is not None and body_version is not None and if_version_query != body_version:
@@ -150,6 +157,7 @@ def delete_landslide(
         actor=actor,
         landslide_id=landslide_id,
         if_version=resolved_version,
+        outbox_broker=outbox_broker,
     )
 
 
@@ -218,6 +226,7 @@ def publish_gis_bundle(
     body: GisPublicationRequest,
     incident_actor: IncidentActor = Depends(require_incident_permission("gis:publish")),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict[str, Any]:
     return gis_service.publish_gis_bundle(
         storage,
@@ -226,4 +235,5 @@ def publish_gis_bundle(
         layers=[layer.model_dump() for layer in body.layers],
         saved_routes=[route.model_dump() for route in body.savedRoutes],
         scenario_edits=body.scenarioEdits,
+        outbox_broker=outbox_broker,
     )

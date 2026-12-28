@@ -15,6 +15,7 @@ from services.api.auth.rbac import (
 )
 from services.api.auth.tokens import format_utc, utc_now
 from services.api.config import ApiSettings
+from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -138,29 +139,14 @@ def _append_outbox_event(
     event_type: str,
     payload: dict[str, Any],
     published_at: str,
-) -> int:
-    cursor_row = tx.fetchone(
-        "SELECT COALESCE(MAX(cursor), 0) + 1 AS next_cursor FROM outbox_events WHERE incident_id = ?",
-        (incident_id,),
+) -> OutboxEvent:
+    return append_event(
+        tx,
+        incident_id,
+        event_type,
+        payload,
+        published_at=published_at,
     )
-    cursor = int(cursor_row["next_cursor"])
-    tx.execute(
-        """
-        INSERT INTO outbox_events (
-            event_id, incident_id, cursor, event_type, payload, published_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (
-            f"evt-{uuid4().hex}",
-            incident_id,
-            cursor,
-            event_type,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            published_at,
-        ),
-    )
-    return cursor
 
 
 def _verify_attachable_media(
@@ -325,6 +311,7 @@ def create_submission(
     geom: dict[str, Any],
     media_ids: list[str] | None = None,
     extra: dict[str, Any] | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Idempotently persist a field submission and emit submission.created without altering hazard_revision."""
     clean_key = _require_non_empty_str(idempotency_key, "idempotencyKey")
@@ -441,7 +428,7 @@ def create_submission(
 
         # Product rule §5.4.2: unreviewed submissions NEVER bump incidents.hazard_revision
         # or suspend active dispatch orders.
-        _append_outbox_event(
+        created_event = _append_outbox_event(
             tx,
             incident_id=incident_id,
             event_type="submission.created",
@@ -486,6 +473,9 @@ def create_submission(
             payload_hash=payload_hash,
             response=response,
         )
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit([created_event])
 
     return response, True
 
@@ -747,6 +737,7 @@ def review_submission(
     status: str,
     note: str | None,
     if_version: int,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     """Review a submission with optimistic version locking and atomic review/outbox/audit logging."""
     if status not in VALID_REVIEW_STATUSES:
@@ -812,13 +803,14 @@ def review_submission(
                 now_iso,
             ),
         )
-        _append_outbox_event(
+        reviewed_event = _append_outbox_event(
             tx,
             incident_id=incident_id,
             event_type="submission.reviewed",
             payload={
                 "submissionId": submission_id,
                 "incidentId": incident_id,
+                "authorId": row["author_id"],
                 "fromStatus": from_status,
                 "toStatus": status,
                 "version": new_version,
@@ -840,5 +832,8 @@ def review_submission(
         updated = _serialize_submission_row(row, media_map.get(submission_id, []), redact_author=False)
         updated["reviewStatus"] = status
         updated["version"] = new_version
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit([reviewed_event])
 
     return updated

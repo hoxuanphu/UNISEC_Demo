@@ -25,6 +25,10 @@ def get_media(request: Request) -> MediaStorage:
     return request.app.state.media
 
 
+def get_outbox_broker(request: Request):
+    return request.app.state.outbox_broker
+
+
 def _load_actor_from_token(
     token: str,
     settings: ApiSettings,

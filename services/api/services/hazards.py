@@ -9,6 +9,7 @@ from uuid import uuid4
 from services.api.auth.rbac import IncidentActor
 from services.api.auth.tokens import format_utc, utc_now
 from services.api.geo.projection import normalize_projected_crs, project_to_crs
+from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -30,6 +31,7 @@ class HazardChangeResult:
     incident_id: str
     hazard_revision: int
     suspended_order_ids: tuple[str, ...]
+    emitted_events: tuple[OutboxEvent, ...] = ()
 
 
 def _append_outbox_event(
@@ -39,29 +41,14 @@ def _append_outbox_event(
     event_type: str,
     payload: dict[str, Any],
     published_at: str,
-) -> int:
-    cursor_row = tx.fetchone(
-        "SELECT COALESCE(MAX(cursor), 0) + 1 AS next_cursor FROM outbox_events WHERE incident_id = ?",
-        (incident_id,),
+) -> OutboxEvent:
+    return append_event(
+        tx,
+        incident_id,
+        event_type,
+        payload,
+        published_at=published_at,
     )
-    cursor = int(cursor_row["next_cursor"])
-    tx.execute(
-        """
-        INSERT INTO outbox_events (
-            event_id, incident_id, cursor, event_type, payload, published_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (
-            f"evt-{uuid4().hex}",
-            incident_id,
-            cursor,
-            event_type,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            published_at,
-        ),
-    )
-    return cursor
 
 
 def _extract_positions(value: Any, out: list[tuple[float, float]]) -> bool:
@@ -299,7 +286,7 @@ def apply_confirmed_hazard_change(
 
     orders = tx.fetchall(
         """
-        SELECT id, version, phase, status, chosen_option_id
+        SELECT id, team_id, version, phase, status, chosen_option_id
         FROM dispatch_orders
         WHERE incident_id = ? AND status IN ('active', 'returning')
         ORDER BY id ASC
@@ -309,6 +296,7 @@ def apply_confirmed_hazard_change(
 
     now_iso = format_utc(utc_now())
     suspended_ids: list[str] = []
+    emitted_events: list[OutboxEvent] = []
 
     for order in orders:
         order_id = order["id"]
@@ -364,48 +352,54 @@ def apply_confirmed_hazard_change(
                 now_iso,
             ),
         )
-        _append_outbox_event(
-            tx,
-            incident_id=incident_id,
-            event_type="dispatch.suspended",
-            payload={
-                "orderId": order_id,
-                "incidentId": incident_id,
-                "orderVersion": new_version,
-                "phase": phase,
-                "status": "suspended",
-                "hazardRevision": new_hazard_revision,
-                "reason": reason,
-                "actorId": actor_id,
-                "suspendedAt": now_iso,
-            },
-            published_at=now_iso,
+        emitted_events.append(
+            _append_outbox_event(
+                tx,
+                incident_id=incident_id,
+                event_type="dispatch.suspended",
+                payload={
+                    "orderId": order_id,
+                    "incidentId": incident_id,
+                    "teamId": order["team_id"],
+                    "orderVersion": new_version,
+                    "phase": phase,
+                    "status": "suspended",
+                    "hazardRevision": new_hazard_revision,
+                    "reason": reason,
+                    "actorId": actor_id,
+                    "suspendedAt": now_iso,
+                },
+                published_at=now_iso,
+            )
         )
         suspended_ids.append(order_id)
 
-    _append_outbox_event(
-        tx,
-        incident_id=incident_id,
-        event_type="hazard.updated",
-        payload={
-            "incidentId": incident_id,
-            "hazardRevision": new_hazard_revision,
-            "reason": reason,
-            "actorId": actor_id,
-            "affectedRoadIds": sorted(road_ids) if affected_road_ids is not None else None,
-            "affectedLandslideBbox": (
-                list(affected_landslide_bbox) if affected_landslide_bbox is not None else None
-            ),
-            "suspendedOrderIds": suspended_ids,
-            "updatedAt": now_iso,
-        },
-        published_at=now_iso,
+    emitted_events.append(
+        _append_outbox_event(
+            tx,
+            incident_id=incident_id,
+            event_type="hazard.updated",
+            payload={
+                "incidentId": incident_id,
+                "hazardRevision": new_hazard_revision,
+                "reason": reason,
+                "actorId": actor_id,
+                "affectedRoadIds": sorted(road_ids) if affected_road_ids is not None else None,
+                "affectedLandslideBbox": (
+                    list(affected_landslide_bbox) if affected_landslide_bbox is not None else None
+                ),
+                "suspendedOrderIds": suspended_ids,
+                "updatedAt": now_iso,
+            },
+            published_at=now_iso,
+        )
     )
 
     return HazardChangeResult(
         incident_id=incident_id,
         hazard_revision=new_hazard_revision,
         suspended_order_ids=tuple(suspended_ids),
+        emitted_events=tuple(emitted_events),
     )
 
 
@@ -420,6 +414,7 @@ def create_road_assessment(
     observed_at: str | None = None,
     note: str | None = None,
     revision_id: str | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     if not isinstance(road_id, str) or not road_id.strip():
         raise ValidationError("roadId must be a non-empty string")
@@ -529,6 +524,9 @@ def create_road_assessment(
             reason=f"road_assessment:{status}",
             actor_id=actor_id,
         )
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit(hazard_result.emitted_events)
 
     return {
         "id": assessment_id,

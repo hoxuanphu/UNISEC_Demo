@@ -10,6 +10,7 @@ from uuid import uuid4
 from services.api.auth.rbac import Actor, IncidentActor, check_incident_permission
 from services.api.auth.tokens import format_utc, utc_now
 from services.api.services.hazards import apply_confirmed_hazard_change
+from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -296,29 +297,14 @@ def _append_outbox_event(
     event_type: str,
     payload: dict[str, Any],
     published_at: str,
-) -> int:
-    cursor_row = tx.fetchone(
-        "SELECT COALESCE(MAX(cursor), 0) + 1 AS next_cursor FROM outbox_events WHERE incident_id = ?",
-        (incident_id,),
+) -> OutboxEvent:
+    return append_event(
+        tx,
+        incident_id,
+        event_type,
+        payload,
+        published_at=published_at,
     )
-    cursor = int(cursor_row["next_cursor"])
-    tx.execute(
-        """
-        INSERT INTO outbox_events (
-            event_id, incident_id, cursor, event_type, payload, published_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (
-            f"evt-{uuid4().hex}",
-            incident_id,
-            cursor,
-            event_type,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            published_at,
-        ),
-    )
-    return cursor
 
 
 def _append_audit_log(
@@ -574,11 +560,11 @@ def _notify_confirmed_landslide_change(
     reason: str,
     actor_id: str,
     hazard_hook: LandslideHazardHook | None = None,
-) -> None:
+) -> tuple[OutboxEvent, ...]:
     hook = hazard_hook if hazard_hook is not None else on_confirmed_landslide_change
     if hook is None:
-        return
-    hook(
+        return ()
+    result = hook(
         tx,
         incident_id,
         affected_road_ids=affected_road_ids,
@@ -586,6 +572,7 @@ def _notify_confirmed_landslide_change(
         reason=reason,
         actor_id=actor_id,
     )
+    return tuple(getattr(result, "emitted_events", ()))
 
 
 def list_landslides(storage: StorageBackend, incident_id: str) -> list[dict[str, Any]]:
@@ -623,6 +610,7 @@ def create_landslide(
     submission_ids: list[str] | None = None,
     road_links: list[dict[str, Any]] | None = None,
     hazard_hook: LandslideHazardHook | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     clean_name = _validate_non_empty_text(name, "name", max_chars=MAX_NAME_CHARS)
     if state not in VALID_LANDSLIDE_STATES:
@@ -698,29 +686,36 @@ def create_landslide(
             resource_ref=f"landslide:{landslide_id}",
             created_at=now_iso,
         )
-        _append_outbox_event(
-            tx,
-            incident_id=incident_id,
-            event_type="landslide.created",
-            payload={
-                "landslideId": landslide_id,
-                "incidentId": incident_id,
-                "version": 1,
-                "reviewStatus": review_status,
-                "updatedAt": now_iso,
-            },
-            published_at=now_iso,
-        )
-        if review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES:
-            _notify_confirmed_landslide_change(
+        emitted_events: list[OutboxEvent] = [
+            _append_outbox_event(
                 tx,
                 incident_id=incident_id,
-                affected_road_ids={link["roadId"] for link in valid_road_links},
-                affected_landslide_bbox=bbox,
-                reason="landslide_confirmed",
-                actor_id=actor_id,
-                hazard_hook=hazard_hook,
+                event_type="landslide.created",
+                payload={
+                    "landslideId": landslide_id,
+                    "incidentId": incident_id,
+                    "version": 1,
+                    "reviewStatus": review_status,
+                    "updatedAt": now_iso,
+                },
+                published_at=now_iso,
             )
+        ]
+        if review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES:
+            emitted_events.extend(
+                _notify_confirmed_landslide_change(
+                    tx,
+                    incident_id=incident_id,
+                    affected_road_ids={link["roadId"] for link in valid_road_links},
+                    affected_landslide_bbox=bbox,
+                    reason="landslide_confirmed",
+                    actor_id=actor_id,
+                    hazard_hook=hazard_hook,
+                )
+            )
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit(emitted_events)
 
     return {
         "id": landslide_id,
@@ -752,6 +747,7 @@ def update_landslide(
     updates: dict[str, Any],
     provided_fields: set[str],
     hazard_hook: LandslideHazardHook | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     expected_version = _validate_positive_int(if_version, "ifVersion")
 
@@ -916,19 +912,21 @@ def update_landslide(
             resource_ref=f"landslide:{landslide_id}",
             created_at=now_iso,
         )
-        _append_outbox_event(
-            tx,
-            incident_id=incident_id,
-            event_type="landslide.updated",
-            payload={
-                "landslideId": landslide_id,
-                "incidentId": incident_id,
-                "version": new_version,
-                "reviewStatus": review_status,
-                "updatedAt": now_iso,
-            },
-            published_at=now_iso,
-        )
+        emitted_events: list[OutboxEvent] = [
+            _append_outbox_event(
+                tx,
+                incident_id=incident_id,
+                event_type="landslide.updated",
+                payload={
+                    "landslideId": landslide_id,
+                    "incidentId": incident_id,
+                    "version": new_version,
+                    "reviewStatus": review_status,
+                    "updatedAt": now_iso,
+                },
+                published_at=now_iso,
+            )
+        ]
 
         was_confirmed = old_review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
         is_confirmed = review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
@@ -936,15 +934,20 @@ def update_landslide(
         hazard_fields_changed = bool(provided_fields & HAZARD_RELEVANT_LANDSLIDE_FIELDS)
         if transitioned_confirmation or (is_confirmed and hazard_fields_changed):
             new_road_ids = {link["roadId"] for link in road_links}
-            _notify_confirmed_landslide_change(
-                tx,
-                incident_id=incident_id,
-                affected_road_ids=old_road_ids | new_road_ids,
-                affected_landslide_bbox=_union_bbox(old_bbox, new_bbox),
-                reason="landslide_updated",
-                actor_id=actor.user_id,
-                hazard_hook=hazard_hook,
+            emitted_events.extend(
+                _notify_confirmed_landslide_change(
+                    tx,
+                    incident_id=incident_id,
+                    affected_road_ids=old_road_ids | new_road_ids,
+                    affected_landslide_bbox=_union_bbox(old_bbox, new_bbox),
+                    reason="landslide_updated",
+                    actor_id=actor.user_id,
+                    hazard_hook=hazard_hook,
+                )
             )
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit(emitted_events)
 
     return {
         "id": landslide_id,
@@ -974,6 +977,7 @@ def delete_landslide(
     landslide_id: str,
     if_version: int,
     hazard_hook: LandslideHazardHook | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     expected_version = _validate_positive_int(if_version, "ifVersion")
 
@@ -1026,28 +1030,35 @@ def delete_landslide(
             resource_ref=f"landslide:{landslide_id}",
             created_at=now_iso,
         )
-        _append_outbox_event(
-            tx,
-            incident_id=incident_id,
-            event_type="landslide.deleted",
-            payload={
-                "landslideId": landslide_id,
-                "incidentId": incident_id,
-                "version": current_version,
-                "deletedAt": now_iso,
-            },
-            published_at=now_iso,
-        )
-        if old_review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES:
-            _notify_confirmed_landslide_change(
+        emitted_events: list[OutboxEvent] = [
+            _append_outbox_event(
                 tx,
                 incident_id=incident_id,
-                affected_road_ids=old_road_ids,
-                affected_landslide_bbox=old_bbox,
-                reason="landslide_deleted",
-                actor_id=actor.user_id,
-                hazard_hook=hazard_hook,
+                event_type="landslide.deleted",
+                payload={
+                    "landslideId": landslide_id,
+                    "incidentId": incident_id,
+                    "version": current_version,
+                    "deletedAt": now_iso,
+                },
+                published_at=now_iso,
             )
+        ]
+        if old_review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES:
+            emitted_events.extend(
+                _notify_confirmed_landslide_change(
+                    tx,
+                    incident_id=incident_id,
+                    affected_road_ids=old_road_ids,
+                    affected_landslide_bbox=old_bbox,
+                    reason="landslide_deleted",
+                    actor_id=actor.user_id,
+                    hazard_hook=hazard_hook,
+                )
+            )
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit(emitted_events)
 
     return {
         "deleted": True,
@@ -1424,6 +1435,7 @@ def publish_gis_bundle(
     layers: Sequence[dict[str, Any]],
     saved_routes: Sequence[dict[str, Any]],
     scenario_edits: Sequence[dict[str, Any]],
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     """Atomically publish GIS layers, saved routes, scenario edits, audit log and outbox event."""
     clean_dataset_version = _validate_non_empty_text(
@@ -1542,7 +1554,7 @@ def publish_gis_bundle(
             resource_ref=f"dataset:{clean_dataset_version}",
             created_at=now_iso,
         )
-        event_cursor = _append_outbox_event(
+        published_event = _append_outbox_event(
             tx,
             incident_id=incident_id,
             event_type="gis.published",
@@ -1556,6 +1568,10 @@ def publish_gis_bundle(
             },
             published_at=now_iso,
         )
+        event_cursor = published_event.cursor
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit([published_event])
 
     return {
         "incidentId": incident_id,

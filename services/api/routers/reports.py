@@ -9,12 +9,14 @@ from pydantic import BaseModel
 from services.api.auth.dependencies import (
     get_current_actor,
     get_media,
+    get_outbox_broker,
     get_settings,
     get_storage,
 )
 from services.api.auth.rbac import Actor
 from services.api.config import ApiSettings
 from services.api.services import reports as reports_service
+from services.api.services.outbox import OutboxBroker
 from services.api.storage.base import MediaStorage, StorageBackend
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
@@ -54,6 +56,7 @@ def create_submission(
     body: CreateSubmissionRequest,
     actor: Actor = Depends(get_current_actor),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> JSONResponse:
     result, created = reports_service.create_submission(
         storage,
@@ -70,6 +73,7 @@ def create_submission(
         geom=body.geom,
         media_ids=body.mediaIds,
         extra=body.extra,
+        outbox_broker=outbox_broker,
     )
     return JSONResponse(
         content=result,
@@ -136,6 +140,7 @@ def review_submission(
     body: ReviewSubmissionRequest,
     actor: Actor = Depends(get_current_actor),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> dict:
     return reports_service.review_submission(
         storage,
@@ -144,4 +149,5 @@ def review_submission(
         status=body.status,
         note=body.note,
         if_version=body.ifVersion,
+        outbox_broker=outbox_broker,
     )

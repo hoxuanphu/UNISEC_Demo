@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from services.api.auth.rbac import Actor, IncidentActor
 from services.api.auth.tokens import format_utc, utc_now
+from services.api.services.outbox import OutboxBroker, append_event
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -340,6 +341,7 @@ def publish_revision(
     incident_actor: IncidentActor,
     expected_hazard_revision: int,
     note: str | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> dict[str, Any]:
     if (
         isinstance(expected_hazard_revision, bool)
@@ -483,11 +485,6 @@ def publish_revision(
                 """,
                 (new_rev_id, latest_id),
             )
-            cursor_row = tx.fetchone(
-                "SELECT COALESCE(MAX(cursor), 0) + 1 AS next_cursor FROM outbox_events WHERE incident_id = ?",
-                (incident_id,),
-            )
-            event_cursor = int(cursor_row["next_cursor"])
             event_payload = {
                 "revisionId": new_rev_id,
                 "versionNo": next_version,
@@ -496,21 +493,14 @@ def publish_revision(
                 "manifestHash": manifest_obj.sha256,
                 "note": note,
             }
-            tx.execute(
-                """
-                INSERT INTO outbox_events (
-                    event_id, incident_id, cursor, event_type, payload, published_at
-                )
-                VALUES (?, ?, ?, 'revision.published', ?, ?)
-                """,
-                (
-                    f"evt-{uuid4().hex}",
-                    incident_id,
-                    event_cursor,
-                    json.dumps(event_payload, ensure_ascii=False, separators=(",", ":")),
-                    now_iso,
-                ),
+            published_event = append_event(
+                tx,
+                incident_id,
+                "revision.published",
+                event_payload,
+                published_at=now_iso,
             )
+            event_cursor = published_event.cursor
             tx.execute(
                 """
                 INSERT INTO audit_logs (id, incident_id, actor_id, action, resource_ref, created_at)
@@ -522,6 +512,9 @@ def publish_revision(
         media.delete_object("geo", manifest_key)
         media.delete_object("geo", packet_key)
         raise
+
+    if outbox_broker is not None:
+        outbox_broker.notify_after_commit([published_event])
 
     return {
         "id": new_rev_id,
