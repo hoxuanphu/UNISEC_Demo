@@ -12,11 +12,13 @@ import type {
 import type { DearLocalDatabase } from '../local/database';
 import { createLocalOutbox, type FieldReportTransport } from '../local/outbox';
 import { ApiHttpError, type ApiClient } from './apiClient';
+import type { ApiEventStream } from './eventStream';
 import type { ApiMediaRepo } from './mediaRepo';
 
 export type ApiFieldReportRepoOptions = {
   db?: DearLocalDatabase;
   mediaRepo?: ApiMediaRepo;
+  eventStream?: ApiEventStream;
 };
 
 type ApiSubmissionRow = {
@@ -70,6 +72,7 @@ function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
       properties: {
         ...restoredExtraProps,
         dearVersion: row.version,
+        ...(Array.isArray(row.mediaIds) && row.mediaIds.length > 0 ? { dearMediaIds: row.mediaIds } : {}),
         dearObservation: {
           schema: 'field-observation/v1',
           kind: row.kind,
@@ -157,7 +160,13 @@ export function createApiFieldReportRepo(
 ): FieldReportRepo {
   const outbox = createLocalOutbox({ db: options.db });
   const mediaRepo = options.mediaRepo;
+  const eventStream = options.eventStream;
   const uploadedServerMediaIds = new Map<string, string>();
+  const signalRefreshers = new Set<() => void>();
+
+  const notifySignalRefresh = () => {
+    for (const refresher of signalRefreshers) refresher();
+  };
 
   const uploadLocalMediaForItems = async (items: ReportOutboxItem[], activeSessionId: string): Promise<Set<string>> => {
     const verifiedLocalIds = new Set<string>();
@@ -226,11 +235,28 @@ export function createApiFieldReportRepo(
       return {
         snapshot: () => current,
         subscribe(listener) {
+          let unsubEvents: (() => void) | null = null;
+          const refresh = () => {
+            void fetchSignals();
+          };
           listeners.add(listener);
-          if (listeners.size === 1) void fetchSignals();
+          if (listeners.size === 1) {
+            signalRefreshers.add(refresh);
+            void fetchSignals();
+            if (eventStream) {
+              unsubEvents = eventStream.subscribeEvents((event) => {
+                if (event.type === 'submission.created' || event.type === 'submission.reviewed') {
+                  void fetchSignals();
+                }
+              });
+            }
+          }
           return () => {
             listeners.delete(listener);
             if (!listeners.size) {
+              signalRefreshers.delete(refresh);
+              unsubEvents?.();
+              unsubEvents = null;
               controller?.abort();
               controller = null;
             }
@@ -300,10 +326,12 @@ export function createApiFieldReportRepo(
         }
       };
 
-      return outbox.flush(incidentVersion, ownerId, activeSessionId, transport, {
+      const summary = await outbox.flush(incidentVersion, ownerId, activeSessionId, transport, {
         ...(mediaRepo ? { verifiedMediaIds: verifiedLocalIds, waitForMedia: true } : {}),
         allowMinimalSos: true
       });
+      if (summary.synced.length > 0) notifySignalRefresh();
+      return summary;
     },
 
     async reviewReport(id: string, status: string, note: string, ifVersion: number): Promise<StrictMutationResult> {
@@ -313,6 +341,7 @@ export function createApiFieldReportRepo(
           method: 'PATCH',
           json: { status, note, ifVersion }
         });
+        notifySignalRefresh();
         return 'saved';
       } catch (error) {
         if (error instanceof ApiHttpError && (error.status === 403 || error.status === 409 || error.status === 422)) {

@@ -23,6 +23,7 @@ export type AuthIncidentSummary = {
   hazardRevision: number;
   roles: AuthRole[];
   latestDatasetVersion: string | null;
+  latestRevisionId?: string | null;
 };
 
 export type AuthSession = {

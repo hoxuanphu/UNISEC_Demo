@@ -237,17 +237,31 @@ def _is_team_occupied_integrity_error(exc: sqlite3.IntegrityError) -> bool:
     return "uq_team_occupied" in msg or "dispatch_orders.team_id" in msg
 
 
-def _resolve_asset_path(object_uri: str, media: MediaStorage | None) -> Path | None:
+def _resolve_asset_path(
+    object_uri: str,
+    media: MediaStorage | None,
+    *,
+    incident_id: str | None = None,
+    asset_prefix: str | None = None,
+) -> Path | None:
     if not object_uri or "://" in object_uri:
         return None
+    resolved_key = object_uri
+    if incident_id and asset_prefix:
+        api_prefix = f"/api/v1/incidents/{incident_id}/assets/"
+        if object_uri.startswith(api_prefix):
+            rel = object_uri[len(api_prefix) :]
+            if not rel or rel.startswith("/") or "\\" in rel or ".." in rel.split("/"):
+                return None
+            resolved_key = f"{asset_prefix}/{rel}"
     if media is not None:
         try:
-            return media.read_path("geo", object_uri)
+            return media.read_path("geo", resolved_key)
         except Exception:
             return None
-    if ".." in Path(object_uri).parts:
+    if ".." in Path(resolved_key).parts:
         return None
-    candidate = Path(object_uri)
+    candidate = Path(resolved_key)
     if candidate.is_file() and (
         candidate.name.endswith(".terrain.json") or candidate.name.endswith(".grid.bin")
     ):
@@ -261,6 +275,7 @@ def _load_incident_dem_grid(
     media: MediaStorage | None,
 ) -> ElevationGrid | None:
     """Resolve and cache the incident's DEM ElevationGrid strictly outside write transactions."""
+    asset_prefix: str | None = None
     with storage.read() as tx:
         rows = tx.fetchall(
             """
@@ -271,6 +286,18 @@ def _load_incident_dem_grid(
             """,
             (incident_id,),
         )
+        rev_row = tx.fetchone(
+            """
+            SELECT manifest_object_key
+            FROM incident_revisions
+            WHERE incident_id = ?
+            ORDER BY version_no ASC
+            LIMIT 1
+            """,
+            (incident_id,),
+        )
+        if rev_row is not None and isinstance(rev_row["manifest_object_key"], str) and "/" in rev_row["manifest_object_key"]:
+            asset_prefix = rev_row["manifest_object_key"].split("/", 1)[0]
     if not rows:
         return None
 
@@ -290,8 +317,8 @@ def _load_incident_dem_grid(
     if grid_uri is None:
         return None
 
-    meta_path = _resolve_asset_path(meta_uri, media)
-    grid_path = _resolve_asset_path(grid_uri, media)
+    meta_path = _resolve_asset_path(meta_uri, media, incident_id=incident_id, asset_prefix=asset_prefix)
+    grid_path = _resolve_asset_path(grid_uri, media, incident_id=incident_id, asset_prefix=asset_prefix)
     if meta_path is None or grid_path is None:
         return None
     try:
@@ -537,8 +564,8 @@ def _fetch_options_with_legs(tx: DatabaseTransaction, order_ids: Sequence[str]) 
     return options_by_order
 
 
-def _serialize_order(row: Any, options: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
+def _serialize_order(row: Any, options: list[dict[str, Any]], team_code: str | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {
         "id": row["id"],
         "incidentId": row["incident_id"],
         "teamId": row["team_id"],
@@ -559,23 +586,28 @@ def _serialize_order(row: Any, options: list[dict[str, Any]]) -> dict[str, Any]:
         "recalledAt": row["recalled_at"],
         "options": options,
     }
+    if team_code is not None:
+        data["teamCode"] = team_code
+    return data
 
 
 def _load_order_dict(tx: DatabaseTransaction, order_id: str) -> dict[str, Any]:
     row = tx.fetchone(
         """
-        SELECT id, incident_id, team_id, revision_id, network_version, version,
-               base_id, target_ref, mode, phase, phase_at, status, hazard_revision,
-               route_label_i18n, chosen_option_id, gap_m, dispatched_at, recalled_at
-        FROM dispatch_orders
-        WHERE id = ?
+        SELECT o.id, o.incident_id, o.team_id, t.code AS team_code,
+               o.revision_id, o.network_version, o.version,
+               o.base_id, o.target_ref, o.mode, o.phase, o.phase_at, o.status, o.hazard_revision,
+               o.route_label_i18n, o.chosen_option_id, o.gap_m, o.dispatched_at, o.recalled_at
+        FROM dispatch_orders o
+        LEFT JOIN rescue_teams t ON t.id = o.team_id
+        WHERE o.id = ?
         """,
         (order_id,),
     )
     if row is None:
         raise NotFoundError(f"Dispatch order {order_id!r} not found")
     opts = _fetch_options_with_legs(tx, [order_id]).get(order_id, [])
-    return _serialize_order(row, opts)
+    return _serialize_order(row, opts, team_code=row["team_code"])
 
 
 def _append_audit_log(
@@ -701,12 +733,14 @@ class DispatchService:
             if can_read_all:
                 rows = tx.fetchall(
                     """
-                    SELECT id, incident_id, team_id, revision_id, network_version, version,
-                           base_id, target_ref, mode, phase, phase_at, status, hazard_revision,
-                           route_label_i18n, chosen_option_id, gap_m, dispatched_at, recalled_at
-                    FROM dispatch_orders
-                    WHERE incident_id = ?
-                    ORDER BY dispatched_at DESC, id ASC
+                    SELECT o.id, o.incident_id, o.team_id, t.code AS team_code,
+                           o.revision_id, o.network_version, o.version,
+                           o.base_id, o.target_ref, o.mode, o.phase, o.phase_at, o.status, o.hazard_revision,
+                           o.route_label_i18n, o.chosen_option_id, o.gap_m, o.dispatched_at, o.recalled_at
+                    FROM dispatch_orders o
+                    LEFT JOIN rescue_teams t ON t.id = o.team_id
+                    WHERE o.incident_id = ?
+                    ORDER BY o.dispatched_at DESC, o.id ASC
                     """,
                     (incident_id,),
                 )
@@ -717,17 +751,19 @@ class DispatchService:
                 ph = ", ".join("?" for _ in team_ids)
                 rows = tx.fetchall(
                     f"""
-                    SELECT id, incident_id, team_id, revision_id, network_version, version,
-                           base_id, target_ref, mode, phase, phase_at, status, hazard_revision,
-                           route_label_i18n, chosen_option_id, gap_m, dispatched_at, recalled_at
-                    FROM dispatch_orders
-                    WHERE incident_id = ? AND team_id IN ({ph})
-                    ORDER BY dispatched_at DESC, id ASC
+                    SELECT o.id, o.incident_id, o.team_id, t.code AS team_code,
+                           o.revision_id, o.network_version, o.version,
+                           o.base_id, o.target_ref, o.mode, o.phase, o.phase_at, o.status, o.hazard_revision,
+                           o.route_label_i18n, o.chosen_option_id, o.gap_m, o.dispatched_at, o.recalled_at
+                    FROM dispatch_orders o
+                    LEFT JOIN rescue_teams t ON t.id = o.team_id
+                    WHERE o.incident_id = ? AND o.team_id IN ({ph})
+                    ORDER BY o.dispatched_at DESC, o.id ASC
                     """,
                     (incident_id, *team_ids),
                 )
             options_by_order = _fetch_options_with_legs(tx, [r["id"] for r in rows])
-        return [_serialize_order(row, options_by_order.get(row["id"], [])) for row in rows]
+        return [_serialize_order(row, options_by_order.get(row["id"], []), team_code=row["team_code"]) for row in rows]
 
     def issue_order(
         self,
@@ -823,9 +859,13 @@ class DispatchService:
                     current_hazard_revision=current_hr,
                 )
 
-            team_row = tx.fetchone("SELECT id FROM rescue_teams WHERE id = ?", (team_id,))
+            team_row = tx.fetchone(
+                "SELECT id FROM rescue_teams WHERE id = ? OR code = ?",
+                (team_id, team_id),
+            )
             if team_row is None:
                 raise ValidationError(f"Rescue team {team_id!r} not found")
+            team_id = str(team_row["id"])
 
             rev_row = tx.fetchone(
                 "SELECT id FROM incident_revisions WHERE id = ? AND incident_id = ?",

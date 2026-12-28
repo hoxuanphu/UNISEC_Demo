@@ -106,6 +106,7 @@ export type DispatchOrderV2 = {
   id: string;
   incidentId: string;
   teamId: string;
+  teamCode?: string;
   revisionId: string;
   networkVersion: string;
   version: number;

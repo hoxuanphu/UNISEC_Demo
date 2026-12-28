@@ -63,7 +63,8 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
   const media = createApiMediaRepo(auth.client, getIncidentId, options.db);
   const fieldReports = createApiFieldReportRepo(auth.client, getIncidentId, {
     db: options.db,
-    mediaRepo: media
+    mediaRepo: media,
+    eventStream
   });
   const gis = createApiGisRepo(auth.client, getIncidentId);
   const landslides = createApiLandslideRepo(auth.client, getIncidentId);

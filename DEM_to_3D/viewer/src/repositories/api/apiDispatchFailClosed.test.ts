@@ -118,6 +118,28 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(resolveRepositoryMode('?offline=1', { apiBaseUrl: 'https://api.example.test' })).toBe('local');
     expect(resolveRepositoryMode('', { dataSource: 'prepared' })).toBe('local');
     expect(resolveRepositoryMode('?drill=1', { dataSource: 'prepared' })).toBe('drill');
+    // serve_workspace.py --drill uses a prepared /scenarios/ manifest with dataSource: 'api' and no apiBaseUrl.
+    expect(
+      resolveRepositoryMode('?drill=1', {
+        dataSource: 'api',
+        manifestUrl: '/scenarios/che-tao/v0.3/manifest.json'
+      })
+    ).toBe('drill');
+    // Real API deployments must never allow ?drill=1 to bypass ApiSignIn.
+    expect(
+      resolveRepositoryMode('?drill=1', {
+        dataSource: 'api',
+        manifestUrl: '/api/v1/incidents/inc-che-tao/manifest'
+      })
+    ).toBe('api');
+    expect(
+      resolveRepositoryMode('?drill=1', {
+        dataSource: 'api',
+        apiBaseUrl: 'https://api.example.test',
+        manifestUrl: '/scenarios/che-tao/v0.3/manifest.json'
+      })
+    ).toBe('api');
+    expect(resolveRepositoryMode('?drill=1', { dataSource: 'api' })).toBe('api');
   });
 
   it('routes all 5 API roles to the right shell without affecting local/drill', () => {
@@ -1178,8 +1200,8 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
 
     const opt = orderToOptionInput(order, 'EPSG:32648', true, roads);
     expect(opt.legs).toEqual([
-      { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
-      { sequenceNo: 2, kind: 'road', roadId: 'road-2', fromIndex: 1, toIndex: 3 }
+      { sequenceNo: 0, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
+      { sequenceNo: 1, kind: 'road', roadId: 'road-2', fromIndex: 1, toIndex: 3 }
     ]);
 
     // Hybrid road-1 -> terrain bridge -> road-2 must attribute each split road span via geometry.
@@ -1192,9 +1214,9 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     };
     const hybridOpt = orderToOptionInput(hybridOrder, 'EPSG:32648', true, roads);
     expect(hybridOpt.legs).toEqual([
-      { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
-      { sequenceNo: 2, kind: 'terrain', roadId: null, fromIndex: 1, toIndex: 2 },
-      { sequenceNo: 3, kind: 'road', roadId: 'road-2', fromIndex: 2, toIndex: 3 }
+      { sequenceNo: 0, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
+      { sequenceNo: 1, kind: 'terrain', roadId: null, fromIndex: 1, toIndex: 2 },
+      { sequenceNo: 2, kind: 'road', roadId: 'road-2', fromIndex: 2, toIndex: 3 }
     ]);
   });
 

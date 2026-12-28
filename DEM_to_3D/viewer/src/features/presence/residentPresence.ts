@@ -114,8 +114,11 @@ export function validateResidentPresence(value: unknown, bounds?: PresenceAoiBou
   return d;
 }
 
+import { apiAssetHeaders, useRepositories } from '../../repositories/RepositoryContext';
+
 /** Optional: without it the workspace simply shows no household alerts. */
 export function useResidentPresence(asset?: ScenarioAsset, bounds?: PresenceAoiBounds): ResidentPresence | null {
+  const { auth } = useRepositories();
   const [presence, setPresence] = useState<ResidentPresence | null>(null);
   const crs = bounds?.crs;
   const aoiPoints = bounds?.aoiPoints;
@@ -125,7 +128,8 @@ export function useResidentPresence(asset?: ScenarioAsset, bounds?: PresenceAoiB
     if (!asset) return;
     const controller = new AbortController();
     const aoiBounds = crs && aoiPoints ? { crs, aoiPoints, marginM } : undefined;
-    void verifiedAssetBytes(asset, controller.signal)
+    const headers = apiAssetHeaders(auth, asset.url);
+    void verifiedAssetBytes(asset, controller.signal, headers)
       .then((bytes) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
       .then((value) => {
         if (!controller.signal.aborted) setPresence(validateResidentPresence(value, aoiBounds));
@@ -134,6 +138,6 @@ export function useResidentPresence(asset?: ScenarioAsset, bounds?: PresenceAoiB
         if (!controller.signal.aborted) setPresence(null);
       });
     return () => controller.abort();
-  }, [asset, crs, aoiPoints, marginM]);
+  }, [asset, crs, aoiPoints, marginM, auth]);
   return presence;
 }

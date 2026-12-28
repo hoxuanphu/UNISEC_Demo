@@ -265,6 +265,11 @@ def test_seed_refuses_production_and_gen_cert_creates_valid_pem(tmp_path: Path):
             m = man.json()
             assert m["terrain"]["glb"]["url"] == "/api/v1/incidents/inc-che-tao/assets/terrain/che_tao_v2_tex.glb"
 
+            inc_list = client.get("/api/v1/incidents", headers=headers)
+            assert inc_list.status_code == 200
+            che_tao = next(item for item in inc_list.json() if item["id"] == "inc-che-tao")
+            assert che_tao["latestRevisionId"] == summary["revisionId"]
+
             ws = client.get("/api/v1/incidents/inc-che-tao/workspace", headers=headers)
             assert ws.status_code == 200
             assert ws.json()["crs"] == "EPSG:32648"
@@ -274,10 +279,22 @@ def test_seed_refuses_production_and_gen_cert_creates_valid_pem(tmp_path: Path):
             assert eo.status_code == 200
             eo_items = eo.json()
             assert len(eo_items) > 0
+            assert any(a["assetKind"] == "dem" for a in eo_items)
             sar_items = [a for a in eo_items if a["assetKind"] == "sar"]
             assert len(sar_items) == 7
             assert all(a["objectUri"].startswith("/api/v1/incidents/inc-che-tao/assets/") for a in sar_items)
             assert all(a["bbox"] is not None and len(a["bbox"]) == 4 for a in sar_items)
+
+            # Verify seeded local-network.json roads exist under local-network-v1.
+            check_store = SqliteStorageBackend(dev_settings.sqlite_path)
+            try:
+                with check_store.read() as tx:
+                    local_road_cnt = tx.fetchone(
+                        "SELECT COUNT(*) AS c FROM road_segments WHERE incident_id = 'inc-che-tao' AND id LIKE 'local-%'"
+                    )["c"]
+                    assert local_road_cnt == 42
+            finally:
+                check_store.close()
     finally:
         app.state.storage.close()
 

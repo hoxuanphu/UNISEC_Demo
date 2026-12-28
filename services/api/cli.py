@@ -216,6 +216,19 @@ def _seed_eo_assets(
             aoi_geojson_str,
             aoi_bbox,
         )
+    if isinstance(terrain.get("metadata"), dict):
+        _insert(
+            f"{incident_id}-terrain-dem",
+            "dem",
+            "DEM Terrain Metadata",
+            snapshot_at,
+            None,
+            None,
+            terrain["metadata"]["url"],
+            terrain["metadata"]["sha256"],
+            aoi_geojson_str,
+            aoi_bbox,
+        )
 
     def _bounds_and_geom(web: dict[str, Any]) -> tuple[tuple[float, float, float, float], str]:
         bounds = web.get("latLngBounds")
@@ -397,6 +410,13 @@ def seed_local_workspace(
         json.loads(imagery_path.read_text(encoding="utf-8")) if imagery_path.is_file() else None
     )
 
+    local_network_path = public_dir / "scenarios" / "che-tao" / "local-network.json"
+    local_network_meta = (
+        json.loads(local_network_path.read_text(encoding="utf-8"))
+        if local_network_path.is_file()
+        else None
+    )
+
     storage = SqliteStorageBackend(settings.sqlite_path)
     storage.migrate()
     users_summary: dict[str, dict[str, Any]] = {}
@@ -563,6 +583,68 @@ def seed_local_workspace(
                         note_str,
                     ),
                 )
+
+            if isinstance(local_network_meta, dict):
+                for road in local_network_meta.get("roads", []):
+                    pts = road.get("points")
+                    if not isinstance(pts, list) or len(pts) < 2:
+                        continue
+                    scoped_road_id = f"{id_prefix}{road['id']}"
+                    coords = [_to_lon_lat(p) for p in pts]
+                    min_lon, min_lat, max_lon, max_lat = _bbox_from_coords(coords)
+                    length_m = float(road.get("len", 0.0)) * 1000.0
+                    road_cls = road.get("cls", "secondary")
+                    if road_cls not in ("primary", "secondary", "track"):
+                        road_cls = "secondary"
+                    tx.execute(
+                        """
+                        INSERT OR IGNORE INTO road_segments (
+                            id, incident_id, network_version, code, name_i18n, road_class,
+                            length_m, geom_geojson, min_lon, min_lat, max_lon, max_lat
+                        )
+                        VALUES (?, ?, 'local-network-v1', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            scoped_road_id,
+                            incident_id,
+                            road["id"],
+                            json.dumps(road.get("name", [road["id"], road["id"]]), ensure_ascii=False),
+                            road_cls,
+                            length_m,
+                            json.dumps(
+                                {"type": "LineString", "coordinates": [[lon, lat] for lon, lat in coords]},
+                                separators=(",", ":"),
+                            ),
+                            min_lon,
+                            min_lat,
+                            max_lon,
+                            max_lat,
+                        ),
+                    )
+                    status = road.get("status", "uncertain")
+                    if status not in ("open", "blocked", "uncertain"):
+                        status = "uncertain"
+                    passable = "4x4" if status == "open" else ("none" if status == "blocked" else "foot")
+                    note_val = road.get("note")
+                    note_str = json.dumps(note_val, ensure_ascii=False) if note_val is not None else None
+                    tx.execute(
+                        """
+                        INSERT OR IGNORE INTO road_assessments (
+                            id, road_id, revision_id, status, vehicle_passable,
+                            source_kind, observed_at, reviewer_id, note
+                        )
+                        VALUES (?, ?, ?, ?, ?, 'prepared', ?, NULL, ?)
+                        """,
+                        (
+                            f"ra-{incident_id}-{road['id']}-v1",
+                            scoped_road_id,
+                            revision_id,
+                            status,
+                            passable,
+                            snapshot_at,
+                            note_str,
+                        ),
+                    )
 
             for hazard in packet.get("hazards", []):
                 lon, lat = _to_lon_lat(hazard["projected"])

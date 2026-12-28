@@ -3,7 +3,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Locale } from '../../types/dear';
 import { readFieldPhoto } from '../observations/photo';
 import { photoCaptureTime, photoLocation, deviceLocal } from '../observations/captureMetadata';
-import { photoLimits, type FieldObservation, type FieldPhoto, type AppPhotoCapture } from '../observations/model';
+import {
+  photoLimits,
+  type FieldObservation,
+  type FieldPhoto,
+  type AppPhotoCapture,
+  type ObservationKind
+} from '../observations/model';
 import { VoiceRecorder } from '../observations/VoiceRecorder';
 import type { FieldVoice } from '../observations/voice';
 import { PhotoPreview } from '../observations/PhotoPreview';
@@ -38,6 +44,7 @@ export function CitizenReportForm({
   const { media } = useRepositories();
   const [photos, setPhotos] = useState<FieldPhoto[]>([]),
     [voice, setVoice] = useState<FieldVoice>(),
+    [kind, setKind] = useState<ObservationKind>('other'),
     [note, setNote] = useState(''),
     [observed, setObserved] = useState(''),
     [unknownZone, setUnknownZone] = useState(false),
@@ -147,7 +154,7 @@ export function CitizenReportForm({
         }
         const value: FieldObservation = {
           schema: 'field-observation/v1',
-          kind: 'other',
+          kind,
           note: note.trim(),
           observer,
           observedAt: unknownZone ? '' : (date?.toISOString() ?? ''),
@@ -257,6 +264,19 @@ export function CitizenReportForm({
           {t('Bạn thấy gì?', 'What did you see?')}
           <small>{t('Viết hoặc ghi âm', 'Type or record')}</small>
         </h2>
+        <label className="geodata-field">
+          {t('Loại ghi nhận', 'Report type')}
+          <select
+            aria-label={t('Loại ghi nhận', 'Report type')}
+            value={kind}
+            onChange={(e) => setKind(e.target.value as ObservationKind)}
+          >
+            <option value="other">{t('Ghi nhận khác', 'Other observation')}</option>
+            <option value="suspected-landslide">{t('Nghi sạt lở', 'Suspected landslide')}</option>
+            <option value="road-damage">{t('Hỏng đường', 'Road damage')}</option>
+            <option value="water">{t('Nghi ngập / nước dâng', 'Water / flooding')}</option>
+          </select>
+        </label>
         <textarea
           aria-labelledby="citizen-note-title"
           rows={3}

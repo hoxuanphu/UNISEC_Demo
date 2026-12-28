@@ -147,7 +147,8 @@ export function ResponseWorkspace({
   interaction,
   runtime
 }: Props): JSX.Element {
-  const { isDrill: drillEnabled } = useRepositoryConnection();
+  const { isDrill: drillEnabled, isApi } = useRepositoryConnection();
+  const isLive = drillEnabled || isApi;
   const { locale, setLocale, theme, setTheme, fontChoice, setFontChoice } = preferences;
   const navigation = useWorkspaceNavigation();
   const { view, selectedCommunityId, selectedRouteType, selectedObjectId } = navigation;
@@ -574,7 +575,7 @@ export function ResponseWorkspace({
     if (!target || rescueApproaches.status !== 'ready' || !rescueApproaches.options.includes(option)) return;
     const now = Date.now();
     const order = createRescueDispatchOrder(option, target, now);
-    const alternatives = drillEnabled
+    const alternatives = isLive
       ? rescueApproaches.options.flatMap((candidate) => {
           if (candidate.id === option.id) return [];
           const other = createRescueDispatchOrder(candidate, target, now);
@@ -593,7 +594,7 @@ export function ResponseWorkspace({
         return;
       }
       showToast(
-        drillEnabled
+        isLive
           ? ['Đã gửi lệnh. Chờ đội 05 xác nhận.', 'Order sent. Waiting for team 05.']
           : [`Đã giao đội cứu hộ 05 theo ${option.title[0]}.`, `Rescue team 05 assigned via ${option.title[1]}.`]
       );
@@ -1407,7 +1408,7 @@ export function ResponseWorkspace({
       data-response-layout={detailLayout.mode}
       data-response-profile={showProfile && !!profileTarget}
     >
-      {drillEnabled && !historical && <DrillMission mission={rescueDispatch} locale={locale} crs={workspaceCrs} />}
+      {isLive && !historical && <DrillMission mission={rescueDispatch} locale={locale} crs={workspaceCrs} />}
       {guidanceTarget && localNetwork.network && (
         <GuidanceDialog
           network={localNetwork.network}

@@ -32,7 +32,14 @@ const RouteFilmWorkspace = lazy(() =>
 type BootConfig = {
   mode: RepositoryMode;
   apiBaseUrl: string;
+  incidentId?: string;
 };
+
+function incidentIdFromManifestUrl(manifestUrl: string | undefined): string | undefined {
+  if (!manifestUrl) return undefined;
+  const match = /^\/api\/v1\/incidents\/([a-zA-Z0-9._-]+)\/manifest$/.exec(manifestUrl);
+  return match?.[1];
+}
 
 function resolveActiveAuthRole(session: AuthSession, incidentId: string): AuthRole {
   const membership = session.user.memberships.find((item) => item.incidentId === incidentId);
@@ -62,9 +69,14 @@ export default function App(): JSX.Element {
         const mode = resolveRepositoryMode(search, {
           offlineConfig: config.offline,
           dataSource: config.dataSource,
-          apiBaseUrl
+          apiBaseUrl,
+          manifestUrl: config.manifestUrl
         });
-        setBoot({ mode, apiBaseUrl: mode === 'api' ? apiBaseUrl : '' });
+        setBoot({
+          mode,
+          apiBaseUrl: mode === 'api' ? apiBaseUrl : '',
+          incidentId: mode === 'api' ? incidentIdFromManifestUrl(config.manifestUrl) : undefined
+        });
       })
       .catch(() => {
         // Fail safe to local mode if workspace config cannot be verified, avoiding stray Drill/API polling.
@@ -97,7 +109,7 @@ export default function App(): JSX.Element {
       <ResponseEntry preferences={preferences} mode={boot.mode} />
     );
   return (
-    <RepositoryProvider mode={boot.mode} apiBaseUrl={boot.apiBaseUrl} incidentId={urlIncidentId}>
+    <RepositoryProvider mode={boot.mode} apiBaseUrl={boot.apiBaseUrl} incidentId={urlIncidentId ?? boot.incidentId}>
       {content}
     </RepositoryProvider>
   );

@@ -15,6 +15,8 @@ import { submissionLocationLabel } from './submissions';
 import { PhotoGallery } from '../observations/PhotoGallery';
 import { observationTimeLabel } from '../observations/captureMetadata';
 import { UiIcon } from '../../shared/ui/UiIcon';
+import { useRepositories, useRepositoryConnection } from '../../repositories/RepositoryContext';
+import type { ApiMediaRepo } from '../../repositories/api/mediaRepo';
 import './inbox.css';
 
 function reportTitle(record: { id: string; name: string }): string {
@@ -39,7 +41,10 @@ export function ReportInbox({
 }): JSX.Element {
   const m = accessMessages[locale];
   const t = translator(locale);
+  const { fieldReports, media } = useRepositories();
+  const { isApi } = useRepositoryConnection();
   const [recordId, setRecordId] = useState<string | null>(null);
+  const [verifiedPhotoUrls, setVerifiedPhotoUrls] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const reports = session.records
@@ -51,6 +56,37 @@ export function ReportInbox({
       reports[0],
     submission = record && submissionOf(record),
     observation = record && observationOf(record);
+  const rawMediaIds = record?.feature.properties.dearMediaIds;
+  const serverMediaIds =
+    isApi && Array.isArray(rawMediaIds) ? rawMediaIds.filter((id): id is string => typeof id === 'string') : [];
+  useEffect(() => {
+    if (!isApi || !serverMediaIds.length) return;
+    const apiMedia = media as ApiMediaRepo;
+    if (typeof apiMedia.getSignedDownloadUrl !== 'function') return;
+    let active = true;
+    void Promise.all(
+      serverMediaIds.map(async (id) => {
+        try {
+          const signed = await apiMedia.getSignedDownloadUrl(id);
+          return [id, signed.url] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, string> = {};
+      for (const pair of pairs) {
+        if (pair) next[pair[0]] = pair[1];
+      }
+      if (Object.keys(next).length > 0) {
+        setVerifiedPhotoUrls((prev) => ({ ...prev, ...next }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isApi, media, record?.id, serverMediaIds.join('|')]);
   useEffect(() => {
     if (record && recordId !== record.id) setRecordId(record.id);
   }, [record?.id, recordId]);
@@ -178,6 +214,25 @@ export function ReportInbox({
                   {observation && (
                     <PhotoGallery photos={observation.photos} locale={locale} reported={reportPhotoContext(record)} />
                   )}
+                  {isApi && serverMediaIds.length > 0 && (
+                    <div className="field-photo-gallery" data-verified-media-list="true">
+                      {serverMediaIds.map((mediaId) =>
+                        verifiedPhotoUrls[mediaId] ? (
+                          <figure key={mediaId}>
+                            <img
+                              src={verifiedPhotoUrls[mediaId]}
+                              alt={t('Ảnh đã xác minh từ máy chủ', 'Verified server photo')}
+                              data-verified-photo={mediaId}
+                            />
+                          </figure>
+                        ) : (
+                          <p key={mediaId} className="field-hint">
+                            {t('Đang tải ảnh đã xác minh…', 'Loading verified photo…')}
+                          </p>
+                        )
+                      )}
+                    </div>
+                  )}
                   <div className="geodata-actions">
                     <button className="button" onClick={() => onShow(record.id)}>
                       <UiIcon name="location" size={16} />
@@ -193,12 +248,20 @@ export function ReportInbox({
                     submission={submission}
                     reviewer={identity.name}
                     locale={locale}
-                    onSave={async (review) =>
-                      identity.role === 'manager' &&
-                      session.updatePropertiesPersisted(record.id, {
+                    onSave={async (review) => {
+                      if (identity.role !== 'manager') return false;
+                      if (isApi && fieldReports?.reviewReport) {
+                        const rawVer = record.feature.properties.dearVersion;
+                        const version =
+                          typeof rawVer === 'number' && Number.isInteger(rawVer) && rawVer >= 1 ? rawVer : 1;
+                        return (
+                          (await fieldReports.reviewReport(record.id, review.status, review.note, version)) === 'saved'
+                        );
+                      }
+                      return session.updatePropertiesPersisted(record.id, {
                         [submissionKey]: { ...submission, review }
-                      })
-                    }
+                      });
+                    }}
                   />
                 </>
               ) : (

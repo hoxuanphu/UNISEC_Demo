@@ -86,6 +86,7 @@ export interface ApiDispatchOperations {
   refresh?(signal?: AbortSignal): Promise<void>;
   lastSyncedAt?(): number | null;
   lastConflict?(): DispatchConflictInfo | null;
+  lastHazardRevision?(): number | null;
 }
 
 export interface DispatchRepository extends ApiDispatchOperations {

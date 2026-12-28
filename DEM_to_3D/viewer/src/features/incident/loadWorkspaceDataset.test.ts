@@ -212,4 +212,65 @@ describe('configured dataset loading', () => {
       { Authorization: 'Bearer jwt-123' }
     );
   });
+
+  it('uses the URL incident slug instead of display code when fetching /workspace in API mode', async () => {
+    const raw = structuredClone(packetJson);
+    const bytes = new TextEncoder().encode(JSON.stringify(raw));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const apiManifest = {
+      ...structuredClone(manifestJson),
+      incidentId: 'INC-2026-0412',
+      workspace: {
+        url: '/api/v1/incidents/inc-che-tao/assets/incident.json',
+        byteLength: bytes.byteLength,
+        sha256: hash
+      },
+      terrain: {
+        glb: { ...manifestJson.terrain.glb, url: '/api/v1/incidents/inc-che-tao/assets/terrain/main.glb' },
+        grid: { ...manifestJson.terrain.grid, url: '/api/v1/incidents/inc-che-tao/assets/terrain/main.grid.bin' },
+        metadata: {
+          ...manifestJson.terrain.metadata,
+          url: '/api/v1/incidents/inc-che-tao/assets/terrain/main.terrain.json'
+        },
+        image: { ...manifestJson.terrain.image, url: '/api/v1/incidents/inc-che-tao/assets/terrain/main.image.png' }
+      }
+    };
+    delete (apiManifest as { fieldData?: unknown }).fieldData;
+    delete (apiManifest as { referenceData?: unknown }).referenceData;
+    delete (apiManifest as { analysisImagery?: unknown }).analysisImagery;
+    delete (apiManifest as { fieldPhotos?: unknown }).fieldPhotos;
+    delete (apiManifest as { roadNetwork?: unknown }).roadNetwork;
+    delete (apiManifest as { residentPresence?: unknown }).residentPresence;
+    delete (apiManifest as { terrainContext?: unknown }).terrainContext;
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        if (url === '/workspace-config.json') {
+          return Response.json({
+            dataSource: 'api',
+            offline: false,
+            manifestUrl: '/api/v1/incidents/inc-che-tao/manifest'
+          });
+        }
+        if (url === '/api/v1/incidents/inc-che-tao/manifest') return Response.json(apiManifest);
+        if (url === '/api/v1/incidents/inc-che-tao/workspace') return new Response(bytes);
+        return new Response('', { status: 403 });
+      })
+    );
+    const metadata = { crs: { authority: 'EPSG', code: 32648 } } as TerrainMetadata;
+    vi.mocked(loadTerrainMetadata).mockResolvedValue(metadata);
+    const loaded = await loadWorkspaceDataset(
+      new AbortController().signal,
+      '',
+      { Authorization: 'Bearer jwt-123' },
+      '/api/v1/incidents/inc-che-tao/manifest'
+    );
+    expect(loaded.packet.incident.id).toBe('INC-2026-0412');
+    expect(requested).toContain('/api/v1/incidents/inc-che-tao/workspace');
+    expect(requested).not.toContain('/api/v1/incidents/INC-2026-0412/workspace');
+  });
 });

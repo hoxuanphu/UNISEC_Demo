@@ -5,6 +5,7 @@ import { createProjector } from '../../geo/projection/projector';
 import { validateLocalNetwork, type LocalNetwork } from '../../data/localNetwork';
 import { withLocalRoadConditions } from '../../domain/roads/localRoadConditions';
 import { readResponse } from '../../shared/http/readResponse';
+import { apiAssetHeaders, useRepositories } from '../../repositories/RepositoryContext';
 import type { GeometryRecord } from '../../geo/vector/types';
 
 export function networkContext(network: LocalNetwork): MapContextGeometry {
@@ -44,6 +45,7 @@ export function networkContext(network: LocalNetwork): MapContextGeometry {
 
 /** Optional read-only context cannot make the incident dataset fail to open. */
 export function useLocalNetwork(url: string | undefined, mappedRecords?: GeometryRecord[], expectedCrs?: string) {
+  const { auth } = useRepositories();
   const [sourceNetwork, setNetwork] = useState<LocalNetwork | null>(null);
   const [error, setError] = useState(false),
     [attempt, setAttempt] = useState(0);
@@ -53,15 +55,16 @@ export function useLocalNetwork(url: string | undefined, mappedRecords?: Geometr
       return;
     }
     const controller = new AbortController();
+    const headers = apiAssetHeaders(auth, url);
     setError(false);
-    void readResponse(url, controller.signal)
+    void (headers ? readResponse(url, controller.signal, undefined, headers) : readResponse(url, controller.signal))
       .then(async (response) => validateLocalNetwork(await response.json(), expectedCrs))
       .then(setNetwork)
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, [url, expectedCrs, attempt]);
+  }, [url, expectedCrs, attempt, auth]);
   const network = useMemo(
     () => (sourceNetwork ? withLocalRoadConditions(sourceNetwork, mappedRecords) : null),
     [sourceNetwork, mappedRecords]

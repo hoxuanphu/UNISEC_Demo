@@ -62,7 +62,10 @@ export async function loadWorkspaceDataset(
       ...(raw.residentPresence ? { residentPresence: resolveAsset(raw.residentPresence) } : {})
     };
   };
-  const manifestUrl = resolveApiUrl(manifestUrlOverride ?? configuration.manifestUrl);
+  const rawManifestPath = manifestUrlOverride ?? configuration.manifestUrl;
+  const manifestUrl = resolveApiUrl(rawManifestPath);
+  const manifestIncidentIdMatch = /\/api\/v1\/incidents\/([a-zA-Z0-9._-]+)\/manifest$/.exec(rawManifestPath);
+  const apiIncidentId = manifestIncidentIdMatch?.[1] ?? undefined;
   const rawManifest = useApiMode
     ? await loadScenarioManifest(manifestUrl, signal, {
         allowApiAssets: true,
@@ -73,7 +76,7 @@ export async function loadWorkspaceDataset(
   if (!manifest.workspace) throw new Error('Incident packet is missing from the manifest');
   const requestHeaders = useApiMode ? authHeaders : undefined;
   const repository = useApiMode
-    ? apiRepository(effectiveApiBase, manifest.incidentId, requestHeaders)
+    ? apiRepository(effectiveApiBase, apiIncidentId ?? manifest.incidentId, requestHeaders)
     : preparedRepository(manifest.workspace);
   const packet = await repository.load(signal);
   validateWorkspaceManifest(manifest, packet);

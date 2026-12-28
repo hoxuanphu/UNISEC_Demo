@@ -103,7 +103,8 @@ export function CitizenWorkspace({
   runtime,
   gisBootstrap
 }: Props): JSX.Element {
-  const { isDrill: drillEnabled } = useRepositoryConnection();
+  const { isDrill: drillEnabled, isApi } = useRepositoryConnection();
+  const isLive = drillEnabled || isApi;
   const m = accessMessages[locale];
   const t = translator(locale);
   const { packet, defaultTerrain, manifest, offline } = runtime;
@@ -242,7 +243,7 @@ export function CitizenWorkspace({
   useEffect(() => {
     setProposing(false);
     // Reconnecting may replace the prepared route with its shared copy while an SOS is pending.
-    if (!drillEnabled || guidance.entry?.mode === 'hold') setWaiting(false);
+    if (!isLive || guidance.entry?.mode === 'hold') setWaiting(false);
   }, [guidance.entry?.id, guidance.entry?.mode]);
   // The commune's rescue teams, on the same timetable as the coordination map. Residents see teams only.
   const presenceBounds = useMemo(
@@ -335,7 +336,14 @@ export function CitizenWorkspace({
       if (!p) return;
       try {
         const report = helpRequest(sender, p);
-        if (drillEnabled) {
+        if (isApi) {
+          const sent = await signals.send(report);
+          if (sent !== 'saved') {
+            setMessage(
+              t('Đã xếp hàng SOS cục bộ, chưa xác nhận máy chủ.', 'SOS queued locally; awaiting server confirmation.')
+            );
+          }
+        } else if (drillEnabled) {
           if ((await signals.queue(report)) !== 'queued')
             setMessage(
               t(
@@ -723,18 +731,27 @@ export function CitizenWorkspace({
         { locationSource: source, ...(source === 'community' ? { locationCommunityId: locationCommunity } : {}) },
         observation
       );
-      await gis.addPersisted([record]);
-      if (drillEnabled)
-        void signals.send(record).then(async (result) => {
-          if (result !== 'saved') {
-            const queued = await signals.queue(record);
-            setMessage(drillSubmitStatusMessage(queued, locale));
-          }
-        });
+      if (isApi) {
+        const result = await signals.send(record);
+        setMessage(
+          result === 'saved'
+            ? t('Đã gửi báo cáo lên máy chủ, chờ kiểm tra.', 'Report submitted to server, awaiting review.')
+            : drillSubmitStatusMessage('queued', locale)
+        );
+      } else {
+        await gis.addPersisted([record]);
+        if (drillEnabled)
+          void signals.send(record).then(async (result) => {
+            if (result !== 'saved') {
+              const queued = await signals.queue(record);
+              setMessage(drillSubmitStatusMessage(queued, locale));
+            }
+          });
+        setMessage(m.submittedInThisDemoSessionAwaitingCoordinator);
+      }
       gps.cancel();
       setOwnSelected(record.id);
       setOwnView((v) => ({ version: v.version + 1, id: record.id }));
-      setMessage(m.submittedInThisDemoSessionAwaitingCoordinator);
       setTab('mine');
       setDraftId(crypto.randomUUID());
       setLat('');
@@ -800,7 +817,7 @@ export function CitizenWorkspace({
       className="response-workspace citizen-workspace"
       data-citizen-map={mapOnMobile ? 'true' : undefined}
     >
-      {drillEnabled && (signals.pendingItems.length > 0 || signals.queueError) && (
+      {isLive && (signals.pendingItems.length > 0 || signals.queueError) && (
         <div className="drill-outbox" role="alert">
           {signals.previousSession ? (
             <>
@@ -827,7 +844,7 @@ export function CitizenWorkspace({
           )}
         </div>
       )}
-      {drillEnabled && <DrillMission mission={rescueDispatch} locale={locale} resident crs={workspaceCrs} />}
+      {isLive && <DrillMission mission={rescueDispatch} locale={locale} resident crs={workspaceCrs} />}
       <header className="citizen-header">
         <div className="citizen-brand">
           <strong>DEAR</strong>

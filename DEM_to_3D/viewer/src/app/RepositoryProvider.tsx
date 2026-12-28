@@ -12,10 +12,14 @@ import { RepositoryContext } from '../repositories/RepositoryContext';
  */
 export function resolveRepositoryMode(
   search: string,
-  options?: { offlineConfig?: boolean; dataSource?: 'prepared' | 'api'; apiBaseUrl?: string }
+  options?: { offlineConfig?: boolean; dataSource?: 'prepared' | 'api'; apiBaseUrl?: string; manifestUrl?: string }
 ): RepositoryMode {
   const query = new URLSearchParams(search);
   if (options?.offlineConfig || query.get('offline') === '1') return 'local';
+  // Allow localhost prepared-snapshot RAM drill (`serve_workspace.py --drill`) while never letting `?drill=1` bypass real `/api/v1/` deployments.
+  if (query.get('drill') === '1' && !options?.apiBaseUrl?.trim() && options?.manifestUrl?.startsWith('/scenarios/')) {
+    return 'drill';
+  }
   if (options?.dataSource === 'api' || Boolean(options?.apiBaseUrl?.trim())) return 'api';
   return query.get('drill') === '1' ? 'drill' : 'local';
 }
@@ -36,7 +40,8 @@ export function RepositoryProvider({
   const value = useMemo(() => {
     if (repositories) return repositories;
     const selected = mode ?? resolveRepositoryMode(typeof window === 'undefined' ? '' : window.location.search);
-    if (selected === 'api') return createApiRepositories({ baseUrl: apiBaseUrl ?? '', incidentId });
+    if (selected === 'api')
+      return createApiRepositories({ baseUrl: apiBaseUrl ?? '', incidentId, publicPollIntervalMs: 2000 });
     return selected === 'drill' ? createDrillRepositories() : createLocalRepositories();
   }, [mode, repositories, apiBaseUrl, incidentId]);
 

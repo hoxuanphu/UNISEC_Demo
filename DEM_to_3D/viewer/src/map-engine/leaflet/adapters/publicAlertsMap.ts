@@ -46,8 +46,13 @@ export function mountPublicAlertsMap(
       .addTo(map)
       .bindTooltip(name);
   }
-  map.fitBounds(leaflet.latLngBounds(options.aoiPoints.map(ll)), { padding: [15, 15] });
+  if (options.aoiPoints.length > 0) {
+    map.fitBounds(leaflet.latLngBounds(options.aoiPoints.map(ll)), { padding: [15, 15] });
+  } else {
+    map.setView([21.72, 104.04], 12);
+  }
   const warningsLayer = leaflet.layerGroup().addTo(map);
+  let fittedWarnings = options.aoiPoints.length > 0;
 
   return {
     setWarnings(warnings, locale) {
@@ -70,6 +75,13 @@ export function mountPublicAlertsMap(
                   ? 'Nghi sạt lở'
                   : 'Possible landslide'
           );
+      }
+      if (!fittedWarnings && warnings.length > 0) {
+        fittedWarnings = true;
+        map.fitBounds(leaflet.latLngBounds(warnings.map((w) => [w.latitude, w.longitude] as [number, number])), {
+          padding: [24, 24],
+          maxZoom: 13
+        });
       }
     },
     dispose() {

@@ -130,7 +130,7 @@ export function orderToOptionInput(
   });
   const lastIdx = Math.max(1, coordinates.length - 1);
   const legs: DispatchLegInput[] = [];
-  let seq = 1;
+  let seq = 0;
   if (item.terrainLegs && item.terrainLegs.length > 0) {
     const sorted = [...item.terrainLegs].sort((a, b) => a.from - b.from);
     let cursor = 0;
@@ -153,9 +153,9 @@ export function orderToOptionInput(
       legs.push(...buildRoadSpanLegs(cursor, lastIdx, item, roads, seq, true));
     }
   } else if (item.terrainOnly) {
-    legs.push({ sequenceNo: 1, kind: 'terrain', roadId: null, fromIndex: 0, toIndex: lastIdx });
+    legs.push({ sequenceNo: 0, kind: 'terrain', roadId: null, fromIndex: 0, toIndex: lastIdx });
   } else {
-    legs.push(...buildRoadSpanLegs(0, lastIdx, item, roads, 1, false));
+    legs.push(...buildRoadSpanLegs(0, lastIdx, item, roads, 0, false));
   }
   return {
     baseId: item.baseId,
@@ -241,7 +241,11 @@ export function useRescueDispatch(
   };
 
   const resolveHazardRevision = () =>
-    options.hazardRevision ?? order?.hazardRevision ?? activeIncident()?.hazardRevision ?? 1;
+    options.hazardRevision ??
+    ops.dispatch.lastHazardRevision?.() ??
+    order?.hazardRevision ??
+    activeIncident()?.hazardRevision ??
+    1;
 
   const dispatchCustom = async (
     next: DispatchOrder | null,
@@ -268,8 +272,8 @@ export function useRescueDispatch(
         teamId: checked.teamId,
         baseId: checked.baseId,
         targetRef: checked.target.id,
-        revisionId: options.revisionId ?? inc?.latestDatasetVersion ?? scope,
-        networkVersion: options.networkVersion ?? scope,
+        revisionId: options.revisionId ?? inc?.latestRevisionId ?? inc?.latestDatasetVersion ?? scope,
+        networkVersion: options.networkVersion ?? 'local-network-v1',
         mode: checked.mode,
         routeLabel: checked.routeLabel,
         gapM: checked.gapM,

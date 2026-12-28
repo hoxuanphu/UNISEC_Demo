@@ -167,7 +167,7 @@ export function mapOrderV2ToCompat(order: DispatchOrderV2, crs: string = dataCrs
     phaseV2: order.phase,
     at: Number.isFinite(atMs) ? atMs : 0,
     target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: targetPoint },
-    teamId: order.teamId,
+    teamId: order.teamCode ?? order.teamId,
     ...primaryFields,
     gapM: order.gapM,
     phase: mapPhaseV2ToV1(order.phase),
@@ -191,7 +191,7 @@ export function mapOrderV2ToCompat(order: DispatchOrderV2, crs: string = dataCrs
           hazardRevision: order.hazardRevision,
           at: Number.isFinite(atMs) ? atMs : 0,
           target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: targetPoint },
-          teamId: order.teamId,
+          teamId: order.teamCode ?? order.teamId,
           ...altFields,
           gapM: order.gapM,
           ...(label ? { routeLabel: label } : {})
@@ -287,10 +287,19 @@ export function createApiOpsRepo(
   let dispatchError = false;
   let dispatchSyncedAt: number | null = null;
   let dispatchConflict: DispatchConflictInfo | null = null;
+  let latestHazardRevision: number | null = null;
   let dispatchController: AbortController | null = null;
   const dispatchListeners = new Set<() => void>();
   let unsubDispatchEvents: (() => void) | null = null;
   const resetCallbacks = new Set<() => void>();
+
+  const recordHazardRevision = (value: unknown) => {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1) {
+      if (latestHazardRevision === null || value > latestHazardRevision) {
+        latestHazardRevision = value;
+      }
+    }
+  };
 
   const notifyDispatch = () => {
     for (const listener of dispatchListeners) listener();
@@ -300,6 +309,7 @@ export function createApiOpsRepo(
     const idx = orders.findIndex((item) => item.id === order.id);
     if (idx === -1) orders = [order, ...orders];
     else orders = orders.map((item, i) => (i === idx ? order : item));
+    recordHazardRevision(order.hazardRevision);
     dispatchLoaded = true;
     dispatchError = false;
     dispatchSyncedAt = now();
@@ -317,6 +327,8 @@ export function createApiOpsRepo(
     );
     const items = Array.isArray(response?.items) ? response.items : [];
     if (reqEpoch !== epoch) return items;
+    recordHazardRevision(response?.hazardRevision);
+    for (const item of items) recordHazardRevision(item.hazardRevision);
     orders = items;
     dispatchLoaded = true;
     dispatchError = false;
@@ -335,8 +347,17 @@ export function createApiOpsRepo(
     dispatchLoading = true;
     try {
       await listOrdersV2(signal ?? localController?.signal);
-    } catch {
+    } catch (error) {
       if (reqEpoch !== epoch || localController?.signal.aborted) return;
+      if (error instanceof ApiHttpError && error.status === 403) {
+        // Residents do not have dispatch:read; show an empty dispatch view instead of a false suspended error.
+        orders = [];
+        dispatchLoaded = true;
+        dispatchError = false;
+        dispatchSyncedAt = now();
+        notifyDispatch();
+        return;
+      }
       dispatchError = true;
       notifyDispatch();
     } finally {
@@ -359,6 +380,7 @@ export function createApiOpsRepo(
       if (error instanceof ApiHttpError) {
         if (error.status === 409) {
           dispatchConflict = parseConflictInfo(error);
+          recordHazardRevision(dispatchConflict.currentHazardRevision);
           await refreshDispatch().catch(() => undefined);
           return 'conflict';
         }
@@ -375,6 +397,7 @@ export function createApiOpsRepo(
     refresh: refreshDispatch,
     lastSyncedAt: () => dispatchSyncedAt,
     lastConflict: () => dispatchConflict,
+    lastHazardRevision: () => latestHazardRevision,
     async issueV2(input: IssueDispatchV2Input): Promise<DispatchMutationResult> {
       const incidentId = getIncidentId();
       if (!incidentId) return 'failed';
@@ -452,6 +475,7 @@ export function createApiOpsRepo(
             if (eventStream && !unsubDispatchEvents) {
               unsubDispatchEvents = eventStream.subscribeEvents((event) => {
                 if (event.type.startsWith('dispatch.') || event.type === 'hazard.updated') {
+                  recordHazardRevision(event.data?.hazardRevision);
                   void refreshDispatch();
                 }
               });
@@ -718,6 +742,7 @@ export function createApiOpsRepo(
     dispatchError = false;
     dispatchSyncedAt = null;
     dispatchConflict = null;
+    latestHazardRevision = null;
     for (const cb of resetCallbacks) cb();
     notifyDispatch();
   };

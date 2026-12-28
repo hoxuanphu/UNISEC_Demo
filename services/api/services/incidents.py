@@ -258,7 +258,7 @@ def list_incidents(storage: StorageBackend, actor: Actor) -> list[dict[str, Any]
 
         rev_rows = tx.fetchall(
             """
-            SELECT r.incident_id, r.dataset_version
+            SELECT r.incident_id, r.id, r.dataset_version
             FROM incident_revisions r
             JOIN (
                 SELECT incident_id, MAX(version_no) AS max_ver
@@ -268,6 +268,7 @@ def list_incidents(storage: StorageBackend, actor: Actor) -> list[dict[str, Any]
             """
         )
         latest_dataset_by_inc = {r["incident_id"]: r["dataset_version"] for r in rev_rows}
+        latest_rev_id_by_inc = {r["incident_id"]: r["id"] for r in rev_rows}
 
     result: list[dict[str, Any]] = []
     for inc in inc_rows:
@@ -284,6 +285,7 @@ def list_incidents(storage: StorageBackend, actor: Actor) -> list[dict[str, Any]
                 "hazardRevision": int(inc["hazard_revision"]),
                 "roles": sorted(roles_by_inc.get(inc["id"], set())),
                 "latestDatasetVersion": latest_dataset_by_inc.get(inc["id"]),
+                "latestRevisionId": latest_rev_id_by_inc.get(inc["id"]),
             }
         )
     return result

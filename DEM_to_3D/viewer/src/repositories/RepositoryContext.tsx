@@ -10,6 +10,26 @@ export function useRepositories(): WorkspaceRepositories {
   return useContext(RepositoryContext);
 }
 
+/** Return Bearer auth headers only for same-origin or API-prefixed `/api/v1/` asset requests. */
+export function apiAssetHeaders(auth: WorkspaceRepositories['auth'], url: string | undefined): HeadersInit | undefined {
+  if (!auth || !url) return undefined;
+  const isApiPath =
+    url.startsWith('/api/v1/') ||
+    (() => {
+      try {
+        return new URL(
+          url,
+          typeof window === 'undefined' ? 'http://localhost' : window.location.origin
+        ).pathname.startsWith('/api/v1/');
+      } catch {
+        return false;
+      }
+    })();
+  if (!isApiPath) return undefined;
+  const token = auth.snapshot().session?.accessToken;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
 export function useRepositoryConnection() {
   const { connection } = useRepositories();
   const status = useSyncExternalStore(connection.subscribe, connection.status, connection.status);

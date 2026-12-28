@@ -87,14 +87,18 @@ export function photoUrl(asset: ScenarioAsset): Promise<string> {
   return url;
 }
 
+import { apiAssetHeaders, useRepositories } from '../../repositories/RepositoryContext';
+
 /** Photo points by incident hazard ID. A missing or invalid catalog leaves the hazards without photos. */
 export function usePreparedPhotos(asset: ScenarioAsset | undefined): Map<string, PreparedPhotoPoint> {
+  const { auth } = useRepositories();
   const [points, setPoints] = useState<Map<string, PreparedPhotoPoint>>(() => new Map());
   useEffect(() => {
     setPoints(new Map());
     if (!asset) return;
     const run = new AbortController();
-    verifiedAssetBytes(asset, run.signal)
+    const headers = apiAssetHeaders(auth, asset.url);
+    verifiedAssetBytes(asset, run.signal, headers)
       .then((bytes) =>
         validatePhotoCatalog(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), asset.url)
       )
@@ -103,7 +107,7 @@ export function usePreparedPhotos(asset: ScenarioAsset | undefined): Map<string,
         () => undefined
       );
     return () => run.abort();
-  }, [asset?.url, asset?.sha256]);
+  }, [asset?.url, asset?.sha256, auth]);
   return points;
 }
 
