@@ -1,9 +1,24 @@
 import type { IncidentPacket } from '../../data/incidentPacket';
 import type { StrictMutationResult } from './types';
 
+export type IncidentRevisionSummary = {
+  id: string;
+  incidentId: string;
+  versionNo: number;
+  datasetVersion: string;
+  reviewStatus: 'draft' | 'reviewed' | 'published';
+  snapshotAt: string;
+  manifestHash: string;
+  manifestObjectKey: string;
+  hazardRevision: number;
+  publishedBy: string;
+  publishedAt: string;
+};
+
 export interface IncidentRepo {
   load(signal?: AbortSignal): Promise<IncidentPacket>;
   publishRevision?(expectedHazardRevision: number): Promise<StrictMutationResult>;
+  listRevisions?(signal?: AbortSignal): Promise<IncidentRevisionSummary[]>;
 }
 
 export type PublicWarning = {

@@ -49,14 +49,21 @@ function requireCount(value: unknown, field: string): number {
   return value as number;
 }
 
+export type ScenarioManifestOptions = {
+  allowApiAssets?: boolean;
+};
+
+const apiAssetPattern = /^\/api\/v1\/incidents\/[a-zA-Z0-9._-]+\/assets\/[a-zA-Z0-9._/-]+$/;
+
 function requireAsset(
   value: unknown,
   field: string,
-  kind: 'terrain' | 'workspace' | 'field' | 'reference' | 'imagery' | 'photos' | 'presence' | 'network' = 'terrain'
+  kind: 'terrain' | 'workspace' | 'field' | 'reference' | 'imagery' | 'photos' | 'presence' | 'network' = 'terrain',
+  allowApiAssets = false
 ): ScenarioAsset {
   if (!isRecord(value)) throw new Error(`Invalid manifest: ${field}`);
   const url = requireString(value.url, `${field}.url`);
-  const validUrl =
+  const validPreparedUrl =
     kind === 'network'
       ? /^\/scenarios\/[a-zA-Z0-9._/-]+\/local-network\.json$/.test(url)
       : kind === 'presence'
@@ -72,7 +79,15 @@ function requireAsset(
                 : kind === 'workspace'
                   ? /^\/scenarios\/[a-zA-Z0-9._/-]+\/incident\.json$/.test(url)
                   : /^\/terrain\/[a-zA-Z0-9._-]+$/.test(url);
-  if (!validUrl || url.includes('..')) {
+  const validApiUrl = allowApiAssets && apiAssetPattern.test(url) && !url.endsWith('/');
+  if (
+    (!validPreparedUrl && !validApiUrl) ||
+    url.includes('..') ||
+    url.includes('//') ||
+    url.includes('\\') ||
+    url.includes('?') ||
+    url.includes('#')
+  ) {
     throw new Error(`Invalid manifest: ${field}.url`);
   }
   const byteLength = requireCount(value.byteLength, `${field}.byteLength`);
@@ -82,16 +97,17 @@ function requireAsset(
   return { url, byteLength, sha256 };
 }
 
-function requireTerrain(value: Record<string, unknown>, field: string): TerrainAssets {
+function requireTerrain(value: Record<string, unknown>, field: string, allowApiAssets = false): TerrainAssets {
   return {
-    glb: requireAsset(value.glb, `${field}.glb`),
-    grid: requireAsset(value.grid, `${field}.grid`),
-    metadata: requireAsset(value.metadata, `${field}.metadata`),
-    ...(value.image ? { image: requireAsset(value.image, `${field}.image`) } : {})
+    glb: requireAsset(value.glb, `${field}.glb`, 'terrain', allowApiAssets),
+    grid: requireAsset(value.grid, `${field}.grid`, 'terrain', allowApiAssets),
+    metadata: requireAsset(value.metadata, `${field}.metadata`, 'terrain', allowApiAssets),
+    ...(value.image ? { image: requireAsset(value.image, `${field}.image`, 'terrain', allowApiAssets) } : {})
   };
 }
 
-export function validateScenarioManifest(value: unknown): ScenarioManifest {
+export function validateScenarioManifest(value: unknown, options: ScenarioManifestOptions = {}): ScenarioManifest {
+  const allowApiAssets = options.allowApiAssets === true;
   if (!isRecord(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2))
     throw new Error('Unsupported scenario manifest version');
   const schemaVersion = value.schemaVersion;
@@ -119,7 +135,7 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     roads: requireCount(value.counts.roads, 'counts.roads'),
     hazards: requireCount(value.counts.hazards, 'counts.hazards')
   };
-  const terrain = requireTerrain(value.terrain, 'terrain');
+  const terrain = requireTerrain(value.terrain, 'terrain', allowApiAssets);
   if (new Set(Object.values(terrain).map((asset) => asset.url)).size !== Object.keys(terrain).length) {
     throw new Error('Invalid manifest: duplicate terrain URLs');
   }
@@ -127,7 +143,7 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     throw new Error('Invalid manifest: terrainContext');
   const terrainContext = (value.terrainContext as unknown[] | undefined)?.map((item, index) => {
     if (!isRecord(item)) throw new Error('Invalid manifest: terrainContext');
-    return requireTerrain(item, `terrainContext.${index}`);
+    return requireTerrain(item, `terrainContext.${index}`, allowApiAssets);
   });
   const terrainUrls = [
     ...Object.values(terrain),
@@ -144,22 +160,34 @@ export function validateScenarioManifest(value: unknown): ScenarioManifest {
     crs,
     counts,
     terrain,
-    ...(value.workspace ? { workspace: requireAsset(value.workspace, 'workspace', 'workspace') } : {}),
-    ...(value.fieldData ? { fieldData: requireAsset(value.fieldData, 'fieldData', 'field') } : {}),
-    ...(value.referenceData ? { referenceData: requireAsset(value.referenceData, 'referenceData', 'reference') } : {}),
-    ...(value.residentPresence
-      ? { residentPresence: requireAsset(value.residentPresence, 'residentPresence', 'presence') }
+    ...(value.workspace ? { workspace: requireAsset(value.workspace, 'workspace', 'workspace', allowApiAssets) } : {}),
+    ...(value.fieldData ? { fieldData: requireAsset(value.fieldData, 'fieldData', 'field', allowApiAssets) } : {}),
+    ...(value.referenceData
+      ? { referenceData: requireAsset(value.referenceData, 'referenceData', 'reference', allowApiAssets) }
       : {}),
-    ...(value.roadNetwork ? { roadNetwork: requireAsset(value.roadNetwork, 'roadNetwork', 'network') } : {}),
-    ...(value.fieldPhotos ? { fieldPhotos: requireAsset(value.fieldPhotos, 'fieldPhotos', 'photos') } : {}),
+    ...(value.residentPresence
+      ? { residentPresence: requireAsset(value.residentPresence, 'residentPresence', 'presence', allowApiAssets) }
+      : {}),
+    ...(value.roadNetwork
+      ? { roadNetwork: requireAsset(value.roadNetwork, 'roadNetwork', 'network', allowApiAssets) }
+      : {}),
+    ...(value.fieldPhotos
+      ? { fieldPhotos: requireAsset(value.fieldPhotos, 'fieldPhotos', 'photos', allowApiAssets) }
+      : {}),
     ...(value.analysisImagery
-      ? { analysisImagery: requireAsset(value.analysisImagery, 'analysisImagery', 'imagery') }
+      ? { analysisImagery: requireAsset(value.analysisImagery, 'analysisImagery', 'imagery', allowApiAssets) }
       : {}),
     ...(terrainContext?.length ? { terrainContext } : {})
   };
 }
 
-export async function loadScenarioManifest(url: string, signal?: AbortSignal): Promise<ScenarioManifest> {
-  const response = await readResponse(url, signal);
-  return validateScenarioManifest(await response.json());
+export async function loadScenarioManifest(
+  url: string,
+  signal?: AbortSignal,
+  options?: ScenarioManifestOptions & { headers?: HeadersInit }
+): Promise<ScenarioManifest> {
+  const response = options?.headers
+    ? await readResponse(url, signal, undefined, options.headers)
+    : await readResponse(url, signal);
+  return validateScenarioManifest(await response.json(), options);
 }

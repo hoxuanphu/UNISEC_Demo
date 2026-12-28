@@ -23,8 +23,12 @@ export function referenceRecords(features: VectorFeature[], id: string, imported
   );
 }
 
-export async function loadReferenceDataset(asset: ScenarioAsset, signal: AbortSignal): Promise<PreparedGeometrySource> {
-  const bytes = await verifiedAssetBytes(asset, signal);
+export async function loadReferenceDataset(
+  asset: ScenarioAsset,
+  signal: AbortSignal,
+  headers?: HeadersInit
+): Promise<PreparedGeometrySource> {
+  const bytes = await verifiedAssetBytes(asset, signal, headers);
   signal.throwIfAborted();
   const parsed = parseSpatialInput(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   return { id: asset.sha256, records: referenceRecords(parsed.features, asset.sha256, new Date().toISOString()) };

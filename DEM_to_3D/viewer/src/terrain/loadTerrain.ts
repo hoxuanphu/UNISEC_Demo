@@ -43,8 +43,15 @@ export function validateGltfMeshCounts(root: import('three').Object3D, meshMetad
 }
 
 /** The metadata places the map; it is small and validated before the grid is requested. */
-export async function loadTerrainMetadata(urls: TerrainAssetUrls, signal?: AbortSignal): Promise<TerrainMetadata> {
-  const metadata = validateMetadata(await (await readResponse(urls.metadata, signal)).json());
+export async function loadTerrainMetadata(
+  urls: TerrainAssetUrls,
+  signal?: AbortSignal,
+  headers?: HeadersInit
+): Promise<TerrainMetadata> {
+  const response = headers
+    ? await readResponse(urls.metadata, signal, undefined, headers)
+    : await readResponse(urls.metadata, signal);
+  const metadata = validateMetadata(await response.json());
   if (!assetUrlMatchesFilename(urls.grid, metadata.grid.file)) {
     throw new TerrainAssetError(`Grid URL does not match metadata grid.file (${metadata.grid.file})`);
   }
@@ -54,9 +61,10 @@ export async function loadTerrainMetadata(urls: TerrainAssetUrls, signal?: Abort
 export async function loadTerrainGrid(
   metadata: TerrainMetadata,
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  headers?: HeadersInit
 ): Promise<TerrainData> {
-  const gridBuffer = await readBinary(url, { signal });
+  const gridBuffer = await readBinary(url, headers ? { signal, headers } : { signal });
   validateGridBuffer(metadata, gridBuffer);
   // The contract is little-endian. Browser platforms are overwhelmingly
   // little-endian, but decode explicitly so a future big-endian target cannot

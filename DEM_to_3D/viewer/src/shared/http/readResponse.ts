@@ -16,7 +16,12 @@ export class DataRequestError extends Error {
 }
 
 /** Bound both the connection and body read, and cancel work when its owner closes. */
-export async function readResponse(url: string, signal?: AbortSignal, timeoutMs = 10000): Promise<Response> {
+export async function readResponse(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = 10000,
+  headers?: HeadersInit
+): Promise<Response> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   signal?.addEventListener('abort', abort, { once: true });
@@ -24,7 +29,8 @@ export async function readResponse(url: string, signal?: AbortSignal, timeoutMs 
   const timeout = setTimeout(() => controller.abort(new Error('Data request timed out')), timeoutMs);
   try {
     controller.signal.throwIfAborted();
-    const response = await fetch(url, { signal: controller.signal });
+    const init: RequestInit = headers ? { signal: controller.signal, headers } : { signal: controller.signal };
+    const response = await fetch(url, init);
     if (!response.ok) throw new DataRequestError(url, response.status);
     const bytes = await response.arrayBuffer();
     controller.signal.throwIfAborted();
@@ -44,7 +50,7 @@ export async function readResponse(url: string, signal?: AbortSignal, timeoutMs 
  */
 export async function readBinary(
   url: string,
-  { signal, idleMs = 20000 }: { signal?: AbortSignal; idleMs?: number } = {}
+  { signal, idleMs = 20000, headers }: { signal?: AbortSignal; idleMs?: number; headers?: HeadersInit } = {}
 ): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
@@ -59,7 +65,10 @@ export async function readBinary(
     controller.signal.throwIfAborted();
     arm();
     // Map symbols, roads and imagery go first on a shared connection.
-    const response = await fetch(url, { signal: controller.signal, priority: 'low' });
+    const init: RequestInit = headers
+      ? { signal: controller.signal, priority: 'low', headers }
+      : { signal: controller.signal, priority: 'low' };
+    const response = await fetch(url, init);
     if (!response.ok) throw new DataRequestError(url, response.status);
     if (!response.body) return await response.arrayBuffer();
     const reader = response.body.getReader();

@@ -1,0 +1,293 @@
+import type { GeometryRecord } from '../../geo/vector/types';
+import type {
+  FieldReportRepo,
+  OutboxFlushSummary,
+  QueuedMutationResult,
+  RecordStore,
+  ReportOutboxItem,
+  SaveResult,
+  Stored,
+  StrictMutationResult
+} from '../contracts';
+import type { DearLocalDatabase } from '../local/database';
+import { createLocalOutbox, type FieldReportTransport } from '../local/outbox';
+import { ApiHttpError, type ApiClient } from './apiClient';
+import type { ApiMediaRepo } from './mediaRepo';
+
+export type ApiFieldReportRepoOptions = {
+  db?: DearLocalDatabase;
+  mediaRepo?: ApiMediaRepo;
+};
+
+type ApiSubmissionRow = {
+  id: string;
+  incidentId: string;
+  role: 'resident' | 'coordinator';
+  kind: string;
+  locationSource: 'map' | 'device' | 'photo' | 'manual' | 'community';
+  accuracyM: number | null;
+  observedAt: string | null;
+  observedLocalTime: string | null;
+  submittedAt: string;
+  note: string | null;
+  geom: GeometryRecord['feature']['geometry'];
+  reviewStatus: 'pending' | 'checked' | 'needs-info' | 'rejected';
+  version: number;
+  mediaIds?: string[];
+  authorId?: string;
+  deviceId?: string | null;
+  extra?: Record<string, unknown>;
+};
+
+function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
+  const authorId = row.authorId ?? 'redacted';
+  return {
+    id: row.id,
+    name: row.note?.trim() || row.kind,
+    role: 'reference',
+    visible: true,
+    source: {
+      name: row.role === 'coordinator' ? 'Coordinator' : 'Resident',
+      format: 'coordinate',
+      importedAt: row.submittedAt
+    },
+    feature: {
+      type: 'Feature',
+      geometry: row.geom,
+      properties: {
+        dearVersion: row.version,
+        dearObservation: {
+          schema: 'field-observation/v1',
+          kind: row.kind,
+          note: row.note ?? '',
+          observedAt: row.observedAt ?? '',
+          ...(row.observedLocalTime ? { observedLocalTime: row.observedLocalTime } : {}),
+          observer: authorId,
+          accuracyM: row.accuracyM ?? null,
+          status: 'unreviewed',
+          updatedAt: row.submittedAt,
+          photos: []
+        },
+        dearSubmission: {
+          schema: 'field-submission/v1',
+          authorId,
+          authorName: authorId,
+          ...(row.deviceId ? { deviceId: row.deviceId } : {}),
+          role: row.role === 'coordinator' ? 'manager' : 'resident',
+          homeCommunityId: null,
+          submittedAt: row.submittedAt,
+          locationSource: row.locationSource,
+          review: {
+            status: row.reviewStatus,
+            note: '',
+            reviewer: '',
+            reviewedAt: ''
+          }
+        }
+      }
+    }
+  };
+}
+
+function recordToSubmissionBody(
+  idempotencyKey: string,
+  record: GeometryRecord,
+  mediaIds: string[]
+): Record<string, unknown> {
+  const props = record.feature.properties ?? {};
+  const obs = (props.dearObservation ?? {}) as Record<string, unknown>;
+  const sub = (props.dearSubmission ?? {}) as Record<string, unknown>;
+  const kind = typeof obs.kind === 'string' && obs.kind ? obs.kind : 'other';
+  const locationSource = typeof sub.locationSource === 'string' && sub.locationSource ? sub.locationSource : 'device';
+  const accuracyM = typeof obs.accuracyM === 'number' && Number.isFinite(obs.accuracyM) ? obs.accuracyM : null;
+  const observedAt = typeof obs.observedAt === 'string' && obs.observedAt ? obs.observedAt : null;
+  const observedLocalTime =
+    typeof obs.observedLocalTime === 'string' && obs.observedLocalTime ? obs.observedLocalTime : null;
+  const note = typeof obs.note === 'string' ? obs.note : null;
+  const deviceId = typeof sub.deviceId === 'string' && sub.deviceId ? sub.deviceId : null;
+
+  return {
+    idempotencyKey,
+    ...(deviceId ? { deviceId } : {}),
+    kind,
+    locationSource,
+    accuracyM,
+    observedAt,
+    observedLocalTime,
+    note,
+    geom: record.feature.geometry,
+    mediaIds
+  };
+}
+
+/**
+ * Field report repository combining an IndexedDB outbox for offline-queueable
+ * citizen submissions/SOS with strictly online, fail-closed coordinator review.
+ */
+export function createApiFieldReportRepo(
+  client: ApiClient,
+  getIncidentId: () => string | null,
+  options: ApiFieldReportRepoOptions = {}
+): FieldReportRepo {
+  const outbox = createLocalOutbox({ db: options.db });
+  const mediaRepo = options.mediaRepo;
+
+  const uploadLocalMediaForItems = async (
+    items: ReportOutboxItem[]
+  ): Promise<{ verifiedLocalIds: Set<string>; localToServerId: Map<string, string> }> => {
+    const verifiedLocalIds = new Set<string>();
+    const localToServerId = new Map<string, string>();
+    if (!mediaRepo) return { verifiedLocalIds, localToServerId };
+
+    const seen = new Set<string>();
+    for (const item of items) {
+      for (const localId of item.mediaIds ?? []) {
+        if (seen.has(localId)) continue;
+        seen.add(localId);
+        try {
+          const meta = await mediaRepo.getMeta(localId);
+          if (!meta || meta.verificationStatus === 'preview_only') continue;
+          const blob = await mediaRepo.getBlob(localId);
+          if (!blob) continue;
+          const uploaded = await mediaRepo.uploadVerified(meta, blob);
+          if (uploaded.status === 'verified') {
+            verifiedLocalIds.add(localId);
+            localToServerId.set(localId, uploaded.mediaId);
+          }
+        } catch {
+          /* Leave media unverified so SOS may send minimally or report stays deferred. */
+        }
+      }
+    }
+    return { verifiedLocalIds, localToServerId };
+  };
+
+  return {
+    signalsStore(_datasetVersion: string, decode: (text: string) => GeometryRecord[]): RecordStore<GeometryRecord[]> {
+      let current: Stored<GeometryRecord[]> = { value: [], error: false, loading: true };
+      const listeners = new Set<() => void>();
+      let controller: AbortController | null = null;
+
+      const emit = (next: Stored<GeometryRecord[]>) => {
+        current = next;
+        for (const listener of listeners) listener();
+      };
+
+      const fetchSignals = async () => {
+        const incidentId = getIncidentId();
+        if (!incidentId) return;
+        controller?.abort();
+        controller = new AbortController();
+        try {
+          const rows = await client.json<ApiSubmissionRow[]>(
+            `/api/v1/incidents/${encodeURIComponent(incidentId)}/submissions`,
+            { signal: controller.signal }
+          );
+          const records = Array.isArray(rows) ? rows.map(submissionRowToRecord) : [];
+          const decoded = decode(JSON.stringify(records));
+          emit({ value: decoded, error: false });
+        } catch (error) {
+          if (controller?.signal.aborted) return;
+          void error;
+          emit({ value: current.value, error: true });
+        }
+      };
+
+      return {
+        snapshot: () => current,
+        subscribe(listener) {
+          listeners.add(listener);
+          if (listeners.size === 1) void fetchSignals();
+          return () => {
+            listeners.delete(listener);
+            if (!listeners.size) {
+              controller?.abort();
+              controller = null;
+            }
+          };
+        },
+        update: async () => 'refused',
+        clear: async () => 'refused'
+      };
+    },
+
+    enqueueReport: (item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult> =>
+      outbox.enqueue(item),
+
+    listOutbox: (incidentVersion: string, ownerId: string): Promise<ReportOutboxItem[]> =>
+      outbox.list(incidentVersion, ownerId),
+
+    discardOutbox: (id: string): Promise<SaveResult> => outbox.discard(id),
+
+    async flushOutbox(incidentVersion: string, ownerId: string, activeSessionId: string): Promise<OutboxFlushSummary> {
+      const incidentId = getIncidentId();
+      if (!incidentId) return { synced: [], deferred: [], failed: [] };
+
+      const pendingItems = await outbox.list(incidentVersion, ownerId);
+      const { verifiedLocalIds, localToServerId } = await uploadLocalMediaForItems(pendingItems);
+
+      const transport: FieldReportTransport = {
+        async send(payload) {
+          const mappedMediaIds = payload.mediaIds.map((id) => localToServerId.get(id) ?? id).filter((id) => !!id);
+          try {
+            const response = await client.json<{ id?: string }>(
+              `/api/v1/incidents/${encodeURIComponent(incidentId)}/submissions`,
+              {
+                method: 'POST',
+                json: recordToSubmissionBody(payload.idempotencyKey, payload.record, mappedMediaIds)
+              }
+            );
+            return { status: 'saved', serverId: response?.id };
+          } catch (error) {
+            if (
+              error instanceof ApiHttpError &&
+              (error.status === 400 || error.status === 403 || error.status === 409 || error.status === 422)
+            ) {
+              return { status: 'refused' };
+            }
+            return { status: 'failed' };
+          }
+        },
+        async attachMedia({ serverId, mediaId, idempotencyKey }) {
+          const serverMediaId = localToServerId.get(mediaId) ?? mediaId;
+          try {
+            await client.json(`/api/v1/submissions/${encodeURIComponent(serverId)}/media`, {
+              method: 'POST',
+              json: { idempotencyKey, mediaId: serverMediaId }
+            });
+            return 'saved';
+          } catch (error) {
+            if (
+              error instanceof ApiHttpError &&
+              (error.status === 400 || error.status === 403 || error.status === 409 || error.status === 422)
+            ) {
+              return 'refused';
+            }
+            return 'failed';
+          }
+        }
+      };
+
+      return outbox.flush(incidentVersion, ownerId, activeSessionId, transport, {
+        ...(mediaRepo ? { verifiedMediaIds: verifiedLocalIds, waitForMedia: true } : {}),
+        allowMinimalSos: true
+      });
+    },
+
+    async reviewReport(id: string, status: string, note: string, ifVersion: number): Promise<StrictMutationResult> {
+      if (!id || !Number.isInteger(ifVersion) || ifVersion < 1) return 'refused';
+      try {
+        await client.json(`/api/v1/submissions/${encodeURIComponent(id)}/review`, {
+          method: 'PATCH',
+          json: { status, note, ifVersion }
+        });
+        return 'saved';
+      } catch (error) {
+        if (error instanceof ApiHttpError && (error.status === 403 || error.status === 409 || error.status === 422)) {
+          return 'refused';
+        }
+        return 'failed';
+      }
+    }
+  };
+}

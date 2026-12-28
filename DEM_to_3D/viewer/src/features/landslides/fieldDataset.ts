@@ -79,9 +79,10 @@ export function fieldRecords(
 export async function loadFieldDataset(
   asset: ScenarioAsset,
   networkVersion: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  headers?: HeadersInit
 ): Promise<FieldDataset> {
-  const bytes = await verifiedAssetBytes(asset, signal);
+  const bytes = await verifiedAssetBytes(asset, signal, headers);
   signal.throwIfAborted();
   const name = asset.url.split('/').at(-1)!;
   const xml = new DOMParser().parseFromString(

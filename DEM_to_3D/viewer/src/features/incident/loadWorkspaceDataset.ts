@@ -24,23 +24,44 @@ export function validateWorkspaceManifest(manifest: ScenarioManifest, packet: In
 }
 
 /** Commit a complete, validated packet/terrain pair to the UI in one operation. */
-export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '') {
+export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '', authHeaders?: HeadersInit) {
   const configuration = await workspaceConfiguration(signal);
-  const manifest = await loadScenarioManifest(configuration.manifestUrl, signal);
+  const useApiMode = !configuration.offline && (!!apiBase || configuration.dataSource === 'api');
+  const effectiveApiBase = (apiBase || configuration.apiBaseUrl || '').replace(/\/$/, '');
+  const resolveApiUrl = (url: string) =>
+    useApiMode && effectiveApiBase && url.startsWith('/api/') ? `${effectiveApiBase}${url}` : url;
+  const resolveAsset = <T extends { url: string }>(asset: T): T => {
+    const url = resolveApiUrl(asset.url);
+    return url === asset.url ? asset : { ...asset, url };
+  };
+  const manifestUrl = resolveApiUrl(configuration.manifestUrl);
+  const manifest = useApiMode
+    ? await loadScenarioManifest(manifestUrl, signal, {
+        allowApiAssets: true,
+        ...(authHeaders ? { headers: authHeaders } : {})
+      })
+    : await loadScenarioManifest(manifestUrl, signal);
   if (!manifest.workspace) throw new Error('Incident packet is missing from the manifest');
-  const repository =
-    !configuration.offline && (apiBase || configuration.dataSource === 'api')
-      ? apiRepository(apiBase, manifest.incidentId)
-      : preparedRepository(manifest.workspace);
+  const requestHeaders = useApiMode ? authHeaders : undefined;
+  const repository = useApiMode
+    ? apiRepository(effectiveApiBase, manifest.incidentId, requestHeaders)
+    : preparedRepository(manifest.workspace);
   const packet = await repository.load(signal);
   validateWorkspaceManifest(manifest, packet);
   const assets = [manifest.terrain, ...(manifest.terrainContext ?? [])];
   const [metadata, fieldDataset, referenceDataset] = await Promise.all([
     Promise.all(
-      assets.map((asset) => loadTerrainMetadata({ metadata: asset.metadata.url, grid: asset.grid.url }, signal))
+      assets.map((asset) => {
+        const urls = { metadata: resolveApiUrl(asset.metadata.url), grid: resolveApiUrl(asset.grid.url) };
+        return requestHeaders ? loadTerrainMetadata(urls, signal, requestHeaders) : loadTerrainMetadata(urls, signal);
+      })
     ),
-    manifest.fieldData ? loadFieldDataset(manifest.fieldData, packet.datasetVersion, signal) : undefined,
-    manifest.referenceData ? loadReferenceDataset(manifest.referenceData, signal) : undefined
+    manifest.fieldData
+      ? loadFieldDataset(resolveAsset(manifest.fieldData), packet.datasetVersion, signal, requestHeaders)
+      : undefined,
+    manifest.referenceData
+      ? loadReferenceDataset(resolveAsset(manifest.referenceData), signal, requestHeaders)
+      : undefined
   ]);
   if (metadata.some(({ crs }) => `${crs.authority}:${crs.code}` !== manifest.crs)) {
     throw new Error('Terrain CRS does not match its manifest');
@@ -60,7 +81,14 @@ export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '') {
     terrain: { metadata: metadata[0] },
     /** Elevations are several megabytes and no map symbol waits for them. Main terrain first, then its context. */
     loadGrids: () =>
-      Promise.all(assets.map((asset, index) => loadTerrainGrid(metadata[index], asset.grid.url, signal))),
+      Promise.all(
+        assets.map((asset, index) => {
+          const url = resolveApiUrl(asset.grid.url);
+          return requestHeaders
+            ? loadTerrainGrid(metadata[index], url, signal, requestHeaders)
+            : loadTerrainGrid(metadata[index], url, signal);
+        })
+      ),
     fieldDataset: prepared,
     offline: configuration.offline,
     localMap: !!localMap

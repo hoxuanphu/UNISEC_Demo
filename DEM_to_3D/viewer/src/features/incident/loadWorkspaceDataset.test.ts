@@ -126,4 +126,84 @@ describe('configured dataset loading', () => {
     ]);
     expect(loadTerrainMetadata).not.toHaveBeenCalled();
   });
+
+  it('forwards authHeaders and enables api asset URLs when loading in api mode', async () => {
+    const raw = structuredClone(packetJson);
+    const bytes = new TextEncoder().encode(JSON.stringify(raw));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const apiManifest = {
+      ...structuredClone(manifestJson),
+      terrain: {
+        glb: { ...manifestJson.terrain.glb, url: '/api/v1/incidents/INC-2026-0412/assets/terrain/main.glb' },
+        grid: { ...manifestJson.terrain.grid, url: '/api/v1/incidents/INC-2026-0412/assets/terrain/main.grid.bin' },
+        metadata: {
+          ...manifestJson.terrain.metadata,
+          url: '/api/v1/incidents/INC-2026-0412/assets/terrain/main.terrain.json'
+        },
+        image: { ...manifestJson.terrain.image, url: '/api/v1/incidents/INC-2026-0412/assets/terrain/main.image.png' }
+      },
+      workspace: {
+        url: '/api/v1/incidents/INC-2026-0412/assets/incident.json',
+        byteLength: bytes.byteLength,
+        sha256: hash
+      }
+    };
+    delete (apiManifest as { fieldData?: unknown }).fieldData;
+    delete (apiManifest as { referenceData?: unknown }).referenceData;
+    delete (apiManifest as { analysisImagery?: unknown }).analysisImagery;
+    delete (apiManifest as { fieldPhotos?: unknown }).fieldPhotos;
+    delete (apiManifest as { roadNetwork?: unknown }).roadNetwork;
+    delete (apiManifest as { residentPresence?: unknown }).residentPresence;
+    delete (apiManifest as { terrainContext?: unknown }).terrainContext;
+
+    const seenAuth = new Map<string, string | null>();
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      seenAuth.set(url, new Headers(init?.headers).get('Authorization'));
+      if (url === '/workspace-config.json') {
+        return Response.json({
+          dataSource: 'api',
+          offline: false,
+          apiBaseUrl: 'https://api.example.test',
+          manifestUrl: '/api/v1/incidents/INC-2026-0412/manifest'
+        });
+      }
+      if (url === 'https://api.example.test/api/v1/incidents/INC-2026-0412/manifest') {
+        return Response.json(apiManifest);
+      }
+      if (url === 'https://api.example.test/api/v1/incidents/INC-2026-0412/workspace') {
+        return new Response(bytes);
+      }
+      return new Response('', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const metadata = { crs: { authority: 'EPSG', code: 32648 } } as TerrainMetadata;
+    vi.mocked(loadTerrainMetadata).mockResolvedValue(metadata);
+    vi.mocked(loadTerrainGrid).mockResolvedValue({
+      metadata,
+      grid: new Float32Array(1),
+      gridBuffer: new ArrayBuffer(4)
+    });
+
+    const loaded = await loadWorkspaceDataset(new AbortController().signal, '', { Authorization: 'Bearer jwt-123' });
+    expect(loaded.packet.incident.id).toBe('INC-2026-0412');
+    expect(seenAuth.get('https://api.example.test/api/v1/incidents/INC-2026-0412/manifest')).toBe('Bearer jwt-123');
+    expect(seenAuth.get('https://api.example.test/api/v1/incidents/INC-2026-0412/workspace')).toBe('Bearer jwt-123');
+    expect(loadTerrainMetadata).toHaveBeenCalledWith(
+      {
+        metadata: 'https://api.example.test/api/v1/incidents/INC-2026-0412/assets/terrain/main.terrain.json',
+        grid: 'https://api.example.test/api/v1/incidents/INC-2026-0412/assets/terrain/main.grid.bin'
+      },
+      expect.any(AbortSignal),
+      { Authorization: 'Bearer jwt-123' }
+    );
+    await loaded.loadGrids();
+    expect(loadTerrainGrid).toHaveBeenCalledWith(
+      metadata,
+      'https://api.example.test/api/v1/incidents/INC-2026-0412/assets/terrain/main.grid.bin',
+      expect.any(AbortSignal),
+      { Authorization: 'Bearer jwt-123' }
+    );
+  });
 });
