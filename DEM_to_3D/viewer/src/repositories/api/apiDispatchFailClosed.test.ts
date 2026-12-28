@@ -1181,6 +1181,21 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
       { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
       { sequenceNo: 2, kind: 'road', roadId: 'road-2', fromIndex: 1, toIndex: 3 }
     ]);
+
+    // Hybrid road-1 -> terrain bridge -> road-2 must attribute each split road span via geometry.
+    const hybridOrder: DispatchOrder = {
+      ...order,
+      id: 'ord-hybrid',
+      terrainLegs: [
+        { from: 1, to: 2, lengthM: 100, maxGrade: 0.1, ascentM: 5, descentM: 2, hazardLengthM: 0, maxSlopeDeg: 14 }
+      ]
+    };
+    const hybridOpt = orderToOptionInput(hybridOrder, 'EPSG:32648', true, roads);
+    expect(hybridOpt.legs).toEqual([
+      { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
+      { sequenceNo: 2, kind: 'terrain', roadId: null, fromIndex: 1, toIndex: 2 },
+      { sequenceNo: 3, kind: 'road', roadId: 'road-2', fromIndex: 2, toIndex: 3 }
+    ]);
   });
 
   it('sets terrainLegs: [] on road-only alternatives and populates choiceId from primaryOption.id when chosenOptionId is null', () => {

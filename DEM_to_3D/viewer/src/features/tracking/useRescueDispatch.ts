@@ -60,7 +60,8 @@ function buildRoadSpanLegs(
   spanEnd: number,
   item: DispatchOrder,
   roads: readonly RoadSegment[],
-  startSeq: number
+  startSeq: number,
+  hasTerrainSplits: boolean
 ): DispatchLegInput[] {
   if (spanEnd <= spanStart) return [];
   const roadIds = item.roadIds;
@@ -79,7 +80,7 @@ function buildRoadSpanLegs(
     .map((id) => roads.find((road) => road.id === id))
     .filter((road): road is RoadSegment => !!road && road.points.length >= 2);
 
-  if (candidates.length === roadIds.length && item.points.length > spanEnd) {
+  if (candidates.length > 0 && item.points.length > spanEnd) {
     const legs: DispatchLegInput[] = [];
     let seq = startSeq;
     let segRoadId = closestRoadIdForSegment(item.points[spanStart], item.points[spanStart + 1], candidates);
@@ -94,11 +95,13 @@ function buildRoadSpanLegs(
     }
     legs.push({ sequenceNo: seq, kind: 'road', roadId: segRoadId, fromIndex: segStart, toIndex: spanEnd });
     const covered = new Set(legs.map((leg) => leg.roadId));
-    if (roadIds.every((id) => covered.has(id))) return legs;
+    if (hasTerrainSplits || (candidates.length === roadIds.length && roadIds.every((id) => covered.has(id)))) {
+      return legs;
+    }
   }
 
   const totalEdges = spanEnd - spanStart;
-  if (totalEdges >= roadIds.length) {
+  if (!hasTerrainSplits && totalEdges >= roadIds.length) {
     const legs: DispatchLegInput[] = [];
     let cursor = spanStart;
     for (let i = 0; i < roadIds.length; i++) {
@@ -133,7 +136,7 @@ export function orderToOptionInput(
     let cursor = 0;
     for (const leg of sorted) {
       if (leg.from > cursor) {
-        const roadLegs = buildRoadSpanLegs(cursor, leg.from, item, roads, seq);
+        const roadLegs = buildRoadSpanLegs(cursor, leg.from, item, roads, seq, true);
         legs.push(...roadLegs);
         seq += roadLegs.length;
       }
@@ -147,12 +150,12 @@ export function orderToOptionInput(
       cursor = leg.to;
     }
     if (cursor < lastIdx) {
-      legs.push(...buildRoadSpanLegs(cursor, lastIdx, item, roads, seq));
+      legs.push(...buildRoadSpanLegs(cursor, lastIdx, item, roads, seq, true));
     }
   } else if (item.terrainOnly) {
     legs.push({ sequenceNo: 1, kind: 'terrain', roadId: null, fromIndex: 0, toIndex: lastIdx });
   } else {
-    legs.push(...buildRoadSpanLegs(0, lastIdx, item, roads, 1));
+    legs.push(...buildRoadSpanLegs(0, lastIdx, item, roads, 1, false));
   }
   return {
     baseId: item.baseId,
