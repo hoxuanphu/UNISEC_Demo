@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from services.api.auth.tokens import create_access_token
@@ -458,6 +460,24 @@ def test_resident_list_redacts_peer_pii_and_hides_peer_sos(
     assert sos.status_code == 201
     sos_id = sos.json()["id"]
 
+    # Upload verified media for Resident 1's hazard report
+    haz_img = b"\x89PNG\r\n\x1a\n" + b"peer-secret-photo"
+    pre_haz = api_client.post(
+        "/api/v1/media/presign",
+        headers=res1_h,
+        json={
+            "incidentId": inc_id,
+            "mediaType": "photo",
+            "mime": "image/png",
+            "byteLength": len(haz_img),
+            "sha256": hashlib.sha256(haz_img).hexdigest(),
+        },
+    )
+    assert pre_haz.status_code == 201
+    haz_mid = pre_haz.json()["mediaId"]
+    assert api_client.put(pre_haz.json()["uploadUrl"], content=haz_img).status_code == 200
+    assert api_client.post(f"/api/v1/media/{haz_mid}/complete", headers=res1_h).status_code == 200
+
     haz = api_client.post(
         f"/api/v1/incidents/{inc_id}/submissions",
         headers=res1_h,
@@ -469,6 +489,8 @@ def test_resident_list_redacts_peer_pii_and_hides_peer_sos(
             "observedAt": "2026-09-12T10:01:00Z",
             "note": "Road crack",
             "geom": {"type": "Point", "coordinates": [104.05, 21.75]},
+            "mediaIds": [haz_mid],
+            "extra": {"reporterPhone": "0912345678"},
         },
     )
     assert haz.status_code == 201
@@ -527,23 +549,29 @@ def test_resident_list_redacts_peer_pii_and_hides_peer_sos(
     assert items[r2_sos_id]["authorId"] == res2["id"]
     assert items[r2_sos_id]["deviceId"] == "dev-r2"
 
-    # Peer hazard item has authorId and deviceId stripped/redacted
+    # Peer hazard item has authorId, deviceId, extra, and mediaIds stripped/redacted
     peer_haz = items[haz_id]
-    assert peer_haz.get("authorId") is None
-    assert peer_haz.get("deviceId") is None
+    assert "authorId" not in peer_haz and peer_haz.get("authorId") is None
+    assert "deviceId" not in peer_haz and peer_haz.get("deviceId") is None
+    assert "extra" not in peer_haz and peer_haz.get("extra") is None
+    assert peer_haz["mediaIds"] == []
     assert res1_id not in str(peer_haz)
     assert "dev-r1-secret" not in str(peer_haz)
+    assert "0912345678" not in str(peer_haz)
+    assert haz_mid not in str(peer_haz)
 
     # Resident 2 cannot fetch Resident 1's submission detail directly
     assert api_client.get(f"/api/v1/submissions/{sos_id}", headers=res2_h).status_code == 403
 
-    # Coordinator sees all 4 submissions with unredacted authorId/deviceId
+    # Coordinator sees all 4 submissions with unredacted authorId/deviceId/extra/mediaIds
     coord_list = api_client.get(f"/api/v1/incidents/{inc_id}/submissions", headers=coord_h)
     assert coord_list.status_code == 200
     coord_items = {item["id"]: item for item in coord_list.json()}
     assert set(coord_items.keys()) == {sos_id, haz_id, rej_id, r2_sos_id}
     assert coord_items[haz_id]["authorId"] == res1_id
     assert coord_items[haz_id]["deviceId"] == "dev-r1-secret"
+    assert coord_items[haz_id]["extra"] == {"reporterPhone": "0912345678"}
+    assert coord_items[haz_id]["mediaIds"] == [haz_mid]
 
     # Non-coordinator resident cannot review submissions
     assert (
@@ -641,6 +669,246 @@ def test_media_and_submission_input_validation(api_client: TestClient, seeded_ac
                 "observedAt": "2026-09-12T10:00:00Z",
                 "note": "Bad coords",
                 "geom": {"type": "Point", "coordinates": [200.0, 21.74]},
+            },
+        ).status_code
+        == 422
+    )
+
+
+def test_replay_put_after_complete_returns_409_and_preserves_verified_bytes(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+    media: LocalDiskMediaStorage,
+):
+    inc_id = seeded_accounts["incident_id"]
+    res_h = seeded_accounts["resident"]["headers"]
+    img = b"\x89PNG\r\n\x1a\n" + b"verified-bytes"
+    sha = hashlib.sha256(img).hexdigest()
+
+    pre = api_client.post(
+        "/api/v1/media/presign",
+        headers=res_h,
+        json={
+            "incidentId": inc_id,
+            "mediaType": "photo",
+            "mime": "image/png",
+            "byteLength": len(img),
+            "sha256": sha,
+        },
+    )
+    assert pre.status_code == 201
+    mid, up_url = pre.json()["mediaId"], pre.json()["uploadUrl"]
+    assert api_client.put(up_url, content=img).status_code == 200
+    assert api_client.post(f"/api/v1/media/{mid}/complete", headers=res_h).status_code == 200
+
+    # Replay PUT with corrupted bytes of the exact same length must fail 409 and preserve disk file
+    bad_img = b"X" * len(img)
+    assert len(bad_img) == len(img)
+    replay = api_client.put(up_url, content=bad_img)
+    assert replay.status_code == 409
+
+    with storage.read() as tx:
+        row = tx.fetchone("SELECT object_key, verification_status FROM media_objects WHERE id = ?", (mid,))
+        assert row["verification_status"] == "verified"
+        disk_bytes = media.read_path("private", row["object_key"]).read_bytes()
+        assert disk_bytes == img
+        assert hashlib.sha256(disk_bytes).hexdigest() == sha
+
+
+def test_upload_rejects_invalid_token_before_streaming_and_caps_oversized_stream(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    res_h = seeded_accounts["resident"]["headers"]
+
+    # Invalid token rejects with 403 before reading body stream
+    stream_consumed = False
+
+    def invalid_token_stream():
+        nonlocal stream_consumed
+        stream_consumed = True
+        yield b"should-not-be-read"
+
+    bad_tok = api_client.put("/api/v1/media/upload/not-a-valid-token", content=invalid_token_stream())
+    assert bad_tok.status_code == 403
+    assert stream_consumed is False
+
+    # Oversized chunked stream (no Content-Length) aborts at limit with 422
+    expected = b"12345"
+    pre = api_client.post(
+        "/api/v1/media/presign",
+        headers=res_h,
+        json={
+            "incidentId": inc_id,
+            "mediaType": "photo",
+            "mime": "image/png",
+            "byteLength": len(expected),
+            "sha256": hashlib.sha256(expected).hexdigest(),
+        },
+    )
+    assert pre.status_code == 201
+    up_url = pre.json()["uploadUrl"]
+
+    def oversized_stream():
+        yield b"123"
+        yield b"456789"
+        yield b"extra"
+
+    over = api_client.put(up_url, content=oversized_stream())
+    assert over.status_code == 422
+
+    # Direct ASGI stream check: verify upload handler aborts stream iteration at max_allowed
+    from starlette.requests import Request as StarletteRequest
+    from services.api.routers.media import upload_media_by_token
+    from services.api.storage.base import ValidationError
+
+    token = up_url.rsplit("/", 1)[-1]
+    messages_pulled = 0
+
+    async def fake_receive():
+        nonlocal messages_pulled
+        messages_pulled += 1
+        if messages_pulled == 1:
+            return {"type": "http.request", "body": b"123", "more_body": True}
+        if messages_pulled == 2:
+            return {"type": "http.request", "body": b"456789", "more_body": True}
+        return {"type": "http.request", "body": b"never-pulled", "more_body": False}
+
+    fake_req = StarletteRequest(
+        {
+            "type": "http",
+            "method": "PUT",
+            "path": f"/api/v1/media/upload/{token}",
+            "headers": [],
+            "app": api_client.app,
+        },
+        receive=fake_receive,
+    )
+    with pytest.raises(ValidationError):
+        asyncio.run(
+            upload_media_by_token(
+                token=token,
+                request=fake_req,
+                settings=api_client.app.state.settings,
+                storage=api_client.app.state.storage,
+                media=api_client.app.state.media,
+            )
+        )
+    assert messages_pulled == 2
+
+
+def test_submission_rejects_base64_blobs_and_oversized_text_json_fields(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    res_h = seeded_accounts["resident"]["headers"]
+
+    base_sub = {
+        "idempotencyKey": "guard-note-b64",
+        "deviceId": "d1",
+        "kind": "help",
+        "locationSource": "device",
+        "observedAt": "2026-09-12T10:00:00Z",
+        "note": "Help",
+        "geom": {"type": "Point", "coordinates": [104.04, 21.74]},
+    }
+
+    # Base64 data URI in note -> 422
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/submissions",
+            headers=res_h,
+            json={**base_sub, "note": "See data:image/png;base64,iVBORw0KGgo="},
+        ).status_code
+        == 422
+    )
+
+    # Base64 data URI nested in extra -> 422
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/submissions",
+            headers=res_h,
+            json={
+                **base_sub,
+                "idempotencyKey": "guard-extra-b64",
+                "extra": {"nested": ["ok", "DATA:audio/ogg;base64,T2dnUw=="]},
+            },
+        ).status_code
+        == 422
+    )
+
+    # Oversized note (> 4000 chars) -> 422
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/submissions",
+            headers=res_h,
+            json={**base_sub, "idempotencyKey": "guard-note-len", "note": "a" * 4001},
+        ).status_code
+        == 422
+    )
+
+    # Oversized extra (> 32_768 bytes) -> 422
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/submissions",
+            headers=res_h,
+            json={
+                **base_sub,
+                "idempotencyKey": "guard-extra-len",
+                "extra": {"blob": "x" * 33_000},
+            },
+        ).status_code
+        == 422
+    )
+
+    # Create valid submission and verified media, then reject base64 in exif/appCapture on late attach
+    img = b"\x89PNG\r\n\x1a\n" + b"attach-guard"
+    pre = api_client.post(
+        "/api/v1/media/presign",
+        headers=res_h,
+        json={
+            "incidentId": inc_id,
+            "mediaType": "photo",
+            "mime": "image/png",
+            "byteLength": len(img),
+            "sha256": hashlib.sha256(img).hexdigest(),
+        },
+    )
+    mid = pre.json()["mediaId"]
+    assert api_client.put(pre.json()["uploadUrl"], content=img).status_code == 200
+    assert api_client.post(f"/api/v1/media/{mid}/complete", headers=res_h).status_code == 200
+
+    sub = api_client.post(
+        f"/api/v1/incidents/{inc_id}/submissions",
+        headers=res_h,
+        json={**base_sub, "idempotencyKey": "guard-valid-sub"},
+    )
+    assert sub.status_code == 201
+    sid = sub.json()["id"]
+
+    assert (
+        api_client.post(
+            f"/api/v1/submissions/{sid}/media",
+            headers=res_h,
+            json={
+                "idempotencyKey": "guard-exif-b64",
+                "mediaId": mid,
+                "exif": {"thumbnail": "data:image/jpeg;base64,/9j/4AAQ"},
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/submissions/{sid}/media",
+            headers=res_h,
+            json={
+                "idempotencyKey": "guard-appcap-b64",
+                "mediaId": mid,
+                "appCapture": {"preview": "data:image/webp;base64,UklGRg=="},
             },
         ).status_code
         == 422

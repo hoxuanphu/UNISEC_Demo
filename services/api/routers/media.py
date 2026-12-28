@@ -13,7 +13,7 @@ from services.api.auth.dependencies import (
 from services.api.auth.rbac import Actor
 from services.api.config import ApiSettings
 from services.api.services import media as media_service
-from services.api.storage.base import MediaStorage, StorageBackend
+from services.api.storage.base import MediaStorage, StorageBackend, ValidationError
 
 router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
@@ -51,15 +51,43 @@ def presign_media_upload(
 async def upload_media_by_token(
     token: str,
     request: Request,
+    settings: ApiSettings = Depends(get_settings),
     storage: StorageBackend = Depends(get_storage),
     media: MediaStorage = Depends(get_media),
 ) -> dict:
-    data = await request.body()
+    # Verify token and size limits before streaming request body bytes into memory.
+    claims = media.verify_token(token, "upload")
+    expected_bytes = int(claims["expected_bytes"])
+    max_allowed = min(expected_bytes, settings.max_upload_bytes)
+
+    raw_content_length = request.headers.get("content-length")
+    if raw_content_length is not None:
+        try:
+            content_length = int(raw_content_length)
+        except ValueError as exc:
+            raise ValidationError("Invalid Content-Length header") from exc
+        if content_length < 0 or content_length > max_allowed or content_length != expected_bytes:
+            raise ValidationError(
+                f"Upload size mismatch: expected {expected_bytes} bytes, got {content_length}"
+            )
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_allowed:
+            raise ValidationError(
+                f"Upload size exceeds allowed limit ({max_allowed} bytes)"
+            )
+        chunks.append(chunk)
+
     return media_service.upload_by_token(
         storage,
         media,
-        token=token,
-        data=data,
+        claims=claims,
+        data=b"".join(chunks),
     )
 
 

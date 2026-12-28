@@ -15,6 +15,7 @@ from services.api.storage.base import (
     NotFoundError,
     StorageBackend,
     ValidationError,
+    VerifiedObject,
 )
 
 ALLOWED_MEDIA_TYPES = frozenset({"photo", "voice"})
@@ -137,43 +138,44 @@ def upload_by_token(
     storage: StorageBackend,
     media: MediaStorage,
     *,
-    token: str,
+    token: str | None = None,
+    claims: dict[str, Any] | None = None,
     data: bytes,
 ) -> dict[str, Any]:
-    """Verify an upload token and expected byte count, then persist raw bytes to private storage."""
-    claims = media.verify_token(token, "upload")
-    expected_bytes = int(claims["expected_bytes"])
+    """Verify an upload token and expected byte count, then atomically persist raw bytes if still pending."""
+    resolved_claims = media.verify_token(token or "", "upload") if claims is None else claims
+    expected_bytes = int(resolved_claims["expected_bytes"])
     if len(data) != expected_bytes:
         raise ValidationError(
             f"Upload size mismatch: expected {expected_bytes} bytes, got {len(data)}"
         )
 
-    with storage.read() as tx:
+    with storage.write() as tx:
         row = tx.fetchone(
             """
             SELECT id, incident_id, owner_id, object_key, byte_length, verification_status
             FROM media_objects
             WHERE id = ? AND incident_id = ?
             """,
-            (claims["media_id"], claims["incident_id"]),
+            (resolved_claims["media_id"], resolved_claims["incident_id"]),
         )
         if row is None:
-            raise NotFoundError(f"Media {claims['media_id']!r} not found")
+            raise NotFoundError(f"Media {resolved_claims['media_id']!r} not found")
         if (
-            row["owner_id"] != claims["owner_id"]
-            or row["object_key"] != claims["object_key"]
+            row["owner_id"] != resolved_claims["owner_id"]
+            or row["object_key"] != resolved_claims["object_key"]
             or int(row["byte_length"]) != expected_bytes
         ):
             raise ForbiddenError("Upload token claims do not match media record")
         if row["verification_status"] != "pending":
             raise ConflictError(
                 code="media_already_finalized",
-                detail=f"Media {claims['media_id']!r} is already {row['verification_status']}",
+                detail=f"Media {resolved_claims['media_id']!r} is already {row['verification_status']}",
             )
+        written = media.write_object("private", resolved_claims["object_key"], data)
 
-    written = media.write_object("private", claims["object_key"], data)
     return {
-        "mediaId": claims["media_id"],
+        "mediaId": resolved_claims["media_id"],
         "byteLength": written.byte_length,
         "sha256": written.sha256,
     }
@@ -187,7 +189,11 @@ def complete_upload(
     media_id: str,
 ) -> dict[str, Any]:
     """Verify uploaded object bytes and SHA-256 on disk and mark media verified."""
-    with storage.read() as tx:
+    rejection_exc: ValidationError | None = None
+    missing_exc: NotFoundError | None = None
+    verified: VerifiedObject | None = None
+
+    with storage.write() as tx:
         row = tx.fetchone(
             """
             SELECT id, incident_id, owner_id, object_key, byte_length, sha256, verification_status
@@ -210,22 +216,17 @@ def complete_upload(
         expected_sha256 = row["sha256"]
         expected_bytes = int(row["byte_length"])
 
-    try:
-        verified = media.verify_object(
-            "private",
-            object_key,
-            expected_sha256,
-            expected_bytes,
-        )
-    except NotFoundError as exc:
-        raise ConflictError(
-            code="media_not_uploaded",
-            detail="Media bytes have not been uploaded yet",
-        ) from exc
-    except ValidationError as exc:
-        # Persist the rejection outside the failing exception path so SQLite does not roll it back.
-        with storage.write() as tx:
-            tx.execute(
+        try:
+            verified = media.verify_object(
+                "private",
+                object_key,
+                expected_sha256,
+                expected_bytes,
+            )
+        except NotFoundError as exc:
+            missing_exc = exc
+        except ValidationError as exc:
+            cursor = tx.execute(
                 """
                 UPDATE media_objects
                 SET verification_status = 'rejected'
@@ -233,27 +234,29 @@ def complete_upload(
                 """,
                 (media_id,),
             )
-        media.delete_object("private", object_key)
-        raise ValidationError(str(exc)) from exc
+            if cursor.rowcount == 1:
+                media.delete_object("private", object_key)
+            rejection_exc = exc
+        else:
+            if row["verification_status"] == "pending":
+                tx.execute(
+                    """
+                    UPDATE media_objects
+                    SET verification_status = 'verified'
+                    WHERE id = ? AND verification_status = 'pending'
+                    """,
+                    (media_id,),
+                )
 
-    with storage.write() as tx:
-        current = tx.fetchone(
-            "SELECT verification_status FROM media_objects WHERE id = ?",
-            (media_id,),
-        )
-        if current is None:
-            raise NotFoundError(f"Media {media_id!r} not found")
-        if current["verification_status"] == "rejected":
-            raise ConflictError(
-                code="media_rejected",
-                detail=f"Media {media_id!r} was rejected",
-            )
-        if current["verification_status"] == "pending":
-            tx.execute(
-                "UPDATE media_objects SET verification_status = 'verified' WHERE id = ?",
-                (media_id,),
-            )
+    if missing_exc is not None:
+        raise ConflictError(
+            code="media_not_uploaded",
+            detail="Media bytes have not been uploaded yet",
+        ) from missing_exc
+    if rejection_exc is not None:
+        raise ValidationError(str(rejection_exc)) from rejection_exc
 
+    assert verified is not None
     return {
         "mediaId": media_id,
         "verificationStatus": "verified",

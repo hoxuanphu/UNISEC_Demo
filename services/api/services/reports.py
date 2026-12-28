@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -33,6 +34,55 @@ VALID_LOCATION_SOURCES = frozenset({"map", "device", "photo", "manual", "communi
 VALID_REVIEW_STATUSES = frozenset({"pending", "checked", "needs-info", "rejected"})
 _OP_SUBMISSION_CREATE = "submission:create"
 _OP_SUBMISSION_ATTACH_MEDIA = "submission:attach_media"
+MAX_NOTE_CHARS = 4000
+MAX_JSON_FIELD_BYTES = 32_768
+_DATA_BASE64_RE = re.compile(r"data:[^,\s]*;base64,", re.IGNORECASE)
+
+
+def _check_no_base64_data_uri(value: Any, field: str) -> None:
+    if isinstance(value, str):
+        if _DATA_BASE64_RE.search(value):
+            raise ValidationError(f"{field} must not contain inline base64 data URIs")
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _check_no_base64_data_uri(k, field)
+            _check_no_base64_data_uri(v, field)
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _check_no_base64_data_uri(item, field)
+
+
+def _validate_note(note: Any) -> str | None:
+    if note is None:
+        return None
+    if not isinstance(note, str):
+        raise ValidationError("note must be a string")
+    if len(note) > MAX_NOTE_CHARS:
+        raise ValidationError(f"note must not exceed {MAX_NOTE_CHARS} characters")
+    _check_no_base64_data_uri(note, "note")
+    return note
+
+
+def _validate_json_field(value: Any, field: str) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValidationError(f"{field} must be a JSON object")
+    _check_no_base64_data_uri(value, field)
+    try:
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(f"{field} contains non-JSON-serializable values") from exc
+    if len(encoded) > MAX_JSON_FIELD_BYTES:
+        raise ValidationError(f"{field} must not exceed {MAX_JSON_FIELD_BYTES} bytes")
+    return value
 
 
 def _canonical_hash(payload: dict[str, Any]) -> str:
@@ -171,10 +221,13 @@ def _serialize_submission_row(
         "geom": _safe_json_loads(row["geom_geojson"], {}),
         "reviewStatus": row["review_status"],
         "version": int(row["version"]),
-        "extra": _safe_json_loads(row["extra_jsonb"], {}),
-        "mediaIds": media_ids,
     }
-    if not redact_author:
+    if redact_author:
+        # Strip reporter identity, metadata, and private media references for peer hazard items.
+        data["mediaIds"] = []
+    else:
+        data["extra"] = _safe_json_loads(row["extra_jsonb"], {})
+        data["mediaIds"] = media_ids
         data["authorId"] = row["author_id"]
         data["deviceId"] = row["device_id"]
     return data
@@ -289,12 +342,14 @@ def create_submission(
             raise ValidationError("accuracyM must be a non-negative finite number")
         accuracy_m = float(accuracy_m)
 
+    note = _validate_note(note)
     norm_geom, lon, lat = _validate_point_geom(geom)
     raw_media_ids = list(media_ids or [])
     for mid in raw_media_ids:
         _require_non_empty_str(mid, "mediaIds item")
     unique_media_ids = list(dict.fromkeys(raw_media_ids))
-    extra_dict = dict(extra) if extra is not None else {}
+    validated_extra = _validate_json_field(extra, "extra")
+    extra_dict = dict(validated_extra) if validated_extra is not None else {}
 
     payload_hash = _canonical_hash(
         {
@@ -584,6 +639,8 @@ def attach_submission_media(
     """Idempotently attach an already-verified media object owned by the submission author."""
     clean_key = _require_non_empty_str(idempotency_key, "idempotencyKey")
     clean_media_id = _require_non_empty_str(media_id, "mediaId")
+    exif = _validate_json_field(exif, "exif")
+    app_capture = _validate_json_field(app_capture, "appCapture")
     if duration_s is not None:
         if (
             isinstance(duration_s, bool)
@@ -696,6 +753,7 @@ def review_submission(
         raise ValidationError(f"Invalid review status: {status!r}")
     if isinstance(if_version, bool) or not isinstance(if_version, int) or if_version < 1:
         raise ValidationError("ifVersion must be a positive integer")
+    note = _validate_note(note)
 
     with storage.write() as tx:
         row = tx.fetchone(
