@@ -1,0 +1,588 @@
+from __future__ import annotations
+
+import json
+import struct
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from services.api.geo.projection import project_to_crs, project_to_wgs84
+from services.api.geo.safety import validate_dispatch_option
+from services.api.geo.terrain_grid import (
+    ElevationGrid,
+    clear_elevation_grid_cache,
+    load_elevation_grid_cached,
+)
+from services.api.services import gis as gis_service
+from services.api.services import hazards as hazards_service
+from services.api.storage.base import ValidationError
+from services.api.storage.sqlite.store import SqliteStorageBackend
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_CHE_TAO_META = _REPO_ROOT / "DEM_to_3D" / "viewer" / "public" / "terrain" / "che_tao_v2_tex.terrain.json"
+_CHE_TAO_GRID = _REPO_ROOT / "DEM_to_3D" / "viewer" / "public" / "terrain" / "che_tao_v2_tex.grid.bin"
+
+
+def test_projection_supports_utm48_and_utm49():
+    x49, y49 = project_to_crs(111.0, 18.5, "EPSG:32649")
+    assert abs(x49 - 500_000.0) < 1.0
+    lon, lat = project_to_wgs84(x49, y49, "EPSG:32649")
+    assert abs(lon - 111.0) < 1e-6 and abs(lat - 18.5) < 1e-6
+
+    x48, y48 = project_to_crs(105.0, 21.74, "EPSG:32648")
+    assert abs(x48 - 500_000.0) < 1.0
+    lon48, lat48 = project_to_wgs84(x48, y48, "EPSG:32648")
+    assert abs(lon48 - 105.0) < 1e-6 and abs(lat48 - 21.74) < 1e-6
+
+
+def test_projection_rejects_web_mercator_and_invalid_inputs():
+    with pytest.raises(ValidationError):
+        project_to_crs(104.04, 21.74, "EPSG:3857")
+    with pytest.raises(ValidationError):
+        project_to_wgs84(11580000.0, 2480000.0, "EPSG:3857")
+    with pytest.raises(ValidationError):
+        project_to_crs(104.04, 21.74, "EPSG:4326")
+    with pytest.raises(ValidationError):
+        project_to_crs(float("nan"), 21.74, "EPSG:32648")
+    with pytest.raises(ValidationError):
+        project_to_crs(104.04, 95.0, "EPSG:32648")
+    with pytest.raises(ValidationError):
+        project_to_wgs84(float("inf"), 2400000.0, "EPSG:32648")
+
+
+def test_dem_grid_rejects_nodata_steep_slope_vehicle_on_terrain_and_blocked_road(tmp_path: Path):
+    # 3x3 float32 grid at 10m spacing: cell (2,2) is NoData (-9999), row 1 rises steeply (+20m per 10m -> >60 deg)
+    meta = {
+        "crs": {"authority": "EPSG", "code": 32648},
+        "width": 3,
+        "height": 3,
+        "bounds": {"minX": 400000.0, "maxX": 400020.0, "minY": 2400000.0, "maxY": 2400020.0},
+        "noData": -9999.0,
+    }
+    vals = [100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 100.0, 120.0, -9999.0]
+    (tmp_path / "t.terrain.json").write_text(json.dumps(meta))
+    (tmp_path / "t.grid.bin").write_bytes(struct.pack("<9f", *vals))
+    grid = ElevationGrid.from_files(tmp_path / "t.terrain.json", tmp_path / "t.grid.bin")
+    policy = {"reportedLandslideBufferM": 55.0, "maxSafeDemSlopeDeg": 30.0}
+
+    # Vehicle on terrain leg -> rejected
+    res_veh = validate_dispatch_option(
+        mode="vehicle",
+        coords_wgs84=[project_to_wgs84(400002, 2400002, "EPSG:32648"), project_to_wgs84(400008, 2400002, "EPSG:32648")],
+        legs=[{"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_veh.ok and "vehicle" in res_veh.reason
+
+    # Foot across steep slope / NoData -> rejected
+    res_steep = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[project_to_wgs84(400005, 2400005, "EPSG:32648"), project_to_wgs84(400018, 2400018, "EPSG:32648")],
+        legs=[{"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_steep.ok
+
+    # Explicit NoData corner returns (None, None), out-of-bounds returns (None, None)
+    assert grid.sample_elevation_and_slope_deg(400020.0, 2400000.0) == (None, None)
+    assert grid.sample_elevation_and_slope_deg(399999.0, 2400005.0) == (None, None)
+
+    # Blocked road leg -> rejected
+    res_road = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[project_to_wgs84(400002, 2400002, "EPSG:32648"), project_to_wgs84(400008, 2400002, "EPSG:32648")],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "R-blocked", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R-blocked": "blocked"},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_road.ok and "blocked" in res_road.reason
+
+
+def test_real_che_tao_terrain_grid_loading_and_caching(tmp_path: Path):
+    clear_elevation_grid_cache()
+    grid_a = load_elevation_grid_cached(_CHE_TAO_META, _CHE_TAO_GRID)
+    grid_b = load_elevation_grid_cached(_CHE_TAO_META, _CHE_TAO_GRID)
+    assert grid_a is grid_b
+    assert grid_a.crs == "EPSG:32648"
+    assert (grid_a.rows, grid_a.cols) == (502, 840)
+
+    meta = json.loads(_CHE_TAO_META.read_text(encoding="utf-8"))
+    origin_x = meta["world_origin"]["x"]
+    origin_y = meta["world_origin"]["y"]
+    elev, slope = grid_a.sample_elevation_and_slope_deg(origin_x, origin_y)
+    assert elev is not None and 88.0 <= elev <= 2501.0
+    assert slope is not None and 0.0 <= slope < 90.0
+
+    # Out-of-bounds fails closed
+    assert grid_a.sample_elevation_and_slope_deg(origin_x - 100_000.0, origin_y) == (None, None)
+
+    # Truncated grid rejected
+    bad_bin = tmp_path / "bad.grid.bin"
+    bad_bin.write_bytes(b"\x00" * 16)
+    with pytest.raises(ValidationError):
+        ElevationGrid.from_files(_CHE_TAO_META, bad_bin)
+
+    # Web Mercator terrain metadata rejected
+    bad_meta = dict(meta)
+    bad_meta["crs"] = {"authority": "EPSG", "code": 3857, "linear_unit": "metre"}
+    bad_meta_path = tmp_path / "bad.terrain.json"
+    bad_meta_path.write_text(json.dumps(bad_meta), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        ElevationGrid.from_files(bad_meta_path, _CHE_TAO_GRID)
+
+
+def test_safety_validator_legs_crs_passability_and_projected_landslide_buffer(tmp_path: Path):
+    # Flat 4x4 grid at 100m spacing (safe 0 deg slope everywhere)
+    meta = {
+        "crs": {"authority": "EPSG", "code": 32648},
+        "width": 4,
+        "height": 4,
+        "bounds": {"minX": 400000.0, "maxX": 400300.0, "minY": 2400000.0, "maxY": 2400300.0},
+        "noData": -9999.0,
+    }
+    vals = [100.0] * 16
+    (tmp_path / "flat.terrain.json").write_text(json.dumps(meta))
+    (tmp_path / "flat.grid.bin").write_bytes(struct.pack("<16f", *vals))
+    grid = ElevationGrid.from_files(tmp_path / "flat.terrain.json", tmp_path / "flat.grid.bin")
+    policy = {"reportedLandslideBufferM": 55.0, "maxSafeDemSlopeDeg": 30.0}
+
+    p0 = project_to_wgs84(400020.0, 2400050.0, "EPSG:32648")
+    p1 = project_to_wgs84(400120.0, 2400050.0, "EPSG:32648")
+    p2 = project_to_wgs84(400220.0, 2400050.0, "EPSG:32648")
+
+    # Web Mercator CRS rejected
+    res_3857 = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:3857",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_3857.ok and "3857" in res_3857.reason
+
+    # Discontinuous legs (gap) and overlapping legs rejected
+    res_gap = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1, p2],
+        legs=[
+            {"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1},
+            {"sequenceNo": 1, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 2},
+        ],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_gap.ok
+
+    res_missing_tail = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1, p2],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_missing_tail.ok
+
+    # Missing road ID fails closed
+    res_missing_road = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "R-unknown", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_missing_road.ok
+
+    # Vehicle mode rejects road whose passability is 'foot'
+    res_pass = validate_dispatch_option(
+        mode="vehicle",
+        coords_wgs84=[p0, p1],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": {"status": "open", "vehiclePassable": "foot"}},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert not res_pass.ok and "vehicle" in res_pass.reason
+
+    # Missing terrain grid on terrain leg fails closed
+    res_no_grid = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1],
+        legs=[{"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={},
+        landslide_polygons=[],
+        grid=None,
+    )
+    assert not res_no_grid.ok and "grid" in res_no_grid.reason.lower()
+
+    # Landslide polygon 30m north of route (inside 55m buffer in projected UTM meters) -> rejected
+    def _rect_poly(x0: float, y0: float, x1: float, y1: float) -> dict:
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        return {
+            "type": "Polygon",
+            "coordinates": [[list(project_to_wgs84(x, y, "EPSG:32648")) for x, y in corners]],
+        }
+
+    near_poly = _rect_poly(400100.0, 2400080.0, 400140.0, 2400120.0)
+    res_buffer = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1, p2],
+        legs=[
+            {"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1},
+            {"sequenceNo": 1, "kind": "terrain", "roadId": None, "fromIndex": 1, "toIndex": 2},
+        ],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[near_poly],
+        grid=grid,
+    )
+    assert not res_buffer.ok and "landslide" in res_buffer.reason.lower()
+
+    # Thin polygon crossing strictly between endpoints p0 and p2 -> rejected
+    crossing_poly = _rect_poly(400110.0, 2400000.0, 400130.0, 2400100.0)
+    res_cross = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p2],
+        legs=[{"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy={"reportedLandslideBufferM": 0.0, "maxSafeDemSlopeDeg": 30.0},
+        road_statuses={},
+        landslide_polygons=[crossing_poly],
+        grid=grid,
+    )
+    assert not res_cross.ok and "landslide" in res_cross.reason.lower()
+
+    # Polygon 120m north of route (outside 55m buffer) -> safe!
+    far_poly = _rect_poly(400100.0, 2400170.0, 400140.0, 2400210.0)
+    res_ok = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p0, p1, p2],
+        legs=[
+            {"sequenceNo": 0, "kind": "road", "roadId": "R1", "fromIndex": 0, "toIndex": 1},
+            {"sequenceNo": 1, "kind": "terrain", "roadId": None, "fromIndex": 1, "toIndex": 2},
+        ],
+        crs="EPSG:32648",
+        policy=policy,
+        road_statuses={"R1": "open"},
+        landslide_polygons=[far_poly],
+        grid=grid,
+    )
+    assert res_ok.ok, res_ok.reason
+    assert res_ok.metrics["maxSlopeDeg"] == pytest.approx(0.0, abs=1e-6)
+    assert res_ok.metrics["minLandslideClearanceM"] > 100.0
+    assert res_ok.metrics["samplesChecked"] > 0
+
+
+def _seed_dispatch_orders(storage: SqliteStorageBackend, seeded_accounts) -> None:
+    inc_id = seeded_accounts["incident_id"]
+    other_inc_id = seeded_accounts["other_incident_id"]
+    now = "2026-09-12T01:00:00Z"
+
+    with storage.write() as tx:
+        # Roads in inc_id and other_inc_id
+        for road_id, target_inc in (("R-hit", inc_id), ("R-safe", inc_id), ("R-other", other_inc_id)):
+            tx.execute(
+                """
+                INSERT INTO road_segments (
+                    id, incident_id, network_version, code, name_i18n, road_class,
+                    length_m, geom_geojson, min_lon, min_lat, max_lon, max_lat
+                )
+                VALUES (?, ?, 'v1', ?, '["R","R"]', 'secondary', 200.0,
+                        '{"type":"LineString","coordinates":[[104.04,21.74],[104.042,21.74]]}',
+                        104.04, 21.74, 104.042, 21.74)
+                """,
+                (road_id, target_inc, road_id),
+            )
+
+        # Extra teams so uq_team_occupied allows multiple active/returning orders
+        for tid in ("team-a", "team-b", "team-c", "team-d", "team-e"):
+            tx.execute("INSERT INTO rescue_teams (id, code, readiness) VALUES (?, ?, 'ready')", (tid, tid.upper()))
+
+        def _insert_order(
+            order_id: str,
+            team_id: str,
+            status: str,
+            phase: str,
+            option_id: str | None,
+            road_id: str | None,
+            geom: dict | str | None,
+        ) -> None:
+            tx.execute(
+                """
+                INSERT INTO dispatch_orders (
+                    id, incident_id, team_id, revision_id, network_version, version,
+                    base_id, target_ref, mode, phase, phase_at, status, hazard_revision,
+                    route_label_i18n, chosen_option_id, gap_m, dispatched_at
+                )
+                VALUES (?, ?, ?, 'rev-che-tao-1', 'v1', 1, 'base-1', 'target-1', 'foot', ?, ?, ?, 1,
+                        '["Route","Route"]', NULL, 0.0, ?)
+                """,
+                (order_id, inc_id, team_id, phase, now, status, now),
+            )
+            if option_id is not None:
+                geom_text = geom if isinstance(geom, str) else json.dumps(geom)
+                tx.execute(
+                    """
+                    INSERT INTO dispatch_options (
+                        id, order_id, base_id, mode, is_primary, direction,
+                        route_geom_geojson, checked_hazard_revision
+                    )
+                    VALUES (?, ?, 'base-1', 'foot', 1, 'outbound', ?, 1)
+                    """,
+                    (option_id, order_id, geom_text),
+                )
+                if road_id is not None:
+                    tx.execute(
+                        """
+                        INSERT INTO dispatch_route_legs (
+                            option_id, sequence_no, kind, road_id, from_index, to_index, terrain_metrics
+                        )
+                        VALUES (?, 0, 'road', ?, 0, 1, '{}')
+                        """,
+                        (option_id, road_id),
+                    )
+                if status != "active" or phase != "pending":
+                    tx.execute(
+                        "UPDATE dispatch_orders SET chosen_option_id = ? WHERE id = ?",
+                        (option_id, order_id),
+                    )
+
+        # Active order using R-hit
+        _insert_order(
+            "ord-hit-active",
+            "team-a",
+            "active",
+            "en_route",
+            "opt-hit-active",
+            "R-hit",
+            {"type": "LineString", "coordinates": [[104.04, 21.74], [104.042, 21.74]]},
+        )
+        # Returning order with pending (chosen_option_id=NULL) option intersecting landslide bbox
+        _insert_order(
+            "ord-bbox-ret",
+            "team-b",
+            "returning",
+            "returning",
+            "opt-bbox-ret",
+            "R-safe",
+            {"type": "LineString", "coordinates": [[104.05, 21.75], [104.052, 21.752]]},
+        )
+        # Active order completely outside R-hit and landslide bbox
+        _insert_order(
+            "ord-safe-active",
+            "team-c",
+            "active",
+            "en_route",
+            "opt-safe-active",
+            "R-safe",
+            {"type": "LineString", "coordinates": [[104.10, 21.80], [104.105, 21.805]]},
+        )
+        # Completed order on R-hit must never be suspended
+        _insert_order(
+            "ord-done",
+            "team-d",
+            "completed",
+            "arrived",
+            "opt-done",
+            "R-hit",
+            {"type": "LineString", "coordinates": [[104.04, 21.74], [104.042, 21.74]]},
+        )
+        # Active order with unresolvable route (no options at all) -> fail closed
+        _insert_order("ord-corrupt", "team-e", "active", "pending", None, None, None)
+
+
+def test_road_assessment_bumps_hazard_revision_and_suspends_affected_orders(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    res_h = seeded_accounts["resident"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+    other_h = seeded_accounts["other_incident_user"]["headers"]
+
+    _seed_dispatch_orders(storage, seeded_accounts)
+
+    # RBAC & validation
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=res_h,
+            json={"roadId": "R-hit", "status": "blocked", "vehiclePassable": "none"},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=team_h,
+            json={"roadId": "R-hit", "status": "blocked", "vehiclePassable": "none"},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=other_h,
+            json={"roadId": "R-hit", "status": "blocked", "vehiclePassable": "none"},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=coord_h,
+            json={"roadId": "R-other", "status": "blocked", "vehiclePassable": "none"},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=coord_h,
+            json={"roadId": "R-nonexistent", "status": "blocked", "vehiclePassable": "none"},
+        ).status_code
+        == 422
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=coord_h,
+            json={"roadId": "R-hit", "status": "destroyed", "vehiclePassable": "none"},
+        ).status_code
+        == 422
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/road-assessments",
+            headers=coord_h,
+            json={"roadId": "R-hit", "status": "blocked", "vehiclePassable": "tank"},
+        ).status_code
+        == 422
+    )
+
+    resp = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "R-hit", "status": "blocked", "vehiclePassable": "none", "note": "Fresh rockfall"},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["roadId"] == "R-hit"
+    assert body["status"] == "blocked"
+    assert body["vehiclePassable"] == "none"
+    assert body["hazardRevision"] == 2
+    assert set(body["suspendedOrderIds"]) == {"ord-hit-active", "ord-corrupt"}
+
+    with storage.read() as tx:
+        assert tx.fetchone("SELECT hazard_revision FROM incidents WHERE id = ?", (inc_id,))["hazard_revision"] == 2
+        statuses = {
+            r["id"]: (r["status"], r["phase"], int(r["version"]))
+            for r in tx.fetchall("SELECT id, status, phase, version FROM dispatch_orders WHERE incident_id = ?", (inc_id,))
+        }
+        assert statuses["ord-hit-active"] == ("suspended", "en_route", 2)
+        assert statuses["ord-corrupt"] == ("suspended", "pending", 2)
+        assert statuses["ord-bbox-ret"] == ("returning", "returning", 1)
+        assert statuses["ord-safe-active"] == ("active", "en_route", 1)
+        assert statuses["ord-done"] == ("completed", "arrived", 1)
+
+        ev = tx.fetchone(
+            "SELECT event_type, order_version, from_phase, to_phase FROM dispatch_events WHERE order_id = 'ord-hit-active'"
+        )
+        assert ev is not None
+        assert ev["event_type"] == "suspended"
+        assert int(ev["order_version"]) == 2
+        assert ev["from_phase"] == "en_route" and ev["to_phase"] == "en_route"
+
+        outbox = tx.fetchall(
+            "SELECT cursor, event_type FROM outbox_events WHERE incident_id = ? ORDER BY cursor ASC",
+            (inc_id,),
+        )
+        cursors = [int(r["cursor"]) for r in outbox]
+        assert cursors == list(range(1, len(cursors) + 1))
+        types = [r["event_type"] for r in outbox]
+        assert types.count("dispatch.suspended") == 2
+        assert types[-1] == "hazard.updated"
+
+
+def test_confirmed_landslide_and_indeterminate_scope_suspend_orders(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    assert gis_service.on_confirmed_landslide_change is hazards_service.apply_confirmed_hazard_change
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    _seed_dispatch_orders(storage, seeded_accounts)
+
+    # Unreviewed landslide does NOT bump hazard_revision or suspend any order
+    unrev_poly = {
+        "type": "Polygon",
+        "coordinates": [[[104.0505, 21.7505], [104.0515, 21.7505], [104.0515, 21.7515], [104.0505, 21.7505]]],
+    }
+    unrev = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={"name": "DraftLS", "state": "potential", "part": "source", "geom": unrev_poly},
+    )
+    assert unrev.status_code == 201
+    with storage.read() as tx:
+        assert tx.fetchone("SELECT hazard_revision FROM incidents WHERE id = ?", (inc_id,))["hazard_revision"] == 1
+
+    # Promote to reviewed -> fires apply_confirmed_hazard_change in same transaction, suspends ord-bbox-ret & ord-corrupt
+    promoted = api_client.patch(
+        f"/api/v1/landslides/{unrev.json()['id']}",
+        headers=coord_h,
+        json={"reviewStatus": "reviewed", "ifVersion": 1},
+    )
+    assert promoted.status_code == 200
+    with storage.read() as tx:
+        assert tx.fetchone("SELECT hazard_revision FROM incidents WHERE id = ?", (inc_id,))["hazard_revision"] == 2
+        assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-bbox-ret'")["status"] == "suspended"
+        assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-corrupt'")["status"] == "suspended"
+        assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-safe-active'")["status"] == "active"
+
+    # Indeterminate-scope call suspends ALL remaining active/returning orders
+    with storage.write() as tx:
+        res = hazards_service.apply_confirmed_hazard_change(
+            tx,
+            inc_id,
+            affected_road_ids=None,
+            affected_landslide_bbox=None,
+            reason="global_network_rebaseline",
+            actor_id=seeded_accounts["coordinator"]["id"],
+        )
+    assert res.hazard_revision == 3
+    assert set(res.suspended_order_ids) == {"ord-hit-active", "ord-safe-active"}
+    with storage.read() as tx:
+        assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-safe-active'")["status"] == "suspended"
+        assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-done'")["status"] == "completed"

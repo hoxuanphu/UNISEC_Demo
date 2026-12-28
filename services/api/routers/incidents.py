@@ -11,6 +11,7 @@ from services.api.auth.dependencies import (
     require_incident_permission,
 )
 from services.api.auth.rbac import Actor, IncidentActor
+from services.api.services import hazards as hazards_service
 from services.api.services import incidents as incidents_service
 from services.api.storage.base import MediaStorage, StorageBackend
 
@@ -20,6 +21,16 @@ router = APIRouter(prefix="/api/v1", tags=["incidents"])
 class PublishRevisionRequest(BaseModel):
     expectedHazardRevision: int
     note: str | None = None
+
+
+class CreateRoadAssessmentRequest(BaseModel):
+    roadId: str
+    status: str
+    vehiclePassable: str
+    sourceKind: str = "field-assessment"
+    observedAt: str | None = None
+    note: str | None = None
+    revisionId: str | None = None
 
 
 @router.get("/incidents")
@@ -126,3 +137,22 @@ def get_public_summary(
     storage: StorageBackend = Depends(get_storage),
 ) -> dict:
     return incidents_service.get_public_summary(storage, incident_id)
+
+
+@router.post("/incidents/{incident_id}/road-assessments", status_code=status.HTTP_201_CREATED)
+def create_road_assessment(
+    body: CreateRoadAssessmentRequest,
+    incident_actor: IncidentActor = Depends(require_incident_permission("road:assess")),
+    storage: StorageBackend = Depends(get_storage),
+) -> dict:
+    return hazards_service.create_road_assessment(
+        storage,
+        incident_actor=incident_actor,
+        road_id=body.roadId,
+        status=body.status,
+        vehicle_passable=body.vehiclePassable,
+        source_kind=body.sourceKind,
+        observed_at=body.observedAt,
+        note=body.note,
+        revision_id=body.revisionId,
+    )

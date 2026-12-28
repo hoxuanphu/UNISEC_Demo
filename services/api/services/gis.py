@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from services.api.auth.rbac import Actor, IncidentActor, check_incident_permission
 from services.api.auth.tokens import format_utc, utc_now
+from services.api.services.hazards import apply_confirmed_hazard_change
 from services.api.storage.base import (
     ConflictError,
     DatabaseTransaction,
@@ -45,8 +46,7 @@ MAX_JSON_FIELD_BYTES = 32_768
 _DATA_BASE64_RE = re.compile(r"data:[^,\s]*;base64,", re.IGNORECASE)
 
 LandslideHazardHook = Callable[..., Any]
-# Optional hook wired by Task 7 (services.api.services.hazards.apply_confirmed_hazard_change)
-on_confirmed_landslide_change: LandslideHazardHook | None = None
+on_confirmed_landslide_change: LandslideHazardHook | None = apply_confirmed_hazard_change
 
 
 def _check_no_base64_data_uri(value: Any, field: str) -> None:
