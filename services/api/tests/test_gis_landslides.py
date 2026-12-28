@@ -693,3 +693,301 @@ def test_gis_layer_geometries_size_caps_version_conflict_rollback_and_hazard_hoo
         assert len(calls) == 2 and calls[1]["reason"] == "landslide_deleted"
     finally:
         gis_service.on_confirmed_landslide_change = prev_hook
+
+
+def test_gis_publish_requires_gis_publish_and_delete_requires_if_version(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    rev_h = seeded_accounts["rs_reviewer"]["headers"]
+
+    # rs_reviewer has gis:write (can save draft layers) but NOT gis:publish -> 403 on gis-publications
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/gis-layers",
+            headers=rev_h,
+            json={
+                "layerKind": "geojson",
+                "name": "ReviewerDraft",
+                "visible": True,
+                "geom": {"type": "Point", "coordinates": [104.04, 21.74]},
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/gis-publications",
+            headers=rev_h,
+            json={"datasetVersion": "v-rev", "layers": [], "savedRoutes": [], "scenarioEdits": []},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/gis-publications",
+            headers=coord_h,
+            json={"datasetVersion": "v-coord", "layers": [], "savedRoutes": [], "scenarioEdits": []},
+        ).status_code
+        == 201
+    )
+
+    # DELETE without ifVersion (no query, no body, or empty JSON body) -> 422 and keeps record
+    poly = {
+        "type": "Polygon",
+        "coordinates": [[[104.04, 21.74], [104.05, 21.74], [104.05, 21.75], [104.04, 21.74]]],
+    }
+    created = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={"name": "MustLock", "state": "occurred", "part": "source", "geom": poly},
+    )
+    assert created.status_code == 201
+    ls_id = created.json()["id"]
+
+    assert api_client.delete(f"/api/v1/landslides/{ls_id}", headers=coord_h).status_code == 422
+    assert (
+        api_client.request("DELETE", f"/api/v1/landslides/{ls_id}", headers=coord_h, json={}).status_code
+        == 422
+    )
+    assert len(api_client.get(f"/api/v1/incidents/{inc_id}/landslides", headers=coord_h).json()["items"]) == 1
+
+    # Valid DELETE with body ifVersion succeeds
+    assert (
+        api_client.request(
+            "DELETE",
+            f"/api/v1/landslides/{ls_id}",
+            headers=coord_h,
+            json={"ifVersion": 1},
+        ).status_code
+        == 200
+    )
+
+
+def test_cross_incident_road_link_id_forbidden_and_metadata_patch_skips_hazard_hook(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    inc_id = seeded_accounts["incident_id"]
+    other_inc_id = seeded_accounts["other_incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    other_h = seeded_accounts["other_incident_user"]["headers"]
+
+    _seed_submission_and_road(
+        storage,
+        incident_id=inc_id,
+        author_id=seeded_accounts["coordinator"]["id"],
+        submission_id="sub-r4-1",
+        road_id="road-r4-1",
+    )
+    _seed_submission_and_road(
+        storage,
+        incident_id=other_inc_id,
+        author_id=seeded_accounts["other_incident_user"]["id"],
+        submission_id="sub-r4-other",
+        road_id="road-r4-other",
+    )
+
+    poly = {
+        "type": "Polygon",
+        "coordinates": [[[104.04, 21.74], [104.05, 21.74], [104.05, 21.75], [104.04, 21.74]]],
+    }
+
+    # Create landslide in other_inc_id with explicit roadLink id 'lrl-shared-id'
+    other_ls = api_client.post(
+        f"/api/v1/incidents/{other_inc_id}/landslides",
+        headers=other_h,
+        json={
+            "name": "OtherLS",
+            "state": "occurred",
+            "part": "source",
+            "geom": poly,
+            "roadLinks": [
+                {
+                    "id": "lrl-shared-id",
+                    "roadId": "road-r4-other",
+                    "networkVersion": "v1",
+                    "relation": "affected",
+                    "fromM": 0.0,
+                    "toM": 20.0,
+                }
+            ],
+        },
+    )
+    assert other_ls.status_code == 201
+
+    # Reusing 'lrl-shared-id' from inc_id -> 403 ForbiddenError (not 409 leak)
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/landslides",
+            headers=coord_h,
+            json={
+                "name": "ProbeCrossId",
+                "state": "occurred",
+                "part": "source",
+                "geom": poly,
+                "roadLinks": [
+                    {
+                        "id": "lrl-shared-id",
+                        "roadId": "road-r4-1",
+                        "networkVersion": "v1",
+                        "relation": "affected",
+                        "fromM": 0.0,
+                        "toM": 10.0,
+                    }
+                ],
+            },
+        ).status_code
+        == 403
+    )
+
+    # Same-incident collision with another landslide's link id -> 409
+    first_same = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={
+            "name": "Same1",
+            "state": "occurred",
+            "part": "source",
+            "geom": poly,
+            "roadLinks": [
+                {
+                    "id": "lrl-inc1-only",
+                    "roadId": "road-r4-1",
+                    "networkVersion": "v1",
+                    "relation": "affected",
+                    "fromM": 0.0,
+                    "toM": 10.0,
+                }
+            ],
+        },
+    )
+    assert first_same.status_code == 201
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/landslides",
+            headers=coord_h,
+            json={
+                "name": "Same2",
+                "state": "occurred",
+                "part": "source",
+                "geom": poly,
+                "roadLinks": [
+                    {
+                        "id": "lrl-inc1-only",
+                        "roadId": "road-r4-1",
+                        "networkVersion": "v1",
+                        "relation": "affected",
+                        "fromM": 0.0,
+                        "toM": 10.0,
+                    }
+                ],
+            },
+        ).status_code
+        == 409
+    )
+
+    # Metadata-only PATCH on confirmed landslide must NOT fire hazard hook;
+    # geom/state/part/roadLinks edits DO fire hazard hook
+    calls: list[dict] = []
+    prev_hook = gis_service.on_confirmed_landslide_change
+
+    def _spy_hook(tx, incident_id, *, affected_road_ids, affected_landslide_bbox, reason, actor_id):
+        calls.append({"reason": reason, "road_ids": set(affected_road_ids)})
+
+    gis_service.on_confirmed_landslide_change = _spy_hook
+    try:
+        confirmed = api_client.post(
+            f"/api/v1/incidents/{inc_id}/landslides",
+            headers=coord_h,
+            json={
+                "name": "ConfirmedLS",
+                "state": "potential",
+                "part": "source",
+                "reviewStatus": "reviewed",
+                "geom": poly,
+            },
+        )
+        assert confirmed.status_code == 201
+        ls_id = confirmed.json()["id"]
+        assert len(calls) == 1
+
+        # Metadata-only edits: name, basis, imageReference, sources, submissionIds
+        meta_patch = api_client.patch(
+            f"/api/v1/landslides/{ls_id}",
+            headers=coord_h,
+            json={
+                "name": "ConfirmedLS-Renamed",
+                "basis": "Updated note",
+                "imageReference": "img-1",
+                "sources": ["optical"],
+                "submissionIds": ["sub-r4-1"],
+                "ifVersion": 1,
+            },
+        )
+        assert meta_patch.status_code == 200
+        assert len(calls) == 1
+
+        # Hazard-relevant edits: state, part, geom, roadLinks each trigger the hook
+        assert (
+            api_client.patch(
+                f"/api/v1/landslides/{ls_id}",
+                headers=coord_h,
+                json={"state": "occurred", "ifVersion": 2},
+            ).status_code
+            == 200
+        )
+        assert len(calls) == 2
+
+        assert (
+            api_client.patch(
+                f"/api/v1/landslides/{ls_id}",
+                headers=coord_h,
+                json={"part": "runout", "ifVersion": 3},
+            ).status_code
+            == 200
+        )
+        assert len(calls) == 3
+
+        assert (
+            api_client.patch(
+                f"/api/v1/landslides/{ls_id}",
+                headers=coord_h,
+                json={
+                    "geom": {
+                        "type": "Polygon",
+                        "coordinates": [[[104.041, 21.741], [104.051, 21.741], [104.051, 21.751], [104.041, 21.741]]],
+                    },
+                    "ifVersion": 4,
+                },
+            ).status_code
+            == 200
+        )
+        assert len(calls) == 4
+
+        assert (
+            api_client.patch(
+                f"/api/v1/landslides/{ls_id}",
+                headers=coord_h,
+                json={
+                    "roadLinks": [
+                        {
+                            "roadId": "road-r4-1",
+                            "networkVersion": "v1",
+                            "relation": "threatens",
+                            "fromM": 5.0,
+                            "toM": 25.0,
+                        }
+                    ],
+                    "ifVersion": 5,
+                },
+            ).status_code
+            == 200
+        )
+        assert len(calls) == 5
+        assert "road-r4-1" in calls[4]["road_ids"]
+    finally:
+        gis_service.on_confirmed_landslide_change = prev_hook

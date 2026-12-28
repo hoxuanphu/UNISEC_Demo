@@ -143,6 +143,8 @@ def delete_landslide(
     if if_version_query is not None and body_version is not None and if_version_query != body_version:
         raise ValidationError("Conflicting ifVersion values in query and body")
     resolved_version = if_version_query if if_version_query is not None else body_version
+    if resolved_version is None:
+        raise ValidationError("ifVersion is required to delete a landslide")
     return gis_service.delete_landslide(
         storage,
         actor=actor,
@@ -214,7 +216,7 @@ def save_saved_route(
 @router.post("/incidents/{incident_id}/gis-publications", status_code=status.HTTP_201_CREATED)
 def publish_gis_bundle(
     body: GisPublicationRequest,
-    incident_actor: IncidentActor = Depends(require_incident_permission("gis:write")),
+    incident_actor: IncidentActor = Depends(require_incident_permission("gis:publish")),
     storage: StorageBackend = Depends(get_storage),
 ) -> dict[str, Any]:
     return gis_service.publish_gis_bundle(

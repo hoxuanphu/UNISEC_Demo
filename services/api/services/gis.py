@@ -22,6 +22,7 @@ VALID_LANDSLIDE_STATES = frozenset({"potential", "occurred"})
 VALID_LANDSLIDE_PARTS = frozenset({"source", "runout", "deposit", "undifferentiated"})
 VALID_LANDSLIDE_REVIEW_STATUSES = frozenset({"unreviewed", "reviewed", "field-checked"})
 CONFIRMED_LANDSLIDE_REVIEW_STATUSES = frozenset({"reviewed", "field-checked"})
+HAZARD_RELEVANT_LANDSLIDE_FIELDS = frozenset({"geom", "state", "part", "roadLinks"})
 VALID_ROAD_LINK_RELATIONS = frozenset({"threatens", "affected"})
 VALID_GIS_LAYER_KINDS = frozenset({"kml", "geojson", "aoi", "drawing"})
 VALID_GIS_GEOM_TYPES = frozenset(
@@ -385,14 +386,22 @@ def _verify_and_normalize_road_links(
         seen_link_ids.add(link_id)
         if raw_id is not None:
             existing_link = tx.fetchone(
-                "SELECT landslide_id FROM landslide_road_links WHERE id = ?",
+                """
+                SELECT lrl.landslide_id, la.incident_id
+                FROM landslide_road_links lrl
+                JOIN landslide_areas la ON la.id = lrl.landslide_id
+                WHERE lrl.id = ?
+                """,
                 (link_id,),
             )
-            if existing_link is not None and existing_link["landslide_id"] != landslide_id:
-                raise ConflictError(
-                    code="duplicate_road_link",
-                    detail=f"Road link {link_id!r} already belongs to another landslide",
-                )
+            if existing_link is not None:
+                if existing_link["incident_id"] != incident_id:
+                    raise ForbiddenError("Road link belongs to a different incident")
+                if existing_link["landslide_id"] != landslide_id:
+                    raise ConflictError(
+                        code="duplicate_road_link",
+                        detail=f"Road link {link_id!r} already belongs to another landslide",
+                    )
         road_id = _validate_non_empty_text(item.get("roadId"), "roadLinks.roadId", max_chars=128)
         relation = item.get("relation")
         if relation not in VALID_ROAD_LINK_RELATIONS:
@@ -921,10 +930,11 @@ def update_landslide(
             published_at=now_iso,
         )
 
-        if (
-            old_review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
-            or review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
-        ):
+        was_confirmed = old_review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
+        is_confirmed = review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES
+        transitioned_confirmation = was_confirmed != is_confirmed
+        hazard_fields_changed = bool(provided_fields & HAZARD_RELEVANT_LANDSLIDE_FIELDS)
+        if transitioned_confirmation or (is_confirmed and hazard_fields_changed):
             new_road_ids = {link["roadId"] for link in road_links}
             _notify_confirmed_landslide_change(
                 tx,
@@ -962,12 +972,10 @@ def delete_landslide(
     *,
     actor: Actor,
     landslide_id: str,
-    if_version: int | None = None,
+    if_version: int,
     hazard_hook: LandslideHazardHook | None = None,
 ) -> dict[str, Any]:
-    expected_version = (
-        _validate_positive_int(if_version, "ifVersion") if if_version is not None else None
-    )
+    expected_version = _validate_positive_int(if_version, "ifVersion")
 
     with storage.write() as tx:
         row = tx.fetchone(
@@ -986,7 +994,7 @@ def delete_landslide(
         check_incident_permission(tx, actor, incident_id, "landslide:write")
 
         current_version = int(row["version"])
-        if expected_version is not None and current_version != expected_version:
+        if current_version != expected_version:
             raise ConflictError(
                 code="version_conflict",
                 detail=f"Expected landslide version {expected_version}, current is {current_version}",
