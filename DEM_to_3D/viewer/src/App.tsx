@@ -121,7 +121,7 @@ function ApiResponseEntry({
   return <ApiAuthGate preferences={preferences} apiBaseUrl={apiBaseUrl} auth={auth} />;
 }
 
-function ApiAuthGate({
+export function ApiAuthGate({
   preferences,
   apiBaseUrl,
   auth

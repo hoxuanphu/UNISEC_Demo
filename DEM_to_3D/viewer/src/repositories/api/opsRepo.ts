@@ -127,7 +127,7 @@ function mapOptionToOrderFields(
   return {
     points,
     roadIds,
-    ...(terrainLegs.length > 0 ? { terrainLegs } : {}),
+    terrainLegs,
     ...(terrainOnly ? { terrainOnly: true } : {}),
     mode: option?.mode ?? order.mode,
     baseId: option?.baseId ?? order.baseId
@@ -156,6 +156,7 @@ export function mapOrderV2ToCompat(order: DispatchOrderV2, crs: string = dataCrs
   const recalledMs = order.recalledAt ? Date.parse(order.recalledAt) : undefined;
   const targetPoint = primaryFields.points.at(-1) ?? { x: 0, y: 0 };
 
+  const resolvedChoiceId = order.chosenOptionId ?? chosen?.id;
   const baseOrder: DispatchOrder = {
     schema: 1,
     id: order.id,
@@ -172,7 +173,7 @@ export function mapOrderV2ToCompat(order: DispatchOrderV2, crs: string = dataCrs
     phase: mapPhaseV2ToV1(order.phase),
     phaseAt: Number.isFinite(phaseAtMs) ? phaseAtMs : undefined,
     ...(label ? { routeLabel: label } : {}),
-    ...(order.chosenOptionId ? { choiceId: order.chosenOptionId } : {}),
+    ...(resolvedChoiceId ? { choiceId: resolvedChoiceId } : {}),
     ...(recalledMs !== undefined && Number.isFinite(recalledMs) ? { recalledAt: recalledMs } : {})
   };
 

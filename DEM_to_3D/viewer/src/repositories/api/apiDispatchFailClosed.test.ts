@@ -11,13 +11,23 @@ import { resolveWorkspaceSurface } from '../../app/shells/resolveWorkspaceSurfac
 import type { DispatchOrder, DispatchOrderV2 } from '../../contracts/dispatch';
 import { ApiSignIn } from '../../features/access/ApiSignIn';
 import { useScenarioEdits } from '../../features/access/useScenarioEdits';
-import { DrillMission } from '../../features/tracking/DrillMission';
+import { useDrillSignals } from '../../features/field-reports/useDrillSignals';
+import { DrillMission, isOrderActionable, resolveChoiceOptionId } from '../../features/tracking/DrillMission';
 import { validGuidance } from '../../features/tracking/residentGuidance';
 import { orderToOptionInput, useRescueDispatch } from '../../features/tracking/useRescueDispatch';
 import { createProjector } from '../../geo/projection';
 import type { IncidentPacket } from '../../data/incidentPacket';
+import type { GeometryRecord } from '../../geo/vector/types';
 import type { RoadSegment } from '../../types/dear';
-import type { AuthRepo, AuthSnapshot, GisLayerRepo, WorkspaceRepositories } from '../contracts';
+import type {
+  AuthRepo,
+  AuthSnapshot,
+  FieldReportRepo,
+  GisLayerRepo,
+  OutboxFlushSummary,
+  ReportOutboxItem,
+  WorkspaceRepositories
+} from '../contracts';
 import type { IssueDispatchV2Input } from '../contracts/ops';
 import { createApiClient } from './apiClient';
 import { createApiEventStream, type RealtimeEvent } from './eventStream';
@@ -945,4 +955,523 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(saveEdits).toHaveBeenCalledTimes(1);
     expect(saveEdits.mock.calls[0][0]).toBe('v-api-1');
   });
+
+  it('resolves option choiceId (never order.id), disables terminal orders, and guards confirmResumed explicitly', () => {
+    const primaryOrder: DispatchOrder = {
+      schema: 1,
+      id: 'ord-99',
+      serverId: 'ord-99',
+      choiceId: 'opt-primary-99',
+      version: 1,
+      hazardRevision: 2,
+      status: 'active',
+      phaseV2: 'pending',
+      phase: 'pending',
+      at: 1_700_000_000_000,
+      target: { id: 'HH-01', name: ['Hộ 1', 'Household 1'], point: { x: 400_000, y: 2_400_000 } },
+      teamId: 'CH-05',
+      baseId: 'base-1',
+      points: [
+        { x: 400_000, y: 2_400_000 },
+        { x: 400_100, y: 2_400_000 }
+      ],
+      roadIds: ['road-1'],
+      gapM: 0,
+      mode: 'foot',
+      alternatives: [
+        {
+          schema: 1,
+          id: 'opt-alt-99',
+          at: 1_700_000_000_000,
+          target: { id: 'HH-01', name: ['Hộ 1', 'Household 1'], point: { x: 400_000, y: 2_400_000 } },
+          teamId: 'CH-05',
+          baseId: 'base-1',
+          points: [
+            { x: 400_000, y: 2_400_000 },
+            { x: 400_100, y: 2_400_000 }
+          ],
+          roadIds: ['road-1'],
+          terrainLegs: [],
+          gapM: 0,
+          mode: 'foot'
+        }
+      ]
+    };
+
+    expect(resolveChoiceOptionId(primaryOrder, true, true)).toBe('opt-primary-99');
+    expect(resolveChoiceOptionId(primaryOrder.alternatives![0], false, true)).toBe('opt-alt-99');
+    expect(resolveChoiceOptionId(primaryOrder, true, false)).toBe('ord-99');
+
+    expect(isOrderActionable({ status: 'active' }, true)).toBe(true);
+    expect(isOrderActionable({ status: 'completed' }, true)).toBe(false);
+    expect(isOrderActionable({ status: 'cancelled' }, true)).toBe(false);
+    expect(isOrderActionable({ status: 'declined' }, true)).toBe(false);
+    expect(isOrderActionable({ status: 'suspended' }, true)).toBe(false);
+    expect(isOrderActionable({ status: 'active' }, false)).toBe(false);
+
+    const makeRepos = (conflictCode?: string): WorkspaceRepositories => ({
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc1',
+        lastSyncedAt: () => 1_700_000_000_000,
+        subscribe: () => () => {}
+      },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => ({ value: primaryOrder, error: false }),
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          }),
+          lastSyncedAt: () => 1_700_000_000_000,
+          lastConflict: () => (conflictCode ? { code: conflictCode } : null)
+        }
+      },
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    });
+
+    const completedOrder: DispatchOrder = { ...primaryOrder, phaseV2: 'arrived', status: 'completed' };
+    const completedHtml = renderToStaticMarkup(
+      createElement(RepositoryProvider, {
+        repositories: makeRepos(),
+        children: createElement(DrillMission, {
+          mission: {
+            order: completedOrder,
+            online: true,
+            busy: false,
+            feed: null,
+            invalid: false,
+            recall: vi.fn(),
+            resume: vi.fn(),
+            respond: vi.fn(),
+            closeInvalid: vi.fn(),
+            dispatchCustom: vi.fn(),
+            lastSyncedAt: 1_700_000_000_000,
+            conflict: null,
+            isApi: true
+          },
+          locale: 'en',
+          team: true,
+          crs: 'EPSG:32648'
+        })
+      })
+    );
+    expect(completedHtml).toContain('Confirm ready');
+    expect(completedHtml).toContain('disabled=""');
+
+    const acceptedOrder: DispatchOrder = { ...primaryOrder, phaseV2: 'accepted', phase: 'accepted', status: 'active' };
+    const normalAcceptedHtml = renderToStaticMarkup(
+      createElement(RepositoryProvider, {
+        repositories: makeRepos(),
+        children: createElement(DrillMission, {
+          mission: {
+            order: acceptedOrder,
+            online: true,
+            busy: true,
+            feed: null,
+            invalid: false,
+            recall: vi.fn(),
+            resume: vi.fn(),
+            respond: vi.fn(),
+            closeInvalid: vi.fn(),
+            dispatchCustom: vi.fn(),
+            lastSyncedAt: 1_700_000_000_000,
+            conflict: null,
+            isApi: true
+          },
+          locale: 'en',
+          team: true,
+          crs: 'EPSG:32648'
+        })
+      })
+    );
+    expect(normalAcceptedHtml).toContain('Depart (en route)');
+    expect(normalAcceptedHtml).not.toContain('Confirm resumed route');
+
+    const resumeRequiredHtml = renderToStaticMarkup(
+      createElement(RepositoryProvider, {
+        repositories: makeRepos('resume_confirmation_required'),
+        children: createElement(DrillMission, {
+          mission: {
+            order: acceptedOrder,
+            online: true,
+            busy: true,
+            feed: null,
+            invalid: false,
+            recall: vi.fn(),
+            resume: vi.fn(),
+            respond: vi.fn(),
+            closeInvalid: vi.fn(),
+            dispatchCustom: vi.fn(),
+            lastSyncedAt: 1_700_000_000_000,
+            conflict: { code: 'resume_confirmation_required' },
+            isApi: true
+          },
+          locale: 'en',
+          team: true,
+          crs: 'EPSG:32648'
+        })
+      })
+    );
+    expect(resumeRequiredHtml).toContain('Confirm resumed route');
+  });
+
+  it('attributes multi-road dispatch options to contiguous legs covering all road IDs', () => {
+    const projector = createProjector('EPSG:32648');
+    const p0 = projector.toProjected(21.71, 104.04);
+    const p1 = projector.toProjected(21.71, 104.041);
+    const p2 = projector.toProjected(21.71, 104.042);
+    const p3 = projector.toProjected(21.71, 104.043);
+    const roads: RoadSegment[] = [
+      { id: 'road-1', name: ['R1', 'R1'], cls: 'primary', len: 0.1, status: 'open', points: [p0, p1] },
+      { id: 'road-2', name: ['R2', 'R2'], cls: 'primary', len: 0.2, status: 'open', points: [p1, p2, p3] }
+    ];
+    const order: DispatchOrder = {
+      schema: 1,
+      id: 'ord-multi',
+      at: 1_700_000_000_000,
+      target: { id: 'HH-01', name: ['H1', 'H1'], point: p3 },
+      teamId: 'CH-05',
+      baseId: 'base-1',
+      points: [p0, p1, p2, p3],
+      roadIds: ['road-1', 'road-2'],
+      terrainLegs: [],
+      gapM: 0,
+      mode: 'foot'
+    };
+
+    const opt = orderToOptionInput(order, 'EPSG:32648', true, roads);
+    expect(opt.legs).toEqual([
+      { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
+      { sequenceNo: 2, kind: 'road', roadId: 'road-2', fromIndex: 1, toIndex: 3 }
+    ]);
+  });
+
+  it('sets terrainLegs: [] on road-only alternatives and populates choiceId from primaryOption.id when chosenOptionId is null', () => {
+    const apiOrder: DispatchOrderV2 = {
+      id: 'ord-road-only',
+      incidentId: 'inc-1',
+      teamId: 'CH-05',
+      revisionId: 'rev-1',
+      networkVersion: 'net-1',
+      version: 1,
+      baseId: 'base-1',
+      targetRef: 'HH-01',
+      mode: 'vehicle',
+      phase: 'pending',
+      phaseAt: '2026-12-28T01:00:00Z',
+      status: 'active',
+      hazardRevision: 2,
+      routeLabel: ['Tuyến đường', 'Road route'],
+      chosenOptionId: null,
+      gapM: 0,
+      dispatchedAt: '2026-12-28T01:00:00Z',
+      recalledAt: null,
+      options: [
+        {
+          id: 'opt-road-primary',
+          baseId: 'base-1',
+          mode: 'vehicle',
+          isPrimary: true,
+          direction: 'outbound',
+          routeGeom: {
+            type: 'LineString',
+            coordinates: [
+              [104.04, 21.71],
+              [104.042, 21.712]
+            ]
+          },
+          checkedHazardRevision: 2,
+          legs: [{ sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 }]
+        },
+        {
+          id: 'opt-road-alt',
+          baseId: 'base-1',
+          mode: 'vehicle',
+          isPrimary: false,
+          direction: 'outbound',
+          routeGeom: {
+            type: 'LineString',
+            coordinates: [
+              [104.04, 21.71],
+              [104.043, 21.713]
+            ]
+          },
+          checkedHazardRevision: 2,
+          legs: [{ sequenceNo: 1, kind: 'road', roadId: 'road-2', fromIndex: 0, toIndex: 1 }]
+        }
+      ]
+    };
+
+    const compat = mapOrderV2ToCompat(apiOrder, 'EPSG:32648');
+    expect(compat.choiceId).toBe('opt-road-primary');
+    expect(compat.terrainLegs).toEqual([]);
+    expect(compat.alternatives).toHaveLength(1);
+    expect(compat.alternatives![0].id).toBe('opt-road-alt');
+    expect(compat.alternatives![0].terrainLegs).toEqual([]);
+  });
+
+  it('reruns flush when useDrillSignals.send() joins an earlier in-flight flush snapshot', async () => {
+    const outbox = new Map<string, ReportOutboxItem>();
+    let flushCall = 0;
+    let releaseFirstFlush!: () => void;
+    const firstFlushGate = new Promise<void>((resolve) => {
+      releaseFirstFlush = resolve;
+    });
+
+    const fieldReports: FieldReportRepo = {
+      signalsStore: () => ({
+        snapshot: () => ({ value: [], error: false }),
+        subscribe: () => () => {},
+        update: async () => 'refused',
+        clear: async () => 'refused'
+      }),
+      enqueueReport: async (item) => {
+        outbox.set(item.id, { ...item, status: 'queued', attempts: 0 });
+        return 'queued';
+      },
+      listOutbox: async () => [...outbox.values()],
+      discardOutbox: async (id) => {
+        outbox.delete(id);
+        return 'saved';
+      },
+      flushOutbox: async (): Promise<OutboxFlushSummary> => {
+        flushCall += 1;
+        if (flushCall === 1) {
+          await firstFlushGate;
+          outbox.delete('rec-a');
+          return { synced: ['rec-a'], deferred: [], failed: [] };
+        }
+        const ids = [...outbox.keys()];
+        outbox.clear();
+        return { synced: ids, deferred: [], failed: [] };
+      }
+    };
+
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc1',
+        subscribe: () => () => {}
+      },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: fieldReports.signalsStore,
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => ({ value: null, error: false }),
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          })
+        }
+      },
+      fieldReports,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    let signalsApi!: ReturnType<typeof useDrillSignals>;
+    function Probe() {
+      signalsApi = useDrillSignals('v1', [], false, 'u1');
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+
+    const makeRecord = (id: string): GeometryRecord => ({
+      id,
+      name: id,
+      role: 'reference',
+      visible: true,
+      source: { name: 'Resident', format: 'coordinate', importedAt: '2026-12-28T00:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [104.04, 21.71] },
+        properties: {
+          dearObservation: {
+            schema: 'field-observation/v1',
+            kind: 'road-damage',
+            note: id,
+            observedAt: '2026-12-28T00:00:00Z',
+            observer: 'u1',
+            accuracyM: 5,
+            status: 'unreviewed',
+            updatedAt: '2026-12-28T00:00:00Z',
+            photos: []
+          },
+          dearSubmission: {
+            schema: 'field-submission/v1',
+            authorId: 'u1',
+            authorName: 'u1',
+            role: 'resident',
+            homeCommunityId: null,
+            submittedAt: '2026-12-28T00:00:00Z',
+            locationSource: 'device',
+            review: { status: 'pending', note: '', reviewer: '', reviewedAt: '' }
+          }
+        }
+      }
+    });
+
+    const firstSend = signalsApi.send(makeRecord('rec-a'));
+    await new Promise((r) => setTimeout(r, 5));
+    const secondSend = signalsApi.send(makeRecord('rec-b'));
+    await new Promise((r) => setTimeout(r, 5));
+    releaseFirstFlush();
+
+    const [resA, resB] = await Promise.all([firstSend, secondSend]);
+    expect(resA).toBe('saved');
+    expect(resB).toBe('saved');
+    expect(flushCall).toBe(2);
+  });
+
+  it('exposes conflict state after useRescueDispatch hits 409 conflict and reloads orders', async () => {
+    const projector = createProjector('EPSG:32648');
+    const p1 = projector.toProjected(21.71, 104.04);
+    const p2 = projector.toProjected(21.7105, 104.0405);
+    const roads: RoadSegment[] = [
+      { id: 'road-1', name: ['Đường 1', 'Road 1'], cls: 'primary', len: 0.1, status: 'open', points: [p1, p2] }
+    ];
+    const bases = [{ id: 'base-1', name: ['Cơ sở', 'Base'] as [string, string], projected: p1 }];
+    const orderFixture: DispatchOrder = {
+      schema: 1,
+      id: 'ord-c1',
+      at: 1_700_000_000_000,
+      target: { id: 'HH-01', name: ['H1', 'H1'], point: p2 },
+      teamId: 'CH-05',
+      baseId: 'base-1',
+      points: [p1, p2],
+      roadIds: ['road-1'],
+      terrainLegs: [],
+      gapM: 0,
+      mode: 'foot'
+    };
+
+    let reloads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(input).includes('/dispatch-orders')) {
+        return new Response(JSON.stringify({ code: 'stale_hazard_revision', currentHazardRevision: 9 }), {
+          status: 409
+        });
+      }
+      reloads += 1;
+      return new Response(JSON.stringify({ items: [], hazardRevision: 9 }), { status: 200 });
+    });
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc-1',
+        subscribe: () => () => {}
+      },
+      ops,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    let handle!: ReturnType<typeof useRescueDispatch>;
+    function Probe() {
+      handle = useRescueDispatch('scope-1', bases, [], roads, { crs: 'EPSG:32648', hazardRevision: 2 });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    const outcome = await handle.dispatchCustom(orderFixture);
+    expect(outcome).toBe('no-route');
+    expect(reloads).toBeGreaterThanOrEqual(1);
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    expect(handle.conflict?.code).toBe('stale_hazard_revision');
+    expect(handle.conflict?.currentHazardRevision).toBe(9);
+  });
+
+  it('keeps ?workspace=geodata behind ApiSignIn in api mode and preserves ?workspace=public unauthenticated', async () => {
+    expect(resolveWorkspaceSurface({ mode: 'api', search: '?workspace=public', role: null })).toBe('public');
+    expect(resolveWorkspaceSurface({ mode: 'api', search: '?workspace=geodata', role: null })).toBe('gis');
+
+    vi.stubGlobal('window', { location: { search: '?workspace=geodata' } });
+    const { ApiAuthGate } = await import('../../App');
+    const anonHtml = renderToStaticMarkup(
+      createElement(ApiAuthGate, {
+        preferences: { locale: 'en', theme: 'light', setLocale: () => {}, setTheme: () => {} } as never,
+        apiBaseUrl: '',
+        auth: makeAuthStub({ status: 'anonymous', session: null })
+      })
+    );
+    expect(anonHtml).toContain('type="email"');
+    expect(anonHtml).toContain('type="password"');
+
+    // Verify useTerrainWorkspace keys dataset reload only on [attempt, apiBaseUrl, manifestUrl] (never accessToken).
+    const terrainHookSrc = await import('../../features/terrain/useTerrainWorkspace.ts?raw');
+    expect(terrainHookSrc.default).toContain('authHeadersRef.current?.()');
+    expect(terrainHookSrc.default).toContain('}, [attempt, apiBaseUrl, manifestUrl]);');
+  }, 20_000);
 });

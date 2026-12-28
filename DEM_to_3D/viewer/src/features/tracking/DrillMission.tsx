@@ -11,6 +11,24 @@ import './drill.css';
 
 type Mission = ReturnType<typeof useRescueDispatch>;
 const none = () => () => {};
+const TERMINAL_OR_LOCKED_STATUSES = new Set(['suspended', 'completed', 'cancelled', 'declined']);
+
+/** Resolve the option ID sent as `choiceId` when accepting a pending dispatch order. */
+export function resolveChoiceOptionId(
+  choice: Pick<DispatchOrder, 'id' | 'choiceId'> | undefined,
+  isPrimaryChoice: boolean,
+  isApi: boolean
+): string | undefined {
+  if (!choice) return undefined;
+  if (!isApi) return choice.id;
+  return isPrimaryChoice ? (choice.choiceId ?? choice.id) : choice.id;
+}
+
+/** True only when online and the order is neither suspended nor in a terminal status. */
+export function isOrderActionable(order: Pick<DispatchOrder, 'status'> | null, online: boolean): boolean {
+  if (!online || !order) return false;
+  return !TERMINAL_OR_LOCKED_STATUSES.has(order.status ?? '');
+}
 
 function MissionMap({ mission, order, crs }: { mission: Mission; order: DispatchOrder; crs?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -54,10 +72,15 @@ export function DrillMission({
 
   const phase: DispatchPhaseV2 | DispatchPhase | undefined = isApi ? (order?.phaseV2 ?? order?.phase) : order?.phase;
   const choices = order ? [order, ...(order.alternatives ?? [])] : [];
-  const preview = choices.find((item) => item.id === selection) ?? order;
+  const previewIndex = Math.max(
+    0,
+    choices.findIndex((item) => item.id === selection)
+  );
+  const preview = choices[previewIndex] ?? order;
   const lang = locale === 'vi' ? 0 : 1;
   const syncedAt = mission.lastSyncedAt ?? connSyncedAt;
   const conflict = isApi ? (mission.conflict ?? ops.dispatch.lastConflict?.() ?? null) : null;
+  const needsResumeConfirm = isApi && conflict?.code === 'resume_confirmation_required';
 
   const labels: Record<DispatchPhaseV2, string> = {
     pending: t('Chờ đội xác nhận', 'Awaiting team confirmation'),
@@ -92,11 +115,19 @@ export function DrillMission({
     action: DispatchPhaseV2 | DispatchPhase,
     extra?: { readyConfirmed?: boolean; confirmResumed?: boolean }
   ) => {
-    setFailed((await mission.respond(action, preview?.id, extra)) !== 'saved');
+    const choiceId =
+      action === 'accepted'
+        ? resolveChoiceOptionId(preview, previewIndex === 0, isApi)
+        : isApi
+          ? undefined
+          : preview?.id;
+    setFailed((await mission.respond(action, choiceId, extra)) !== 'saved');
   };
 
   const badge = isApi ? t('Điều phối trực tuyến', 'Live dispatch') : t('Diễn tập', 'Drill');
-  const canMutate = online && order?.status !== 'suspended';
+  const canMutate = isOrderActionable(order, online);
+  const resumeNextPhase: DispatchPhaseV2 | null =
+    phase === 'accepted' ? 'en_route' : phase === 'en_route' ? 'contact' : phase === 'contact' ? 'handover' : null;
 
   return (
     <aside className={team ? 'drill-team' : 'drill-status'} data-connected={online}>
@@ -157,6 +188,15 @@ export function DrillMission({
               </p>
               {!order.recalledAt && (
                 <div className="drill-actions">
+                  {needsResumeConfirm && resumeNextPhase && (
+                    <button
+                      className="button primary"
+                      disabled={!canMutate}
+                      onClick={() => void send(resumeNextPhase, { confirmResumed: true })}
+                    >
+                      {t('Xác nhận tuyến đã khôi phục', 'Confirm resumed route')}
+                    </button>
+                  )}
                   {phase === 'pending' && (
                     <>
                       <button className="button primary" disabled={!canMutate} onClick={() => void send('accepted')}>
@@ -168,11 +208,7 @@ export function DrillMission({
                     </>
                   )}
                   {isApi && phase === 'accepted' && (
-                    <button
-                      className="button primary"
-                      disabled={!canMutate}
-                      onClick={() => void send('en_route', { confirmResumed: true })}
-                    >
+                    <button className="button primary" disabled={!canMutate} onClick={() => void send('en_route')}>
                       {t('Xuất phát', 'Depart (en route)')}
                     </button>
                   )}
@@ -180,17 +216,13 @@ export function DrillMission({
                     <button
                       className="button primary"
                       disabled={!canMutate || (!isApi && remaining !== 0)}
-                      onClick={() => void send('contact', isApi ? { confirmResumed: true } : undefined)}
+                      onClick={() => void send('contact')}
                     >
                       {t('Xác nhận tiếp xúc', 'Confirm contact')}
                     </button>
                   )}
                   {phase === 'contact' && (
-                    <button
-                      className="button primary"
-                      disabled={!canMutate}
-                      onClick={() => void send('handover', isApi ? { confirmResumed: true } : undefined)}
-                    >
+                    <button className="button primary" disabled={!canMutate} onClick={() => void send('handover')}>
                       {t('Xác nhận bàn giao', 'Confirm handover')}
                     </button>
                   )}

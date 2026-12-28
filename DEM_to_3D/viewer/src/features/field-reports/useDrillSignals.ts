@@ -233,12 +233,32 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
         if (queued !== 'queued' && queued !== 'saved') return 'failed' as const;
         const liveSession = connection.sessionId();
         if (!online || !owner || !liveSession) return 'failed' as const;
-        const summary = await runApiFlush(liveSession);
+        let summary = await runApiFlush(liveSession);
+        if (summary.synced.includes(record.id)) {
+          await refreshOutbox();
+          return 'saved' as const;
+        }
+        if (summary.failed.includes(record.id)) {
+          await refreshOutbox();
+          return 'failed' as const;
+        }
+        const pendingAfterFirst = await fieldReports.listOutbox(version, owner).catch(() => null);
+        if (pendingAfterFirst && !pendingAfterFirst.some((item) => item.id === record.id)) {
+          await refreshOutbox();
+          return 'saved' as const;
+        }
+        if (pendingAfterFirst?.some((item) => item.id === record.id && item.sessionId === liveSession)) {
+          summary = await runApiFlush(liveSession);
+          await refreshOutbox();
+          if (summary.synced.includes(record.id)) return 'saved' as const;
+          if (summary.failed.includes(record.id)) return 'failed' as const;
+          const pendingAfterSecond = await fieldReports.listOutbox(version, owner).catch(() => null);
+          if (pendingAfterSecond && !pendingAfterSecond.some((item) => item.id === record.id)) {
+            return 'saved' as const;
+          }
+          return 'failed' as const;
+        }
         await refreshOutbox();
-        if (summary.synced.includes(record.id)) return 'saved' as const;
-        if (summary.failed.includes(record.id)) return 'failed' as const;
-        const remaining = await fieldReports.listOutbox(version, owner).catch(() => null);
-        if (remaining && !remaining.some((item) => item.id === record.id)) return 'saved' as const;
         return 'failed' as const;
       }
       if (!isDrill) return 'refused' as const;

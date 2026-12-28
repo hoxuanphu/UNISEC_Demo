@@ -22,8 +22,105 @@ const makeDispatchDecoder =
     return order;
   };
 
+function pointToSegmentDistSq(
+  p: { x: number; y: number },
+  a: { x: number; y: number },
+  b: { x: number; y: number }
+): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) return (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return (p.x - (a.x + t * dx)) ** 2 + (p.y - (a.y + t * dy)) ** 2;
+}
+
+function closestRoadIdForSegment(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  candidates: readonly RoadSegment[]
+): string {
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let bestId = candidates[0].id;
+  let bestDist = Infinity;
+  for (const road of candidates) {
+    for (let i = 1; i < road.points.length; i++) {
+      const dist = pointToSegmentDistSq(mid, road.points[i - 1], road.points[i]);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = road.id;
+      }
+    }
+  }
+  return bestId;
+}
+
+function buildRoadSpanLegs(
+  spanStart: number,
+  spanEnd: number,
+  item: DispatchOrder,
+  roads: readonly RoadSegment[],
+  startSeq: number
+): DispatchLegInput[] {
+  if (spanEnd <= spanStart) return [];
+  const roadIds = item.roadIds;
+  if (roadIds.length <= 1) {
+    return [
+      {
+        sequenceNo: startSeq,
+        kind: 'road',
+        roadId: roadIds[0] ?? null,
+        fromIndex: spanStart,
+        toIndex: spanEnd
+      }
+    ];
+  }
+  const candidates = roadIds
+    .map((id) => roads.find((road) => road.id === id))
+    .filter((road): road is RoadSegment => !!road && road.points.length >= 2);
+
+  if (candidates.length === roadIds.length && item.points.length > spanEnd) {
+    const legs: DispatchLegInput[] = [];
+    let seq = startSeq;
+    let segRoadId = closestRoadIdForSegment(item.points[spanStart], item.points[spanStart + 1], candidates);
+    let segStart = spanStart;
+    for (let k = spanStart + 1; k < spanEnd; k++) {
+      const nextRoadId = closestRoadIdForSegment(item.points[k], item.points[k + 1], candidates);
+      if (nextRoadId !== segRoadId) {
+        legs.push({ sequenceNo: seq++, kind: 'road', roadId: segRoadId, fromIndex: segStart, toIndex: k });
+        segRoadId = nextRoadId;
+        segStart = k;
+      }
+    }
+    legs.push({ sequenceNo: seq, kind: 'road', roadId: segRoadId, fromIndex: segStart, toIndex: spanEnd });
+    const covered = new Set(legs.map((leg) => leg.roadId));
+    if (roadIds.every((id) => covered.has(id))) return legs;
+  }
+
+  const totalEdges = spanEnd - spanStart;
+  if (totalEdges >= roadIds.length) {
+    const legs: DispatchLegInput[] = [];
+    let cursor = spanStart;
+    for (let i = 0; i < roadIds.length; i++) {
+      const remainingRoads = roadIds.length - i;
+      const toIndex =
+        i === roadIds.length - 1 ? spanEnd : cursor + Math.max(1, Math.floor((spanEnd - cursor) / remainingRoads));
+      legs.push({ sequenceNo: startSeq + i, kind: 'road', roadId: roadIds[i], fromIndex: cursor, toIndex });
+      cursor = toIndex;
+    }
+    return legs;
+  }
+
+  return [{ sequenceNo: startSeq, kind: 'road', roadId: roadIds[0] ?? null, fromIndex: spanStart, toIndex: spanEnd }];
+}
+
 /** Convert a projected viewer `DispatchOrder` into a WGS84 GeoJSON API dispatch option payload. */
-export function orderToOptionInput(item: DispatchOrder, crs: string, isPrimary: boolean): DispatchOptionInput {
+export function orderToOptionInput(
+  item: DispatchOrder,
+  crs: string,
+  isPrimary: boolean,
+  roads: readonly RoadSegment[] = []
+): DispatchOptionInput {
   const coordinates = item.points.map((point) => {
     const geo = roadGeographic(point, crs);
     return [geo.longitude, geo.latitude];
@@ -36,13 +133,9 @@ export function orderToOptionInput(item: DispatchOrder, crs: string, isPrimary: 
     let cursor = 0;
     for (const leg of sorted) {
       if (leg.from > cursor) {
-        legs.push({
-          sequenceNo: seq++,
-          kind: 'road',
-          roadId: item.roadIds[0] ?? null,
-          fromIndex: cursor,
-          toIndex: leg.from
-        });
+        const roadLegs = buildRoadSpanLegs(cursor, leg.from, item, roads, seq);
+        legs.push(...roadLegs);
+        seq += roadLegs.length;
       }
       legs.push({
         sequenceNo: seq++,
@@ -54,22 +147,12 @@ export function orderToOptionInput(item: DispatchOrder, crs: string, isPrimary: 
       cursor = leg.to;
     }
     if (cursor < lastIdx) {
-      legs.push({
-        sequenceNo: seq,
-        kind: 'road',
-        roadId: item.roadIds[0] ?? null,
-        fromIndex: cursor,
-        toIndex: lastIdx
-      });
+      legs.push(...buildRoadSpanLegs(cursor, lastIdx, item, roads, seq));
     }
+  } else if (item.terrainOnly) {
+    legs.push({ sequenceNo: 1, kind: 'terrain', roadId: null, fromIndex: 0, toIndex: lastIdx });
   } else {
-    legs.push({
-      sequenceNo: 1,
-      kind: item.terrainOnly ? 'terrain' : 'road',
-      roadId: item.terrainOnly ? null : (item.roadIds[0] ?? null),
-      fromIndex: 0,
-      toIndex: lastIdx
-    });
+    legs.push(...buildRoadSpanLegs(0, lastIdx, item, roads, 1));
   }
   return {
     baseId: item.baseId,
@@ -172,8 +255,8 @@ export function useRescueDispatch(
       );
       if (!checked || JSON.stringify(checked).length >= 1_000_000) return 'no-route';
       const apiOptions: DispatchOptionInput[] = [
-        orderToOptionInput(checked, crs, true),
-        ...(checked.alternatives ?? []).map((alt) => orderToOptionInput(alt, crs, false))
+        orderToOptionInput(checked, crs, true, roads),
+        ...(checked.alternatives ?? []).map((alt) => orderToOptionInput(alt, crs, false, roads))
       ];
       const inc = activeIncident();
       const result = await ops.dispatch.issueV2({
