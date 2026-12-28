@@ -58,15 +58,20 @@ def get_current_actor(
 
 
 def get_optional_actor(
-    credentials: HTTPAuthorizationCredentials | None = Security(_bearer_scheme),
+    request: Request,
     settings: ApiSettings = Depends(get_settings),
     storage: StorageBackend = Depends(get_storage),
 ) -> Actor | None:
-    if credentials is None:
+    auth_header = request.headers.get("authorization")
+    if auth_header is None:
         return None
-    if credentials.scheme.lower() != "bearer":
+    parts = auth_header.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
         raise AuthenticationError("Bearer authentication required")
-    return _load_actor_from_token(credentials.credentials, settings, storage)
+    token = parts[1].strip()
+    if not token or any(ch.isspace() for ch in token):
+        raise AuthenticationError("Bearer authentication required")
+    return _load_actor_from_token(token, settings, storage)
 
 
 def require_admin(actor: Actor = Depends(get_current_actor)) -> Actor:

@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from services.api.auth.passwords import hash_password, verify_password
-from services.api.auth.rbac import DEFAULT_ROLE_PERMISSIONS
+from services.api.auth.rbac import Actor, DEFAULT_ROLE_PERMISSIONS, resolve_incident_actor
 from services.api.config import ApiSettings
 from services.api.storage.base import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from services.api.storage.sqlite.store import SqliteStorageBackend
@@ -203,6 +203,24 @@ def test_email_normalization_and_token_storage_and_logout(
     assert out.status_code == 200
     assert api_client.post("/api/v1/auth/refresh", json={"refreshToken": raw_rt}).status_code == 401
 
+    # Malformed/non-Bearer Authorization header on optional-auth logout returns 401
+    login2 = api_client.post(
+        "/api/v1/auth/login",
+        json={"email": "mixed.case@example.vn", "password": "StrongPassword!1"},
+    )
+    assert login2.status_code == 200
+    rt2 = login2.json()["refreshToken"]
+    for bad_header in ("Basic foo", "Bearer ", "Bearer a b", ""):
+        res = api_client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": bad_header},
+            json={"refreshToken": rt2},
+        )
+        assert res.status_code == 401, f"expected 401 for {bad_header!r}, got {res.status_code}"
+    # Absent Authorization header with refreshToken still revokes cleanly
+    assert api_client.post("/api/v1/auth/logout", json={"refreshToken": rt2}).status_code == 200
+    assert api_client.post("/api/v1/auth/refresh", json={"refreshToken": rt2}).status_code == 401
+
     # Wrong password returns 401
     bad_login = api_client.post(
         "/api/v1/auth/login",
@@ -277,6 +295,30 @@ def test_rbac_matrix_invite_limits_and_client_role_headers_ignored(
     assert {r: frozenset(p) for r, p in db_matrix.items()} == DEFAULT_ROLE_PERMISSIONS
 
     inc_id = seeded_accounts["incident_id"]
+    with storage.read() as tx:
+        reviewer = resolve_incident_actor(
+            tx,
+            Actor(
+                user_id=seeded_accounts["rs_reviewer"]["id"],
+                email=seeded_accounts["rs_reviewer"]["email"],
+                full_name="RS Reviewer",
+                is_admin=False,
+            ),
+            inc_id,
+        )
+        team = resolve_incident_actor(
+            tx,
+            Actor(
+                user_id=seeded_accounts["rescue_team"]["id"],
+                email=seeded_accounts["rescue_team"]["email"],
+                full_name="Rescue Team CH-05",
+                is_admin=False,
+            ),
+            inc_id,
+        )
+    assert reviewer.has_permission("gis:write")
+    assert team.has_permission("submission:create")
+    assert team.has_permission("submission:read_own")
     res_h = {
         **seeded_accounts["resident"]["headers"],
         "X-Role": "admin",

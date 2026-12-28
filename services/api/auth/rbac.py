@@ -30,6 +30,8 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "incident:read",
             "public_summary:read",
             "submission:read",
+            "submission:create",
+            "submission:read_own",
             "media:upload",
             "media:read",
             "dispatch:read_assigned",
@@ -80,6 +82,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "landslide:write",
             "road:assess",
             "gis:read",
+            "gis:write",
             "eo:read",
             "eo:write",
         }

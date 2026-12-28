@@ -537,6 +537,8 @@ INSERT OR IGNORE INTO role_permissions (role, permission) VALUES
     ('rescue_team', 'incident:read'),
     ('rescue_team', 'public_summary:read'),
     ('rescue_team', 'submission:read'),
+    ('rescue_team', 'submission:create'),
+    ('rescue_team', 'submission:read_own'),
     ('rescue_team', 'media:upload'),
     ('rescue_team', 'media:read'),
     ('rescue_team', 'dispatch:read_assigned'),
@@ -581,6 +583,7 @@ INSERT OR IGNORE INTO role_permissions (role, permission) VALUES
     ('rs_reviewer', 'landslide:write'),
     ('rs_reviewer', 'road:assess'),
     ('rs_reviewer', 'gis:read'),
+    ('rs_reviewer', 'gis:write'),
     ('rs_reviewer', 'eo:read'),
     ('rs_reviewer', 'eo:write'),
 
