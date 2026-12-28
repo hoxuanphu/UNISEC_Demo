@@ -15,7 +15,7 @@ import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
 import { workspaceConfiguration } from './data/workspaceConfiguration';
 import { useRepositories } from './repositories/RepositoryContext';
 import type { AuthRole, AuthSession, RepositoryMode } from './repositories/contracts';
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CitizenShell,
   CoordinatorShell,
@@ -89,10 +89,10 @@ export default function App(): JSX.Element {
           onChangeLocale={preferences.setLocale}
         />
       </Suspense>
-    ) : topSurface === 'gis' ? (
-      <GisShell locale={preferences.locale} />
     ) : boot.mode === 'api' ? (
       <ApiResponseEntry preferences={preferences} apiBaseUrl={boot.apiBaseUrl} />
+    ) : topSurface === 'gis' ? (
+      <GisShell locale={preferences.locale} />
     ) : (
       <ResponseEntry preferences={preferences} mode={boot.mode} />
     );
@@ -135,6 +135,15 @@ function ApiAuthGate({
   if (!session || !session.activeIncidentId) {
     return <ApiSignIn locale={preferences.locale} onChangeLocale={preferences.setLocale} auth={auth} />;
   }
+  const authRole = resolveActiveAuthRole(session, session.activeIncidentId);
+  const topAuthSurface = resolveWorkspaceSurface({
+    mode: 'api',
+    search: window.location.search,
+    role: authRole
+  });
+  if (topAuthSurface === 'gis') {
+    return <GisShell locale={preferences.locale} />;
+  }
   const signOut = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     void auth.logout();
@@ -171,6 +180,9 @@ function ApiAuthenticatedWorkspace({
     search: window.location.search,
     role: authRole
   });
+  const tokenRef = useRef(session.accessToken);
+  tokenRef.current = session.accessToken;
+  const getAuthHeaders = useRef(() => ({ Authorization: `Bearer ${tokenRef.current}` })).current;
   const identity: DemoIdentity = {
     id: session.user.id,
     role: authRole === 'resident' ? 'resident' : 'manager',
@@ -182,7 +194,7 @@ function ApiAuthenticatedWorkspace({
     on3DUnavailable: interaction.recover2D,
     apiBaseUrl,
     manifestUrl: `/api/v1/incidents/${encodeURIComponent(incidentId)}/manifest`,
-    authHeaders: { Authorization: `Bearer ${session.accessToken}` }
+    getAuthHeaders
   });
   const labels = useScenarioLabels(runtime.packet);
   const edits = useScenarioEdits(labels.packet, identity);

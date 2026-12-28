@@ -42,6 +42,11 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
   });
 
   const getIncidentId = () => auth.snapshot().session?.activeIncidentId ?? options.incidentId ?? null;
+  const getIncidentCrs = () => {
+    const session = auth.snapshot().session;
+    const incidentId = getIncidentId();
+    return session?.incidents.find((item) => item.id === incidentId)?.defaultCrs || 'EPSG:32648';
+  };
 
   const eventStream = createApiEventStream({
     baseUrl,
@@ -64,7 +69,8 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
   const landslides = createApiLandslideRepo(auth.client, getIncidentId);
   const ops = createApiOpsRepo(auth.client, getIncidentId, {
     eventStream,
-    fieldReports
+    fieldReports,
+    getIncidentCrs
   });
 
   const connectionListeners = new Set<() => void>();
@@ -72,25 +78,32 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
     for (const listener of connectionListeners) listener();
   };
 
-  let lastStreamKey = '';
+  let lastUserId = '';
+  let lastIncidentId = '';
+  let lastAccessToken = '';
   const syncStreamLifecycle = () => {
     const session = auth.snapshot().session;
     const incidentId = getIncidentId();
     if (!session || !incidentId) {
-      if (lastStreamKey !== '') {
-        lastStreamKey = '';
-        eventStream.stop();
+      if (lastUserId !== '' || lastIncidentId !== '' || lastAccessToken !== '') {
+        lastUserId = '';
+        lastIncidentId = '';
+        lastAccessToken = '';
+        ops.reset?.();
+        eventStream.reset();
       }
       return;
     }
-    const nextKey = `${session.user.id}|${incidentId}|${session.accessToken}`;
-    const prevParts = lastStreamKey.split('|');
-    const changedIncidentOrUser = prevParts[0] !== session.user.id || prevParts[1] !== incidentId;
-    if (changedIncidentOrUser) {
-      lastStreamKey = nextKey;
-      eventStream.restart();
-    } else if (nextKey !== lastStreamKey) {
-      lastStreamKey = nextKey;
+    const changedUserOrIncident = session.user.id !== lastUserId || incidentId !== lastIncidentId;
+    if (changedUserOrIncident) {
+      lastUserId = session.user.id;
+      lastIncidentId = incidentId;
+      lastAccessToken = session.accessToken;
+      ops.reset?.();
+      eventStream.reset();
+      eventStream.start();
+    } else if (session.accessToken !== lastAccessToken) {
+      lastAccessToken = session.accessToken;
       eventStream.start();
     }
   };
@@ -141,5 +154,5 @@ export { createApiGisRepo } from './gisRepo';
 export { createApiIncidentRepo } from './incidentRepo';
 export { createApiLandslideRepo } from './landslideRepo';
 export { createApiMediaRepo } from './mediaRepo';
-export { createApiOpsRepo } from './opsRepo';
+export { createApiOpsRepo, mapGuidanceRow, mapOrderV2ToCompat } from './opsRepo';
 export { createApiPublicAlertsRepo } from './publicAlertsRepo';

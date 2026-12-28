@@ -1010,7 +1010,7 @@ describe('FE-T13 API repositories', () => {
       memberships: [],
       teamIds: []
     };
-    let auth!: ReturnType<typeof createApiAuthRepo>;
+    const authBox: { current?: ReturnType<typeof createApiAuthRepo> } = {};
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/v1/auth/login') {
@@ -1026,7 +1026,7 @@ describe('FE-T13 API repositories', () => {
       }
       if (url === '/api/v1/incidents') return new Response(JSON.stringify([]), { status: 200 });
       if (url === '/api/v1/auth/logout') {
-        statusDuringLogout = auth.snapshot().status;
+        statusDuringLogout = authBox.current!.snapshot().status;
         seenAuth = new Headers(init?.headers).get('Authorization');
         seenBody = init?.body ? JSON.parse(String(init.body)) : null;
         return new Response(JSON.stringify({ revoked: true }), { status: 200 });
@@ -1034,7 +1034,8 @@ describe('FE-T13 API repositories', () => {
       return new Response('', { status: 404 });
     });
 
-    auth = createApiAuthRepo({ baseUrl: '', fetchImpl: fetchMock as unknown as typeof fetch });
+    const auth = createApiAuthRepo({ baseUrl: '', fetchImpl: fetchMock as unknown as typeof fetch });
+    authBox.current = auth;
     await auth.login('coord@dear.local', 'secret123');
     await auth.logout();
 

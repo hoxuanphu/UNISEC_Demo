@@ -1,11 +1,14 @@
 import type {
+  DispatchOptionV2,
   DispatchOrder,
   DispatchOrderV2,
   DispatchPhase,
   DispatchPhaseV2,
+  DispatchTerrainLeg,
   ResidentGuidance
 } from '../../contracts/dispatch';
 import type { WorkEntry, WorkStatus } from '../../domain/response/responseWork';
+import { createProjector, dataCrs } from '../../geo/projection';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type {
   DispatchConflictInfo,
@@ -29,6 +32,7 @@ import type { ApiEventStream } from './eventStream';
 export type ApiOpsRepoOptions = {
   eventStream?: ApiEventStream;
   fieldReports?: FieldReportRepo;
+  getIncidentCrs?: () => string;
   now?: () => number;
 };
 
@@ -39,6 +43,16 @@ type ApiWorkEventRow = {
   status: 'open' | 'in-progress' | 'done' | 'deferred';
   note: string | null;
   ownerId: string;
+  createdAt: string;
+};
+
+type ApiGuidanceRow = {
+  id: string;
+  incidentId?: string;
+  deviceId: string;
+  routeGeom?: { type?: string; coordinates?: number[][] };
+  startedAt?: string | null;
+  pausedAt?: string | null;
   createdAt: string;
 };
 
@@ -81,13 +95,58 @@ function parseConflictInfo(error: ApiHttpError): DispatchConflictInfo {
   };
 }
 
-function mapOrderV2ToCompat(order: DispatchOrderV2): DispatchOrder {
-  const primary = order.options.find((opt) => opt.isPrimary) ?? order.options[0];
-  const coords = primary?.routeGeom?.coordinates ?? [];
-  const points = coords.map(([x, y]) => ({ x, y }));
-  const roadIds = (primary?.legs ?? [])
+function finiteMetric(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function mapOptionToOrderFields(
+  order: DispatchOrderV2,
+  option: DispatchOptionV2 | undefined,
+  crs: string
+): Pick<DispatchOrder, 'points' | 'roadIds' | 'terrainLegs' | 'terrainOnly' | 'mode' | 'baseId'> {
+  const projector = createProjector(crs || dataCrs);
+  const coords = option?.routeGeom?.coordinates ?? [];
+  const points = coords.map(([lon, lat]) => projector.toProjected(lat, lon));
+  const legs = option?.legs ?? [];
+  const roadIds = legs
     .filter((leg) => leg.kind === 'road' && typeof leg.roadId === 'string')
     .map((leg) => leg.roadId as string);
+  const terrainLegs: DispatchTerrainLeg[] = legs
+    .filter((leg) => leg.kind === 'terrain')
+    .map((leg) => ({
+      from: leg.fromIndex,
+      to: leg.toIndex,
+      lengthM: finiteMetric(leg.terrainMetrics?.lengthM),
+      maxGrade: finiteMetric(leg.terrainMetrics?.maxGrade),
+      ascentM: finiteMetric(leg.terrainMetrics?.ascentM),
+      descentM: finiteMetric(leg.terrainMetrics?.descentM),
+      hazardLengthM: finiteMetric(leg.terrainMetrics?.hazardLengthM),
+      maxSlopeDeg: finiteMetric(leg.terrainMetrics?.maxSlopeDeg)
+    }));
+  const terrainOnly = legs.length > 0 && legs.every((leg) => leg.kind === 'terrain');
+  return {
+    points,
+    roadIds,
+    ...(terrainLegs.length > 0 ? { terrainLegs } : {}),
+    ...(terrainOnly ? { terrainOnly: true } : {}),
+    mode: option?.mode ?? order.mode,
+    baseId: option?.baseId ?? order.baseId
+  };
+}
+
+/**
+ * Project an authoritative backend `DispatchOrderV2` into the viewer's projected `DispatchOrder`
+ * contract, projecting WGS84 GeoJSON `[lon, lat]` coordinates into `crs` metres and preserving
+ * `terrainLegs`, `terrainOnly`, `alternatives`, and v2 optimistic-lock fields.
+ */
+export function mapOrderV2ToCompat(order: DispatchOrderV2, crs: string = dataCrs): DispatchOrder {
+  const outbound = order.options.filter((opt) => opt.direction === 'outbound');
+  const chosen =
+    (order.chosenOptionId ? order.options.find((opt) => opt.id === order.chosenOptionId) : undefined) ??
+    outbound.find((opt) => opt.isPrimary) ??
+    order.options.find((opt) => opt.isPrimary) ??
+    order.options[0];
+  const primaryFields = mapOptionToOrderFields(order, chosen, crs);
   const label: [string, string] | undefined =
     Array.isArray(order.routeLabel) && order.routeLabel.length >= 2
       ? [String(order.routeLabel[0]), String(order.routeLabel[1])]
@@ -95,7 +154,9 @@ function mapOrderV2ToCompat(order: DispatchOrderV2): DispatchOrder {
   const atMs = Date.parse(order.dispatchedAt);
   const phaseAtMs = Date.parse(order.phaseAt);
   const recalledMs = order.recalledAt ? Date.parse(order.recalledAt) : undefined;
-  return {
+  const targetPoint = primaryFields.points.at(-1) ?? { x: 0, y: 0 };
+
+  const baseOrder: DispatchOrder = {
     schema: 1,
     id: order.id,
     serverId: order.id,
@@ -104,18 +165,78 @@ function mapOrderV2ToCompat(order: DispatchOrderV2): DispatchOrder {
     status: order.status,
     phaseV2: order.phase,
     at: Number.isFinite(atMs) ? atMs : 0,
-    target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: points.at(-1) ?? { x: 0, y: 0 } },
+    target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: targetPoint },
     teamId: order.teamId,
-    baseId: order.baseId,
-    points,
-    roadIds,
+    ...primaryFields,
     gapM: order.gapM,
-    mode: order.mode,
     phase: mapPhaseV2ToV1(order.phase),
     phaseAt: Number.isFinite(phaseAtMs) ? phaseAtMs : undefined,
     ...(label ? { routeLabel: label } : {}),
     ...(order.chosenOptionId ? { choiceId: order.chosenOptionId } : {}),
     ...(recalledMs !== undefined && Number.isFinite(recalledMs) ? { recalledAt: recalledMs } : {})
+  };
+
+  if (order.phase === 'pending') {
+    const alternatives = outbound
+      .filter((opt) => opt.id !== chosen?.id)
+      .slice(0, 3)
+      .map<DispatchOrder>((opt) => {
+        const altFields = mapOptionToOrderFields(order, opt, crs);
+        return {
+          schema: 1,
+          id: opt.id,
+          serverId: order.id,
+          version: order.version,
+          hazardRevision: order.hazardRevision,
+          at: Number.isFinite(atMs) ? atMs : 0,
+          target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: targetPoint },
+          teamId: order.teamId,
+          ...altFields,
+          gapM: order.gapM,
+          ...(label ? { routeLabel: label } : {})
+        };
+      });
+    if (alternatives.length > 0) baseOrder.alternatives = alternatives;
+  }
+
+  return baseOrder;
+}
+
+/**
+ * Project a backend `resident_guidance` row into the viewer's `ResidentGuidance` contract
+ * so `validGuidance()` accepts API records cleanly.
+ */
+export function mapGuidanceRow(row: ApiGuidanceRow, crs: string = dataCrs): ResidentGuidance {
+  const projector = createProjector(crs || dataCrs);
+  const coords = Array.isArray(row.routeGeom?.coordinates) ? row.routeGeom.coordinates : [];
+  const points = coords
+    .filter((pos): pos is number[] => Array.isArray(pos) && pos.length >= 2)
+    .map(([lon, lat]) => projector.toProjected(lat, lon));
+  const parsedStart = row.startedAt ? Date.parse(row.startedAt) : Number.NaN;
+  const parsedPause = row.pausedAt ? Date.parse(row.pausedAt) : Number.NaN;
+  const startedAt = Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : undefined;
+  const pausedAt =
+    startedAt !== undefined && Number.isFinite(parsedPause) && parsedPause >= startedAt ? parsedPause : undefined;
+  const origin = points[0] ?? { x: 0, y: 0 };
+  const isRoute = points.length >= 2;
+  return {
+    schema: 1,
+    id: row.id,
+    recipientId: row.deviceId.slice(0, 100),
+    mode: isRoute ? 'route' : 'hold',
+    issuedAt: Number.isFinite(Date.parse(row.createdAt)) ? row.createdAt : new Date(0).toISOString(),
+    issuedBy: 'api',
+    origin,
+    destination: isRoute
+      ? {
+          id: `${row.id}:dest`,
+          name: ['Điểm tập kết', 'Assembly point'],
+          projected: points[points.length - 1]
+        }
+      : null,
+    roadIds: [],
+    ...(startedAt !== undefined ? { startedAt } : {}),
+    ...(pausedAt !== undefined ? { pausedAt } : {})
   };
 }
 
@@ -155,16 +276,20 @@ export function createApiOpsRepo(
   options: ApiOpsRepoOptions = {}
 ): OpsRepo {
   const eventStream = options.eventStream;
+  const getIncidentCrs = options.getIncidentCrs ?? (() => dataCrs);
   const now = options.now ?? (() => Date.now());
 
+  let epoch = 0;
   let orders: DispatchOrderV2[] = [];
   let dispatchLoaded = false;
   let dispatchLoading = false;
   let dispatchError = false;
   let dispatchSyncedAt: number | null = null;
   let dispatchConflict: DispatchConflictInfo | null = null;
+  let dispatchController: AbortController | null = null;
   const dispatchListeners = new Set<() => void>();
   let unsubDispatchEvents: (() => void) | null = null;
+  const resetCallbacks = new Set<() => void>();
 
   const notifyDispatch = () => {
     for (const listener of dispatchListeners) listener();
@@ -184,11 +309,13 @@ export function createApiOpsRepo(
   const listOrdersV2 = async (signal?: AbortSignal): Promise<DispatchOrderV2[]> => {
     const incidentId = getIncidentId();
     if (!incidentId) throw new Error('No active incident selected');
+    const reqEpoch = epoch;
     const response = await client.json<ApiDispatchListResponse>(
       `/api/v1/incidents/${encodeURIComponent(incidentId)}/dispatch-orders`,
       { signal }
     );
     const items = Array.isArray(response?.items) ? response.items : [];
+    if (reqEpoch !== epoch) return items;
     orders = items;
     dispatchLoaded = true;
     dispatchError = false;
@@ -200,26 +327,34 @@ export function createApiOpsRepo(
   const refreshDispatch = async (signal?: AbortSignal): Promise<void> => {
     const incidentId = getIncidentId();
     if (!incidentId) return;
+    const reqEpoch = epoch;
+    dispatchController?.abort();
+    const localController = signal ? null : new AbortController();
+    dispatchController = localController;
     dispatchLoading = true;
     try {
-      await listOrdersV2(signal);
+      await listOrdersV2(signal ?? localController?.signal);
     } catch {
+      if (reqEpoch !== epoch || localController?.signal.aborted) return;
       dispatchError = true;
       notifyDispatch();
     } finally {
-      dispatchLoading = false;
+      if (reqEpoch === epoch) dispatchLoading = false;
     }
   };
 
   const runDispatchMutation = async (path: string, method: string, body: unknown): Promise<DispatchMutationResult> => {
     const incidentId = getIncidentId();
     if (!incidentId) return 'failed';
+    const reqEpoch = epoch;
     try {
       const updated = await client.json<DispatchOrderV2>(path, { method, json: body });
+      if (reqEpoch !== epoch) return 'failed';
       if (updated && typeof updated.id === 'string') upsertOrder(updated);
       else await refreshDispatch();
       return 'saved';
     } catch (error) {
+      if (reqEpoch !== epoch) return 'failed';
       if (error instanceof ApiHttpError) {
         if (error.status === 409) {
           dispatchConflict = parseConflictInfo(error);
@@ -257,30 +392,51 @@ export function createApiOpsRepo(
       return runDispatchMutation(`/api/v1/dispatch-orders/${encodeURIComponent(orderId)}/resume`, 'POST', body);
     },
     store(_scope: string, decode: (text: string) => DispatchOrder | null): RecordStore<DispatchOrder | null> {
-      let cachedKey: string | null = null;
-      let cachedSnapshot: Stored<DispatchOrder | null> = dispatchLoaded
-        ? { value: null, error: false }
-        : { value: null, error: false, loading: true };
+      const loadingSnapshot: Stored<DispatchOrder | null> = { value: null, error: false, loading: true };
+      const loadingErrorSnapshot: Stored<DispatchOrder | null> = { value: null, error: true, loading: true };
+      const errorSnapshot: Stored<DispatchOrder | null> = { value: null, error: true };
+      const emptySnapshot: Stored<DispatchOrder | null> = { value: null, error: false };
+      let cachedKey = '';
+      let cachedSnapshot: Stored<DispatchOrder | null> = loadingSnapshot;
+
+      resetCallbacks.add(() => {
+        cachedKey = '';
+        cachedSnapshot = loadingSnapshot;
+      });
 
       const snapshot = (): Stored<DispatchOrder | null> => {
-        if (!dispatchLoaded) return { value: null, error: dispatchError, loading: true };
-        if (dispatchError) return { value: null, error: true };
+        if (!dispatchLoaded) {
+          const key = dispatchError ? 'loading:err' : 'loading:ok';
+          if (cachedKey !== key) {
+            cachedKey = key;
+            cachedSnapshot = dispatchError ? loadingErrorSnapshot : loadingSnapshot;
+          }
+          return cachedSnapshot;
+        }
+        if (dispatchError) {
+          if (cachedKey !== 'error') {
+            cachedKey = 'error';
+            cachedSnapshot = errorSnapshot;
+          }
+          return cachedSnapshot;
+        }
         const active = orders.find((item) => OCCUPYING_STATUSES.has(item.status)) ?? orders[0] ?? null;
         if (!active) {
           if (cachedKey !== 'empty') {
             cachedKey = 'empty';
-            cachedSnapshot = { value: null, error: false };
+            cachedSnapshot = emptySnapshot;
           }
           return cachedSnapshot;
         }
-        const key = `${active.id}:${active.version}:${active.phase}:${active.status}:${active.recalledAt ?? ''}`;
+        const crs = getIncidentCrs();
+        const key = `${crs}:${active.id}:${active.version}:${active.phase}:${active.status}:${active.recalledAt ?? ''}:${active.chosenOptionId ?? ''}`;
         if (key !== cachedKey) {
           cachedKey = key;
           try {
-            const compat = mapOrderV2ToCompat(active);
+            const compat = mapOrderV2ToCompat(active, crs);
             cachedSnapshot = { value: decode(JSON.stringify(compat)), error: false };
           } catch {
-            cachedSnapshot = { value: null, error: true };
+            cachedSnapshot = errorSnapshot;
           }
         }
         return cachedSnapshot;
@@ -316,7 +472,8 @@ export function createApiOpsRepo(
   };
 
   const work = (_datasetVersion: string, decode: (text: string) => WorkEntry[]): RecordStore<WorkEntry[]> => {
-    let current: Stored<WorkEntry[]> = { value: [], error: false, loading: true };
+    const initial: Stored<WorkEntry[]> = { value: [], error: false, loading: true };
+    let current: Stored<WorkEntry[]> = initial;
     const listeners = new Set<() => void>();
     let unsubEvents: (() => void) | null = null;
     let controller: AbortController | null = null;
@@ -326,20 +483,30 @@ export function createApiOpsRepo(
       for (const listener of listeners) listener();
     };
 
+    resetCallbacks.add(() => {
+      controller?.abort();
+      controller = null;
+      emit(initial);
+    });
+
     const reload = async () => {
       const incidentId = getIncidentId();
       if (!incidentId) return;
+      const reqEpoch = epoch;
       controller?.abort();
-      controller = new AbortController();
+      const localController = new AbortController();
+      controller = localController;
       try {
         const res = await client.json<{ items?: ApiWorkEventRow[] }>(
           `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events`,
-          { signal: controller.signal }
+          { signal: localController.signal }
         );
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
         const mapped = (Array.isArray(res?.items) ? res.items : []).map(mapWorkRow);
         emit({ value: decode(JSON.stringify(mapped)), error: false });
       } catch {
-        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
+        emit({ value: current.value, error: true });
       }
     };
 
@@ -402,7 +569,8 @@ export function createApiOpsRepo(
     _datasetVersion: string,
     decode: (text: string) => ScenarioRevision
   ): RecordStore<ScenarioRevision> => {
-    let current: Stored<ScenarioRevision> = { value: { applied: false, at: null }, error: false, loading: true };
+    const initial: Stored<ScenarioRevision> = { value: { applied: false, at: null }, error: false, loading: true };
+    let current: Stored<ScenarioRevision> = initial;
     const listeners = new Set<() => void>();
     let unsubEvents: (() => void) | null = null;
     let controller: AbortController | null = null;
@@ -412,22 +580,32 @@ export function createApiOpsRepo(
       for (const listener of listeners) listener();
     };
 
+    resetCallbacks.add(() => {
+      controller?.abort();
+      controller = null;
+      emit(initial);
+    });
+
     const reload = async () => {
       const incidentId = getIncidentId();
       if (!incidentId) return;
+      const reqEpoch = epoch;
       controller?.abort();
-      controller = new AbortController();
+      const localController = new AbortController();
+      controller = localController;
       try {
         const rows = await client.json<IncidentRevisionSummary[]>(
           `/api/v1/incidents/${encodeURIComponent(incidentId)}/revisions`,
-          { signal: controller.signal }
+          { signal: localController.signal }
         );
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
         const list = Array.isArray(rows) ? rows : [];
         const latest = list.at(-1);
         const next: ScenarioRevision = { applied: list.length > 0, at: latest?.publishedAt ?? null };
         emit({ value: decode(JSON.stringify(next)), error: false });
       } catch {
-        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
+        emit({ value: current.value, error: true });
       }
     };
 
@@ -463,7 +641,8 @@ export function createApiOpsRepo(
     _networkId: string,
     decode: (text: string) => ResidentGuidance[]
   ): RecordStore<ResidentGuidance[]> => {
-    let current: Stored<ResidentGuidance[]> = { value: [], error: false, loading: true };
+    const initial: Stored<ResidentGuidance[]> = { value: [], error: false, loading: true };
+    let current: Stored<ResidentGuidance[]> = initial;
     const listeners = new Set<() => void>();
     let unsubEvents: (() => void) | null = null;
     let controller: AbortController | null = null;
@@ -473,20 +652,31 @@ export function createApiOpsRepo(
       for (const listener of listeners) listener();
     };
 
+    resetCallbacks.add(() => {
+      controller?.abort();
+      controller = null;
+      emit(initial);
+    });
+
     const reload = async () => {
       const incidentId = getIncidentId();
       if (!incidentId) return;
+      const reqEpoch = epoch;
       controller?.abort();
-      controller = new AbortController();
+      const localController = new AbortController();
+      controller = localController;
       try {
-        const res = await client.json<{ items?: unknown[] }>(
+        const res = await client.json<{ items?: ApiGuidanceRow[] }>(
           `/api/v1/incidents/${encodeURIComponent(incidentId)}/guidance`,
-          { signal: controller.signal }
+          { signal: localController.signal }
         );
-        const items = Array.isArray(res?.items) ? res.items : [];
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
+        const crs = getIncidentCrs();
+        const items = (Array.isArray(res?.items) ? res.items : []).map((row) => mapGuidanceRow(row, crs));
         emit({ value: decode(JSON.stringify(items)), error: false });
       } catch {
-        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
+        emit({ value: current.value, error: true });
       }
     };
 
@@ -517,6 +707,20 @@ export function createApiOpsRepo(
     };
   };
 
+  const reset = () => {
+    epoch += 1;
+    dispatchController?.abort();
+    dispatchController = null;
+    orders = [];
+    dispatchLoaded = false;
+    dispatchLoading = false;
+    dispatchError = false;
+    dispatchSyncedAt = null;
+    dispatchConflict = null;
+    for (const cb of resetCallbacks) cb();
+    notifyDispatch();
+  };
+
   return {
     work,
     scenarioRevision,
@@ -526,6 +730,7 @@ export function createApiOpsRepo(
       options.fieldReports
         ? options.fieldReports.signalsStore(datasetVersion, decode)
         : createFailClosedEmptyStore<GeometryRecord[]>([]),
-    pendingSos: <T>() => createFailClosedEmptyStore<T | null>(null)
+    pendingSos: <T>() => createFailClosedEmptyStore<T | null>(null),
+    reset
   };
 }

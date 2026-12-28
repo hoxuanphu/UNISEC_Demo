@@ -68,7 +68,7 @@ export function RescueTeamShell({
       ),
     [network, signals.records, snapshot.hazards, presence, workspaceCrs]
   );
-  const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
+  const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads, { crs: workspaceCrs });
   return (
     <>
       <DrillMission team locale={locale} mission={rescueDispatch} crs={workspaceCrs} />

@@ -273,7 +273,7 @@ export function CitizenWorkspace({
       ),
     [local.network, gis.records, snapshot.hazards, presence, workspaceCrs]
   );
-  const rescueDispatch = useRescueDispatch(scope, bases, barriers, teamRoads);
+  const rescueDispatch = useRescueDispatch(scope, bases, barriers, teamRoads, { crs: workspaceCrs });
   const rescueTeams = useMemo(() => {
     const feed = mergeLocationFeeds(teamFeed, rescueDispatch.feed);
     return feed ? rescueOnly(feed) : null;

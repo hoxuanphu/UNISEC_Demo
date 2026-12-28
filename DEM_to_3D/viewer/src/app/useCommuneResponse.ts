@@ -87,7 +87,7 @@ export function useCommuneResponse({
       ),
     [network, gisRecords, snapshot.hazards, presence, workspaceCrs]
   );
-  const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
+  const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads, { crs: workspaceCrs });
   const households = useMemo(
     () =>
       !historical && scope && presence

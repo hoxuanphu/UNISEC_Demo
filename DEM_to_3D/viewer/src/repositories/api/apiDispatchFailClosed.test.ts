@@ -1,14 +1,28 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveRepositoryMode } from '../../app/RepositoryProvider';
+
+vi.mock('../../map-engine/leaflet', () => ({
+  mountMissionMap: () => ({ dispose: () => {} })
+}));
+
+import { RepositoryProvider, resolveRepositoryMode } from '../../app/RepositoryProvider';
 import { resolveWorkspaceSurface } from '../../app/shells/resolveWorkspaceSurface';
+import type { DispatchOrder, DispatchOrderV2 } from '../../contracts/dispatch';
 import { ApiSignIn } from '../../features/access/ApiSignIn';
-import type { AuthRepo, AuthSnapshot } from '../contracts';
+import { useScenarioEdits } from '../../features/access/useScenarioEdits';
+import { DrillMission } from '../../features/tracking/DrillMission';
+import { validGuidance } from '../../features/tracking/residentGuidance';
+import { orderToOptionInput, useRescueDispatch } from '../../features/tracking/useRescueDispatch';
+import { createProjector } from '../../geo/projection';
+import type { IncidentPacket } from '../../data/incidentPacket';
+import type { RoadSegment } from '../../types/dear';
+import type { AuthRepo, AuthSnapshot, GisLayerRepo, WorkspaceRepositories } from '../contracts';
 import type { IssueDispatchV2Input } from '../contracts/ops';
 import { createApiClient } from './apiClient';
 import { createApiEventStream, type RealtimeEvent } from './eventStream';
-import { createApiOpsRepo } from './opsRepo';
+import { createApiRepositories } from './index';
+import { createApiOpsRepo, mapGuidanceRow, mapOrderV2ToCompat } from './opsRepo';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -273,5 +287,662 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(pickIncidentHtml).toContain('CT-01');
     expect(pickIncidentHtml).toContain('Invite code');
     expect(pickIncidentHtml).not.toContain('demo-role-options');
+  });
+
+  it('keeps dispatch.store().snapshot() referentially stable across repeated reads while loading, errored, and loaded', async () => {
+    let fail = false;
+    let items: DispatchOrderV2[] = [];
+    const fetchMock = vi.fn(async () => {
+      if (fail) return new Response('boom', { status: 500 });
+      return new Response(JSON.stringify({ items }), { status: 200 });
+    });
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const store = ops.dispatch.store('scope-1', (text) => JSON.parse(text) as DispatchOrder);
+
+    const load1 = store.snapshot();
+    const load2 = store.snapshot();
+    expect(Object.is(load1, load2)).toBe(true);
+    expect(load1.loading).toBe(true);
+
+    fail = true;
+    await ops.dispatch.refresh!();
+    const err1 = store.snapshot();
+    const err2 = store.snapshot();
+    expect(Object.is(err1, err2)).toBe(true);
+    expect(err1.error).toBe(true);
+
+    fail = false;
+    items = [
+      {
+        id: 'ord-1',
+        incidentId: 'inc-1',
+        teamId: 'CH-05',
+        revisionId: 'rev-1',
+        networkVersion: 'net-1',
+        version: 2,
+        baseId: 'base-1',
+        targetRef: 'GPS-AP01',
+        mode: 'foot',
+        phase: 'pending',
+        phaseAt: '2026-12-28T00:00:00Z',
+        status: 'active',
+        hazardRevision: 3,
+        routeLabel: ['Tuyến A', 'Route A'],
+        chosenOptionId: 'opt-1',
+        gapM: 0,
+        dispatchedAt: '2026-12-28T00:00:00Z',
+        recalledAt: null,
+        options: [
+          {
+            id: 'opt-1',
+            baseId: 'base-1',
+            mode: 'foot',
+            isPrimary: true,
+            direction: 'outbound',
+            routeGeom: {
+              type: 'LineString',
+              coordinates: [
+                [104.04, 21.71],
+                [104.042, 21.712]
+              ]
+            },
+            checkedHazardRevision: 3,
+            legs: [{ sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 }]
+          }
+        ]
+      }
+    ];
+    await ops.dispatch.refresh!();
+    const loaded1 = store.snapshot();
+    const loaded2 = store.snapshot();
+    expect(Object.is(loaded1, loaded2)).toBe(true);
+    expect(loaded1.value?.id).toBe('ord-1');
+    expect(loaded1.value?.version).toBe(2);
+  });
+
+  it('projects WGS84 API orders and guidance rows into EPSG:32648 metres with terrainLegs and alternatives', () => {
+    const projector = createProjector('EPSG:32648');
+    const apiOrder: DispatchOrderV2 = {
+      id: 'ord-42',
+      incidentId: 'inc-1',
+      teamId: 'CH-05',
+      revisionId: 'rev-1',
+      networkVersion: 'net-1',
+      version: 4,
+      baseId: 'base-1',
+      targetRef: 'HH-01',
+      mode: 'foot',
+      phase: 'pending',
+      phaseAt: '2026-12-28T01:00:00Z',
+      status: 'active',
+      hazardRevision: 5,
+      routeLabel: ['Tuyến chính', 'Primary route'],
+      chosenOptionId: 'opt-primary',
+      gapM: 0,
+      dispatchedAt: '2026-12-28T01:00:00Z',
+      recalledAt: null,
+      options: [
+        {
+          id: 'opt-primary',
+          baseId: 'base-1',
+          mode: 'foot',
+          isPrimary: true,
+          direction: 'outbound',
+          routeGeom: {
+            type: 'LineString',
+            coordinates: [
+              [104.04, 21.71],
+              [104.041, 21.711],
+              [104.042, 21.712]
+            ]
+          },
+          checkedHazardRevision: 5,
+          legs: [
+            { sequenceNo: 1, kind: 'road', roadId: 'road-1', fromIndex: 0, toIndex: 1 },
+            {
+              sequenceNo: 2,
+              kind: 'terrain',
+              roadId: null,
+              fromIndex: 1,
+              toIndex: 2,
+              terrainMetrics: {
+                lengthM: 120,
+                maxGrade: 0.12,
+                ascentM: 10,
+                descentM: 2,
+                hazardLengthM: 0,
+                maxSlopeDeg: 18
+              }
+            }
+          ]
+        },
+        {
+          id: 'opt-alt',
+          baseId: 'base-1',
+          mode: 'foot',
+          isPrimary: false,
+          direction: 'outbound',
+          routeGeom: {
+            type: 'LineString',
+            coordinates: [
+              [104.04, 21.71],
+              [104.042, 21.712]
+            ]
+          },
+          checkedHazardRevision: 5,
+          legs: [
+            {
+              sequenceNo: 1,
+              kind: 'terrain',
+              roadId: null,
+              fromIndex: 0,
+              toIndex: 1,
+              terrainMetrics: {
+                lengthM: 240,
+                maxGrade: 0.1,
+                ascentM: 8,
+                descentM: 4,
+                hazardLengthM: 0,
+                maxSlopeDeg: 15
+              }
+            }
+          ]
+        }
+      ]
+    };
+
+    const compat = mapOrderV2ToCompat(apiOrder, 'EPSG:32648');
+    expect(compat.serverId).toBe('ord-42');
+    expect(compat.version).toBe(4);
+    expect(compat.hazardRevision).toBe(5);
+    expect(compat.status).toBe('active');
+    expect(compat.choiceId).toBe('opt-primary');
+    expect(compat.points[0].x).toBeGreaterThan(100_000);
+    const roundTrip = projector.toGeographic(compat.points[0]);
+    expect(roundTrip.longitude).toBeCloseTo(104.04, 5);
+    expect(roundTrip.latitude).toBeCloseTo(21.71, 5);
+    expect(compat.terrainLegs).toHaveLength(1);
+    expect(compat.terrainLegs![0]).toMatchObject({ from: 1, to: 2, lengthM: 120, maxSlopeDeg: 18 });
+    expect(compat.alternatives).toHaveLength(1);
+    expect(compat.alternatives![0].id).toBe('opt-alt');
+    expect(compat.alternatives![0].terrainOnly).toBe(true);
+
+    const mappedGuidance = mapGuidanceRow(
+      {
+        id: 'gd-1',
+        deviceId: 'GPS-AP01',
+        routeGeom: {
+          type: 'LineString',
+          coordinates: [
+            [104.04, 21.71],
+            [104.045, 21.715]
+          ]
+        },
+        startedAt: '2026-12-28T01:05:00Z',
+        pausedAt: '2026-12-28T01:10:00Z',
+        createdAt: '2026-12-28T01:00:00Z'
+      },
+      'EPSG:32648'
+    );
+    expect(validGuidance(mappedGuidance)).toBe(true);
+    expect(mappedGuidance.recipientId).toBe('GPS-AP01');
+    expect(mappedGuidance.mode).toBe('route');
+    expect(mappedGuidance.origin.x).toBeGreaterThan(100_000);
+  });
+
+  it('resets SSE cursor and cached ops state when switching users on the same incidentId', async () => {
+    const sseUrls: string[] = [];
+    let currentUser = 'user-a';
+    let dispatchOrdersForUser: DispatchOrderV2[] = [
+      {
+        id: 'ord-user-a',
+        incidentId: 'inc-shared',
+        teamId: 'CH-05',
+        revisionId: 'rev-1',
+        networkVersion: 'net-1',
+        version: 1,
+        baseId: 'base-1',
+        targetRef: 'HH-01',
+        mode: 'foot',
+        phase: 'pending',
+        phaseAt: '2026-12-28T00:00:00Z',
+        status: 'active',
+        hazardRevision: 1,
+        routeLabel: ['A', 'A'],
+        chosenOptionId: null,
+        gapM: 0,
+        dispatchedAt: '2026-12-28T00:00:00Z',
+        recalledAt: null,
+        options: []
+      }
+    ];
+    let resolveUserBSse!: () => void;
+    const userBSseStarted = new Promise<void>((resolve) => {
+      resolveUserBSse = resolve;
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/auth/login')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { email: string };
+        currentUser = body.email.startsWith('b@') ? 'user-b' : 'user-a';
+        return new Response(
+          JSON.stringify({
+            accessToken: `tok-${currentUser}`,
+            expiresAt: '2026-12-29T00:00:00Z',
+            user: {
+              id: currentUser,
+              email: body.email,
+              fullName: currentUser,
+              isAdmin: false,
+              memberships: [{ incidentId: 'inc-shared', incidentCode: 'SH-01', role: 'coordinator' }],
+              teamIds: []
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === '/api/v1/incidents') {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'inc-shared',
+              code: 'SH-01',
+              title: 'Shared',
+              defaultCrs: 'EPSG:32648',
+              hazardRevision: 1,
+              roles: ['coordinator'],
+              latestDatasetVersion: 'v1'
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/events?')) {
+        sseUrls.push(`${currentUser}:${url}`);
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (currentUser === 'user-a') {
+              controller.enqueue(encoder.encode('id: 42\nevent: dispatch.issued\ndata: {"orderId":"ord-user-a"}\n\n'));
+            } else {
+              resolveUserBSse();
+            }
+            init?.signal?.addEventListener('abort', () => {
+              try {
+                controller.close();
+              } catch {
+                /* Already closed. */
+              }
+            });
+          }
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      if (url.includes('/dispatch-orders')) {
+        return new Response(JSON.stringify({ items: dispatchOrdersForUser }), { status: 200 });
+      }
+      if (url.includes('/auth/logout')) {
+        return new Response(JSON.stringify({ revoked: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const repos = createApiRepositories({
+      baseUrl: '',
+      authStorage: null,
+      fetchImpl: fetchMock as typeof fetch
+    });
+
+    await repos.auth.login('a@example.test', 'pw123456');
+    await repos.ops.dispatch.refresh!();
+    const store = repos.ops.dispatch.store('scope', (text) => JSON.parse(text) as DispatchOrder);
+    expect(store.snapshot().value?.id).toBe('ord-user-a');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(repos.eventStream.cursor()).toBe(42);
+
+    dispatchOrdersForUser = [];
+    await repos.auth.login('b@example.test', 'pw123456');
+    await userBSseStarted;
+    expect(store.snapshot().value).toBeNull();
+    expect(repos.eventStream.cursor()).toBe(0);
+    expect(sseUrls.some((entry) => entry.startsWith('user-b:') && entry.includes('afterCursor=0'))).toBe(true);
+    repos.eventStream.stop();
+  });
+
+  it('wires useRescueDispatch to issueV2/updatePhaseV2/recallV2 online and fails closed offline in api mode', async () => {
+    const projector = createProjector('EPSG:32648');
+    const p1 = projector.toProjected(21.71, 104.04);
+    const p2 = projector.toProjected(21.7105, 104.0405);
+    const roads: RoadSegment[] = [
+      {
+        id: 'road-1',
+        name: ['Đường 1', 'Road 1'],
+        cls: 'primary',
+        len: 0.1,
+        status: 'open',
+        points: [p1, p2]
+      }
+    ];
+    const bases = [{ id: 'base-1', name: ['Cơ sở', 'Base'] as [string, string], projected: p1 }];
+    const orderFixture: DispatchOrder = {
+      schema: 1,
+      id: 'local-ord-1',
+      serverId: 'srv-ord-1',
+      version: 3,
+      hazardRevision: 2,
+      status: 'active',
+      phaseV2: 'pending',
+      phase: 'pending',
+      at: 1_700_000_000_000,
+      target: { id: 'HH-01', name: ['Hộ 1', 'Household 1'], point: p2 },
+      teamId: 'CH-05',
+      baseId: 'base-1',
+      points: [p1, p2],
+      roadIds: ['road-1'],
+      gapM: 0,
+      mode: 'foot'
+    };
+
+    const opt = orderToOptionInput(orderFixture, 'EPSG:32648', true);
+    expect(opt.routeGeom.type).toBe('LineString');
+    expect(opt.routeGeom.coordinates[0][0]).toBeCloseTo(104.04, 5);
+    expect(opt.routeGeom.coordinates[0][1]).toBeCloseTo(21.71, 5);
+
+    const issueV2 = vi.fn(async () => 'saved' as const);
+    const updatePhaseV2 = vi.fn(async () => 'saved' as const);
+    const recallV2 = vi.fn(async () => 'saved' as const);
+    let connStatus: 'online' | 'offline' = 'online';
+    const orderSnapshot = { value: orderFixture, error: false };
+
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => connStatus,
+        sessionId: () => 'usr-1:inc-1',
+        lastSyncedAt: () => 1_700_000_000_000,
+        subscribe: () => () => {}
+      },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => orderSnapshot,
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          }),
+          issueV2,
+          updatePhaseV2,
+          recallV2,
+          lastSyncedAt: () => 1_700_000_000_000,
+          lastConflict: () => null
+        }
+      },
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    let handle!: ReturnType<typeof useRescueDispatch>;
+    function Probe() {
+      handle = useRescueDispatch('scope-1', bases, [], roads, { crs: 'EPSG:32648', hazardRevision: 2 });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    expect(await handle.dispatchCustom(orderFixture)).toBe('ok');
+    expect(issueV2).toHaveBeenCalledTimes(1);
+    expect(await handle.respond('accepted', 'opt-1')).toBe('saved');
+    expect(updatePhaseV2).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: 'srv-ord-1', phase: 'accepted', ifVersion: 3, expectedHazardRevision: 2 })
+    );
+    expect(await handle.recall()).toBe('saved');
+    expect(recallV2).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'srv-ord-1', ifVersion: 3 }));
+
+    connStatus = 'offline';
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    expect(await handle.dispatchCustom(orderFixture)).toBe('storage-error');
+    expect(await handle.respond('accepted', 'opt-1')).toBe('failed');
+    expect(await handle.recall()).toBe('failed');
+    expect(issueV2).toHaveBeenCalledTimes(1);
+    expect(updatePhaseV2).toHaveBeenCalledTimes(1);
+    expect(recallV2).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders DrillMission in api mode with lastSyncedAt, offline fail-closed warning, and conflict banner', () => {
+    const orderFixture: DispatchOrder = {
+      schema: 1,
+      id: 'ord-1',
+      serverId: 'ord-1',
+      version: 2,
+      hazardRevision: 3,
+      status: 'active',
+      phaseV2: 'en_route',
+      phase: 'accepted',
+      at: 1_700_000_000_000,
+      target: { id: 'HH-01', name: ['Hộ 1', 'Household 1'], point: { x: 400_000, y: 2_400_000 } },
+      teamId: 'CH-05',
+      baseId: 'base-1',
+      points: [
+        { x: 400_000, y: 2_400_000 },
+        { x: 400_100, y: 2_400_000 }
+      ],
+      roadIds: ['road-1'],
+      gapM: 0,
+      mode: 'foot'
+    };
+
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'offline',
+        sessionId: () => 'u1:inc1',
+        lastSyncedAt: () => 1_700_000_000_000,
+        subscribe: () => () => {}
+      },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => ({ value: orderFixture, error: false }),
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          }),
+          lastSyncedAt: () => 1_700_000_000_000,
+          lastConflict: () => ({ code: 'version_conflict', currentVersion: 3 })
+        }
+      },
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: false }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    const mission = {
+      order: orderFixture,
+      online: false,
+      busy: true,
+      feed: null,
+      invalid: false,
+      recall: vi.fn(),
+      resume: vi.fn(),
+      respond: vi.fn(),
+      closeInvalid: vi.fn(),
+      dispatchCustom: vi.fn(),
+      lastSyncedAt: 1_700_000_000_000,
+      conflict: { code: 'version_conflict', currentVersion: 3 },
+      isApi: true
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(RepositoryProvider, {
+        repositories: repos,
+        children: createElement(DrillMission, { mission, locale: 'en', team: true, crs: 'EPSG:32648' })
+      })
+    );
+    expect(html).toContain('Live dispatch');
+    expect(html).toContain('Synced:');
+    expect(html).toContain('Server disconnected');
+    expect(html).toContain('version_conflict');
+    expect(html).toContain('Confirm contact');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('routes useScenarioEdits through gis.saveEdits in api mode without touching IndexedDB', async () => {
+    const saveEdits = vi.fn(async (_version: string, edits: unknown[]) => edits as never);
+    const gis: GisLayerRepo = {
+      read: vi.fn(),
+      publishDraft: vi.fn(),
+      saveRecords: vi.fn(),
+      saveEdits,
+      subscribe: () => () => {}
+    };
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc1',
+        subscribe: () => () => {}
+      },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => ({ value: null, error: false }),
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          })
+        }
+      },
+      gis,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    const packet = {
+      datasetVersion: 'v-api-1',
+      crs: 'EPSG:32648',
+      communities: [{ id: 'c-1', name: 'Village A', prio: 1, projected: { x: 400_000, y: 2_400_000 } }],
+      roads: [],
+      hazards: [],
+      responseSites: []
+    } as unknown as IncidentPacket;
+
+    let editsApi!: ReturnType<typeof useScenarioEdits>;
+    function Probe() {
+      editsApi = useScenarioEdits(packet, { id: 'u-1', role: 'manager', name: 'Coord', communityId: null });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    const saved = await editsApi.record({
+      target: { type: 'community', id: 'c-1', name: 'Village A' },
+      change: {
+        kind: 'rename',
+        from: 'Village A',
+        to: 'Village B'
+      },
+      note: 'Rename village'
+    });
+    expect(saved).toBe(true);
+    expect(saveEdits).toHaveBeenCalledTimes(1);
+    expect(saveEdits.mock.calls[0][0]).toBe('v-api-1');
   });
 });

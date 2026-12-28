@@ -100,4 +100,5 @@ export interface OpsRepo {
   guidance(networkId: string, decode: (text: string) => ResidentGuidance[]): RecordStore<ResidentGuidance[]>;
   signals(datasetVersion: string, decode: (text: string) => GeometryRecord[]): RecordStore<GeometryRecord[]>;
   pendingSos<T>(datasetVersion: string, ownerId: string, decode: (text: string) => T): RecordStore<T | null>;
+  reset?(): void;
 }

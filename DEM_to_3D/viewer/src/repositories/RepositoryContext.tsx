@@ -12,9 +12,10 @@ export function useRepositories(): WorkspaceRepositories {
 
 export function useRepositoryConnection() {
   const { connection } = useRepositories();
-  const status = useSyncExternalStore(connection.subscribe, connection.status);
-  const sessionId = useSyncExternalStore(connection.subscribe, connection.sessionId);
-  const lastSyncedAt = useSyncExternalStore(connection.subscribe, () => connection.lastSyncedAt?.() ?? null);
+  const status = useSyncExternalStore(connection.subscribe, connection.status, connection.status);
+  const sessionId = useSyncExternalStore(connection.subscribe, connection.sessionId, connection.sessionId);
+  const getLastSyncedAt = () => connection.lastSyncedAt?.() ?? null;
+  const lastSyncedAt = useSyncExternalStore(connection.subscribe, getLastSyncedAt, getLastSyncedAt);
   return {
     mode: connection.mode,
     isDrill: connection.mode === 'drill',

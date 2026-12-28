@@ -29,6 +29,7 @@ export interface ApiEventStream {
   start(): void;
   stop(): void;
   restart(): void;
+  reset(): void;
 }
 
 type ParsedSseFrame = {
@@ -296,6 +297,20 @@ export function createApiEventStream(options: ApiEventStreamOptions): ApiEventSt
     start();
   };
 
+  const reset = () => {
+    running = false;
+    generation += 1;
+    clearReconnect();
+    controller?.abort();
+    controller = null;
+    activeIncidentId = null;
+    currentCursor = 0;
+    syncedAt = null;
+    backoffMs = initialBackoffMs;
+    if (state !== 'offline') state = 'offline';
+    notifyStatus();
+  };
+
   return {
     status: () => state,
     lastSyncedAt: () => syncedAt,
@@ -314,6 +329,7 @@ export function createApiEventStream(options: ApiEventStreamOptions): ApiEventSt
     },
     start,
     stop,
-    restart
+    restart,
+    reset
   };
 }

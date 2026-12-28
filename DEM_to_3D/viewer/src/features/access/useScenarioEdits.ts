@@ -14,6 +14,7 @@ import {
   subscribeGisSync,
   writePublishedEditsAsync
 } from '../geodata/publishedGis';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import type { DemoIdentity } from './demoSession';
 
 export function useScenarioEdits(
@@ -21,6 +22,8 @@ export function useScenarioEdits(
   identity: DemoIdentity | null,
   options: { draft?: boolean } = {}
 ) {
+  const { connection, gis } = useRepositories();
+  const isApi = connection.mode === 'api';
   const version = packet?.datasetVersion ?? '';
   const [edits, setEdits] = useState<ScenarioEdit[]>([]);
   // Which dataset the log above was read for; workspaces wait for it, so a draft baseline includes saved edits.
@@ -38,6 +41,10 @@ export function useScenarioEdits(
   // Another tab may record edits too (via localStorage or IndexedDB BroadcastChannel); keep this tab's log current.
   useEffect(() => {
     if (options.draft) return;
+    if (isApi) {
+      setLoadedVersion(version);
+      return;
+    }
     let active = true;
     const syncLegacy = (event: StorageEvent) => {
       if (event.key !== publishedGisKey) return;
@@ -64,13 +71,23 @@ export function useScenarioEdits(
       window.removeEventListener('storage', syncLegacy);
       unsubIdb();
     };
-  }, [version, options.draft]);
+  }, [version, options.draft, isApi]);
   const edited = useMemo(() => (packet ? applyScenarioEdits(packet, edits) : null), [packet, edits]);
-  /** Outside a draft an edit is shown, and reported as saved, only once IndexedDB has committed it. */
+  /** Outside a draft an edit is shown, and reported as saved, only once persisted authoritatively. */
   const persist = async (next: ScenarioEdit[]): Promise<boolean> => {
     if (options.draft) {
       apply(next);
       return true;
+    }
+    if (isApi) {
+      if (!gis) return false;
+      try {
+        const written = await gis.saveEdits(version, next);
+        if (currentVersion.current === version) apply(written.filter(validEdit));
+        return true;
+      } catch {
+        return false;
+      }
     }
     try {
       const written = await writePublishedEditsAsync(version, next);

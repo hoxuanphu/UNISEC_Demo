@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { DispatchPhase, DispatchPhaseV2 } from '../../contracts/dispatch';
 import { projectedPathLength } from '../../geo/pathGeometry';
-import type { DispatchOrder } from './dispatchOrders';
 import { mountMissionMap } from '../../map-engine/leaflet';
-import type { Locale } from '../../types/dear';
+import { useRepositories, useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { translator } from '../../shared/i18n/translate';
+import type { Locale } from '../../types/dear';
+import type { DispatchOrder } from './dispatchOrders';
 import type { useRescueDispatch } from './useRescueDispatch';
-import { useRepositoryConnection } from '../../repositories/RepositoryContext';
 import './drill.css';
 
 type Mission = ReturnType<typeof useRescueDispatch>;
 const none = () => () => {};
+
 function MissionMap({ mission, order, crs }: { mission: Mission; order: DispatchOrder; crs?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const feed = mission.order?.id === order.id ? mission.feed : null;
@@ -20,6 +22,7 @@ function MissionMap({ mission, order, crs }: { mission: Mission; order: Dispatch
   }, [feed, order, crs]);
   return <div className="drill-map" ref={ref} />;
 }
+
 export function DrillMission({
   mission,
   locale,
@@ -34,56 +37,98 @@ export function DrillMission({
   crs?: string;
 }) {
   const { order, online, feed, invalid } = mission;
-  const { isDrill } = useRepositoryConnection();
+  const { isDrill, isApi, lastSyncedAt: connSyncedAt } = useRepositoryConnection();
+  const { ops } = useRepositories();
   const [selection, setSelection] = useState<string>();
   const [failed, setFailed] = useState(false);
   const t = translator(locale);
-  const remaining = useSyncExternalStore(feed?.subscribe ?? none, () => {
-    const m = feed?.getSnapshot()[0]?.remainingM ?? -1;
-    return team ? Math.ceil(m) : Math.sign(m);
-  });
-  if (!isDrill) return null;
-  const phase = order?.phase;
+  const remaining = useSyncExternalStore(
+    feed?.subscribe ?? none,
+    () => {
+      const m = feed?.getSnapshot()[0]?.remainingM ?? -1;
+      return team ? Math.ceil(m) : Math.sign(m);
+    },
+    () => -1
+  );
+  if (!isDrill && !isApi) return null;
+
+  const phase: DispatchPhaseV2 | DispatchPhase | undefined = isApi ? (order?.phaseV2 ?? order?.phase) : order?.phase;
   const choices = order ? [order, ...(order.alternatives ?? [])] : [];
   const preview = choices.find((item) => item.id === selection) ?? order;
   const lang = locale === 'vi' ? 0 : 1;
-  const labels = {
+  const syncedAt = mission.lastSyncedAt ?? connSyncedAt;
+  const conflict = isApi ? (mission.conflict ?? ops.dispatch.lastConflict?.() ?? null) : null;
+
+  const labels: Record<DispatchPhaseV2, string> = {
     pending: t('Chờ đội xác nhận', 'Awaiting team confirmation'),
     declined: t('Đội từ chối · cần điều lại', 'Declined · reassign'),
     accepted:
-      remaining === 0
+      !isApi && remaining === 0
         ? t('Đến điểm tiếp cận · chờ xác nhận', 'At approach · awaiting contact')
         : t('Đội đã nhận lệnh', 'Team accepted'),
+    en_route: t('Đang di chuyển tiếp cận', 'En route to target'),
     contact: t('Đã tiếp xúc', 'Contact confirmed'),
-    handover: t('Đã bàn giao', 'Handover confirmed')
+    handover: t('Đã bàn giao', 'Handover confirmed'),
+    returning: t('Đang quay về điểm tập kết', 'Returning to base'),
+    arrived: t('Đã về điểm tập kết · chờ xác nhận sẵn sàng', 'Arrived at base · confirm ready')
   };
+
   const visible = order && (!resident || order.target.id === 'GPS-AP01');
   const status = !online
     ? t('Chưa kết nối · dữ liệu có thể cũ', 'Disconnected · data may be stale')
     : invalid
       ? t('Tạm dừng · cần kiểm tra tuyến', 'Suspended · recheck route')
-      : visible && phase
-        ? order.recalledAt
-          ? mission.busy
-            ? t('Đã thu hồi · đang về', 'Recalled · returning')
-            : t('Đã về điểm tập kết', 'Back at base')
-          : labels[phase]
-        : t('Đã kết nối', 'Connected');
-  const send = async (action: NonNullable<typeof phase>) => {
-    setFailed((await mission.respond(action, preview?.id)) !== 'saved');
+      : order?.status === 'suspended'
+        ? t('Tạm dừng do thay đổi nguy cơ · chờ điều phối', 'Suspended due to hazard update · awaiting coordinator')
+        : visible && phase
+          ? order.recalledAt
+            ? mission.busy
+              ? t('Đã thu hồi · đang về', 'Recalled · returning')
+              : t('Đã về điểm tập kết', 'Back at base')
+            : labels[phase]
+          : t('Đã kết nối', 'Connected');
+
+  const send = async (
+    action: DispatchPhaseV2 | DispatchPhase,
+    extra?: { readyConfirmed?: boolean; confirmResumed?: boolean }
+  ) => {
+    setFailed((await mission.respond(action, preview?.id, extra)) !== 'saved');
   };
+
+  const badge = isApi ? t('Điều phối trực tuyến', 'Live dispatch') : t('Diễn tập', 'Drill');
+  const canMutate = online && order?.status !== 'suspended';
+
   return (
     <aside className={team ? 'drill-team' : 'drill-status'} data-connected={online}>
       <strong role="status">
-        {t('Diễn tập', 'Drill')} · {status}
+        {badge} · {status}
       </strong>
+      {isApi && syncedAt !== null && (
+        <p className="drill-synced" role="status">
+          {t('Đồng bộ lúc:', 'Synced:')} {new Date(syncedAt).toLocaleTimeString()}
+        </p>
+      )}
+      {isApi && !online && (
+        <p role="alert">
+          {t(
+            'Mất kết nối máy chủ. Mọi thao tác xác nhận nhiệm vụ đều bị khóa để đảm bảo an toàn.',
+            'Server disconnected. Mission confirmation actions are blocked until reconnected.'
+          )}
+        </p>
+      )}
+      {isApi && conflict && (
+        <p role="alert">
+          {t('Phát hiện xung đột phiên bản', 'Version conflict detected')}
+          {conflict.code ? ` (${conflict.code})` : ''} · {t('đã tải lại lệnh mới nhất.', 'reloaded latest order.')}
+        </p>
+      )}
       {team && (
         <>
           <h1>{t('Đội cứu hộ 05', 'Rescue team 05')}</h1>
-          {order && preview && online && phase !== 'declined' ? (
+          {order && preview && phase !== 'declined' && (online || isApi) ? (
             <>
-              <h2>{order.target.name[locale === 'vi' ? 0 : 1]}</h2>
-              {phase === 'pending' && !order.recalledAt && (
+              <h2>{order.target.name[lang]}</h2>
+              {phase === 'pending' && !order.recalledAt && choices.length > 0 && (
                 <label className="drill-choice">
                   {t('Tuyến tiếp cận', 'Approach route')}
                   <select value={preview.id} onChange={(event) => setSelection(event.target.value)}>
@@ -114,22 +159,58 @@ export function DrillMission({
                 <div className="drill-actions">
                   {phase === 'pending' && (
                     <>
-                      <button className="button primary" onClick={() => void send('accepted')}>
+                      <button className="button primary" disabled={!canMutate} onClick={() => void send('accepted')}>
                         {t('Nhận lệnh', 'Accept mission')}
                       </button>
-                      <button className="button" onClick={() => void send('declined')}>
+                      <button className="button" disabled={!canMutate} onClick={() => void send('declined')}>
                         {t('Từ chối', 'Decline')}
                       </button>
                     </>
                   )}
-                  {phase === 'accepted' && (
-                    <button className="button primary" disabled={remaining !== 0} onClick={() => void send('contact')}>
+                  {isApi && phase === 'accepted' && (
+                    <button
+                      className="button primary"
+                      disabled={!canMutate}
+                      onClick={() => void send('en_route', { confirmResumed: true })}
+                    >
+                      {t('Xuất phát', 'Depart (en route)')}
+                    </button>
+                  )}
+                  {((!isApi && phase === 'accepted') || (isApi && phase === 'en_route')) && (
+                    <button
+                      className="button primary"
+                      disabled={!canMutate || (!isApi && remaining !== 0)}
+                      onClick={() => void send('contact', isApi ? { confirmResumed: true } : undefined)}
+                    >
                       {t('Xác nhận tiếp xúc', 'Confirm contact')}
                     </button>
                   )}
                   {phase === 'contact' && (
-                    <button className="button primary" onClick={() => void send('handover')}>
+                    <button
+                      className="button primary"
+                      disabled={!canMutate}
+                      onClick={() => void send('handover', isApi ? { confirmResumed: true } : undefined)}
+                    >
                       {t('Xác nhận bàn giao', 'Confirm handover')}
+                    </button>
+                  )}
+                  {isApi && phase === 'handover' && (
+                    <button className="button primary" disabled={!canMutate} onClick={() => void send('returning')}>
+                      {t('Bắt đầu quay về', 'Start return')}
+                    </button>
+                  )}
+                  {isApi && phase === 'returning' && (
+                    <button className="button primary" disabled={!canMutate} onClick={() => void send('arrived')}>
+                      {t('Đã về điểm tập kết', 'Mark arrived')}
+                    </button>
+                  )}
+                  {isApi && phase === 'arrived' && (
+                    <button
+                      className="button primary"
+                      disabled={!canMutate}
+                      onClick={() => void send('arrived', { readyConfirmed: true })}
+                    >
+                      {t('Xác nhận sẵn sàng', 'Confirm ready')}
                     </button>
                   )}
                 </div>
@@ -143,7 +224,7 @@ export function DrillMission({
               {t('Chưa ghi được phản hồi. Kiểm tra lệnh mới nhất.', 'Response not saved. Check the latest order.')}
             </p>
           )}
-          <a href="?drill=1">{t('Trở về', 'Return')}</a>
+          {!isApi && <a href="?drill=1">{t('Trở về', 'Return')}</a>}
         </>
       )}
     </aside>

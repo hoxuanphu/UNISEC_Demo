@@ -134,10 +134,26 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   const { error: legacyQueueError } = useRecord(legacyPendingStore);
 
   const outboxRef = useRef<ReturnType<typeof createLocalOutbox> | null>(null);
+  const inflightFlushRef = useRef<Promise<OutboxFlushSummary> | null>(null);
   const getOutbox = useCallback(() => {
     if (!outboxRef.current) outboxRef.current = createLocalOutbox();
     return outboxRef.current;
   }, []);
+  const runApiFlush = useCallback(
+    async (activeSessionId: string): Promise<OutboxFlushSummary> => {
+      if (!fieldReports || !owner || !version || !activeSessionId) {
+        return { synced: [], deferred: [], failed: [] };
+      }
+      if (!inflightFlushRef.current) {
+        const promise = fieldReports.flushOutbox(version, owner, activeSessionId).finally(() => {
+          if (inflightFlushRef.current === promise) inflightFlushRef.current = null;
+        });
+        inflightFlushRef.current = promise;
+      }
+      return inflightFlushRef.current;
+    },
+    [fieldReports, owner, version]
+  );
   const [pendingItems, setPendingItems] = useState<ReportOutboxItem[]>([]);
   const [outboxError, setOutboxError] = useState(false);
 
@@ -215,10 +231,14 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       if (isApi && fieldReports) {
         const queued = await queue(record);
         if (queued !== 'queued' && queued !== 'saved') return 'failed' as const;
-        if (!online || !owner || !connection.sessionId()) return 'failed' as const;
-        const summary = await fieldReports.flushOutbox(version, owner, connection.sessionId());
+        const liveSession = connection.sessionId();
+        if (!online || !owner || !liveSession) return 'failed' as const;
+        const summary = await runApiFlush(liveSession);
         await refreshOutbox();
         if (summary.synced.includes(record.id)) return 'saved' as const;
+        if (summary.failed.includes(record.id)) return 'failed' as const;
+        const remaining = await fieldReports.listOutbox(version, owner).catch(() => null);
+        if (remaining && !remaining.some((item) => item.id === record.id)) return 'saved' as const;
         return 'failed' as const;
       }
       if (!isDrill) return 'refused' as const;
@@ -229,7 +249,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
         expectedSessionId ? { expectedSessionId } : undefined
       );
     },
-    [isLive, isApi, isDrill, fieldReports, online, owner, version, connection, store, queue, refreshOutbox]
+    [isLive, isApi, isDrill, fieldReports, online, owner, version, connection, store, queue, runApiFlush, refreshOutbox]
   );
 
   const discardStale = useCallback(async () => {
@@ -263,7 +283,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       if (stopped || connection.sessionId() !== session) return;
       const summary =
         isApi && fieldReports
-          ? await fieldReports.flushOutbox(version, owner, session)
+          ? await runApiFlush(session)
           : await getOutbox().flush(
               version,
               owner,
@@ -303,6 +323,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     version,
     send,
     connection,
+    runApiFlush,
     refreshOutbox,
     getOutbox
   ]);
