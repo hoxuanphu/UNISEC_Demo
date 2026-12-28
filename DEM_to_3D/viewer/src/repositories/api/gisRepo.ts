@@ -88,8 +88,18 @@ function editToPayload(datasetVersion: string, edit: ScenarioEdit): Record<strin
  */
 export function createApiGisRepo(client: ApiClient, getIncidentId: () => string | null): GisLayerRepo {
   const listeners = new Set<() => void>();
+  const publishedEditIdsByVersion = new Map<string, Set<string>>();
   const notify = () => {
     for (const listener of listeners) listener();
+  };
+
+  const getPublishedEditIds = (datasetVersion: string): Set<string> => {
+    let set = publishedEditIdsByVersion.get(datasetVersion);
+    if (!set) {
+      set = new Set<string>();
+      publishedEditIdsByVersion.set(datasetVersion, set);
+    }
+    return set;
   };
 
   const requireIncidentId = (): string => {
@@ -119,10 +129,16 @@ export function createApiGisRepo(client: ApiClient, getIncidentId: () => string 
       const incidentId = getIncidentId();
       if (!incidentId) return 'failed';
 
+      const nextRecordIds = new Set(draft.records.map((record) => record.id));
+      if (draft.baseRecords.some((record) => !nextRecordIds.has(record.id))) {
+        return 'refused';
+      }
+
       const baseById = new Map(draft.baseRecords.map((record) => [record.id, JSON.stringify(record)]));
       const changedRecords = draft.records.filter((record) => baseById.get(record.id) !== JSON.stringify(record));
       const baseEditIds = new Set(draft.baseEdits.map((edit) => edit.id));
-      const newEdits = draft.edits.filter((edit) => !baseEditIds.has(edit.id));
+      const publishedIds = publishedEditIdsByVersion.get(draft.datasetVersion);
+      const newEdits = draft.edits.filter((edit) => !baseEditIds.has(edit.id) && !publishedIds?.has(edit.id));
 
       try {
         await client.json(`/api/v1/incidents/${encodeURIComponent(incidentId)}/gis-publications`, {
@@ -134,6 +150,10 @@ export function createApiGisRepo(client: ApiClient, getIncidentId: () => string 
             scenarioEdits: newEdits.map((edit) => editToPayload(draft.datasetVersion, edit))
           }
         });
+        if (newEdits.length > 0) {
+          const updatedIds = getPublishedEditIds(draft.datasetVersion);
+          for (const edit of newEdits) updatedIds.add(edit.id);
+        }
         notify();
         return 'saved';
       } catch (error) {
@@ -169,15 +189,20 @@ export function createApiGisRepo(client: ApiClient, getIncidentId: () => string 
 
     async saveEdits(datasetVersion: string, edits: ScenarioEdit[]): Promise<ScenarioEdit[]> {
       const incidentId = requireIncidentId();
+      const publishedIds = publishedEditIdsByVersion.get(datasetVersion);
+      const unseenEdits = edits.filter((edit) => !publishedIds?.has(edit.id));
+      if (unseenEdits.length === 0) return edits;
       await client.json(`/api/v1/incidents/${encodeURIComponent(incidentId)}/gis-publications`, {
         method: 'POST',
         json: {
           datasetVersion,
           layers: [],
           savedRoutes: [],
-          scenarioEdits: edits.map((edit) => editToPayload(datasetVersion, edit))
+          scenarioEdits: unseenEdits.map((edit) => editToPayload(datasetVersion, edit))
         }
       });
+      const updatedIds = getPublishedEditIds(datasetVersion);
+      for (const edit of unseenEdits) updatedIds.add(edit.id);
       notify();
       return edits;
     },

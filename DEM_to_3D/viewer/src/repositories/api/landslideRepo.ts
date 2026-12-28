@@ -80,6 +80,29 @@ function recordToPayload(datasetVersion: string, record: GeometryRecord): Record
   const area = (typeof rawArea === 'string' ? JSON.parse(rawArea) : rawArea) as Partial<LandslideArea> | undefined;
   if (!area || !area.state || !area.part) return null;
 
+  const roadLinks: Array<Record<string, unknown>> = [];
+  if (Array.isArray(area.roadLinks)) {
+    for (const link of area.roadLinks) {
+      if (
+        typeof link.fromM !== 'number' ||
+        typeof link.toM !== 'number' ||
+        !Number.isFinite(link.fromM) ||
+        !Number.isFinite(link.toM) ||
+        link.fromM < 0 ||
+        link.toM < link.fromM
+      ) {
+        return null;
+      }
+      roadLinks.push({
+        roadId: link.roadId,
+        networkVersion: area.networkVersion || datasetVersion,
+        relation: link.relation,
+        fromM: link.fromM,
+        toM: link.toM
+      });
+    }
+  }
+
   return {
     name: record.name,
     state: area.state,
@@ -90,17 +113,7 @@ function recordToPayload(datasetVersion: string, record: GeometryRecord): Record
     imageReference: typeof area.imageReference === 'string' && area.imageReference ? area.imageReference : null,
     geom: record.feature.geometry,
     submissionIds: Array.isArray(area.observationIds) ? area.observationIds : [],
-    roadLinks: Array.isArray(area.roadLinks)
-      ? area.roadLinks
-          .filter((link) => link.fromM !== undefined && link.toM !== undefined)
-          .map((link) => ({
-            roadId: link.roadId,
-            networkVersion: area.networkVersion || datasetVersion,
-            relation: link.relation,
-            fromM: link.fromM,
-            toM: link.toM
-          }))
-      : []
+    roadLinks
   };
 }
 

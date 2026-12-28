@@ -7,7 +7,7 @@ import type {
 } from '../contracts';
 import type { DearLocalDatabase } from '../local/database';
 import { createLocalMediaRepo, sha256Hex } from '../local/mediaStore';
-import { ApiHttpError, type ApiClient } from './apiClient';
+import { ApiHttpError, resolveApiUrl, type ApiClient } from './apiClient';
 
 export type VerifiedUploadResult = {
   mediaId: string;
@@ -122,7 +122,7 @@ export function createApiMediaRepo(
       }
       return {
         mediaId: result.mediaId,
-        url: result.url,
+        url: resolveApiUrl(client.baseUrl, result.url),
         expiresAt: result.expiresAt,
         mime: result.mime,
         byteLength: result.byteLength

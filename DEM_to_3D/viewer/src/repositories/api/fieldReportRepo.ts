@@ -39,11 +39,24 @@ type ApiSubmissionRow = {
   extra?: Record<string, unknown>;
 };
 
+const RESERVED_SUBMISSION_PROPERTIES = new Set(['dearVersion', 'dearObservation', 'dearSubmission']);
+
 function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
   const authorId = row.authorId ?? 'redacted';
+  const extra = row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra) ? row.extra : {};
+  const locationCommunityId =
+    typeof extra.locationCommunityId === 'string' && extra.locationCommunityId ? extra.locationCommunityId : undefined;
+  const restoredExtraProps: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(extra)) {
+    if (key === 'locationCommunityId' || RESERVED_SUBMISSION_PROPERTIES.has(key)) continue;
+    restoredExtraProps[key] = value;
+  }
+  const hasLocalTime = typeof row.observedLocalTime === 'string' && row.observedLocalTime.length > 0;
+  const note = (row.note ?? '').slice(0, 2000);
+
   return {
     id: row.id,
-    name: row.note?.trim() || row.kind,
+    name: note.trim() || row.kind,
     role: 'reference',
     visible: true,
     source: {
@@ -55,13 +68,14 @@ function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
       type: 'Feature',
       geometry: row.geom,
       properties: {
+        ...restoredExtraProps,
         dearVersion: row.version,
         dearObservation: {
           schema: 'field-observation/v1',
           kind: row.kind,
-          note: row.note ?? '',
-          observedAt: row.observedAt ?? '',
-          ...(row.observedLocalTime ? { observedLocalTime: row.observedLocalTime } : {}),
+          note,
+          observedAt: hasLocalTime ? '' : (row.observedAt ?? ''),
+          ...(hasLocalTime ? { observedLocalTime: row.observedLocalTime } : {}),
           observer: authorId,
           accuracyM: row.accuracyM ?? null,
           status: 'unreviewed',
@@ -77,6 +91,7 @@ function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
           homeCommunityId: null,
           submittedAt: row.submittedAt,
           locationSource: row.locationSource,
+          ...(locationCommunityId ? { locationCommunityId } : {}),
           review: {
             status: row.reviewStatus,
             note: '',
@@ -100,11 +115,21 @@ function recordToSubmissionBody(
   const kind = typeof obs.kind === 'string' && obs.kind ? obs.kind : 'other';
   const locationSource = typeof sub.locationSource === 'string' && sub.locationSource ? sub.locationSource : 'device';
   const accuracyM = typeof obs.accuracyM === 'number' && Number.isFinite(obs.accuracyM) ? obs.accuracyM : null;
-  const observedAt = typeof obs.observedAt === 'string' && obs.observedAt ? obs.observedAt : null;
-  const observedLocalTime =
+  const rawObservedLocalTime =
     typeof obs.observedLocalTime === 'string' && obs.observedLocalTime ? obs.observedLocalTime : null;
+  const rawObservedAt = typeof obs.observedAt === 'string' && obs.observedAt ? obs.observedAt : null;
+  const observedLocalTime = rawObservedLocalTime;
+  const observedAt = observedLocalTime ? null : rawObservedAt;
   const note = typeof obs.note === 'string' ? obs.note : null;
   const deviceId = typeof sub.deviceId === 'string' && sub.deviceId ? sub.deviceId : null;
+  const extra: Record<string, unknown> = {};
+  if (typeof sub.locationCommunityId === 'string' && sub.locationCommunityId) {
+    extra.locationCommunityId = sub.locationCommunityId;
+  }
+  for (const [key, value] of Object.entries(props)) {
+    if (RESERVED_SUBMISSION_PROPERTIES.has(key) || !key.startsWith('dear') || value === undefined) continue;
+    extra[key] = value;
+  }
 
   return {
     idempotencyKey,
@@ -116,7 +141,8 @@ function recordToSubmissionBody(
     observedLocalTime,
     note,
     geom: record.feature.geometry,
-    mediaIds
+    mediaIds,
+    ...(Object.keys(extra).length > 0 ? { extra } : {})
   };
 }
 
@@ -131,19 +157,23 @@ export function createApiFieldReportRepo(
 ): FieldReportRepo {
   const outbox = createLocalOutbox({ db: options.db });
   const mediaRepo = options.mediaRepo;
+  const uploadedServerMediaIds = new Map<string, string>();
 
-  const uploadLocalMediaForItems = async (
-    items: ReportOutboxItem[]
-  ): Promise<{ verifiedLocalIds: Set<string>; localToServerId: Map<string, string> }> => {
+  const uploadLocalMediaForItems = async (items: ReportOutboxItem[], activeSessionId: string): Promise<Set<string>> => {
     const verifiedLocalIds = new Set<string>();
-    const localToServerId = new Map<string, string>();
-    if (!mediaRepo) return { verifiedLocalIds, localToServerId };
+    if (!mediaRepo) return verifiedLocalIds;
 
     const seen = new Set<string>();
     for (const item of items) {
+      if (item.sessionId !== activeSessionId || item.status === 'stale-session') continue;
+      const alreadyAttached = new Set(item.attachedMediaIds ?? []);
       for (const localId of item.mediaIds ?? []) {
         if (seen.has(localId)) continue;
         seen.add(localId);
+        if (alreadyAttached.has(localId) || uploadedServerMediaIds.has(localId)) {
+          verifiedLocalIds.add(localId);
+          continue;
+        }
         try {
           const meta = await mediaRepo.getMeta(localId);
           if (!meta || meta.verificationStatus === 'preview_only') continue;
@@ -151,15 +181,15 @@ export function createApiFieldReportRepo(
           if (!blob) continue;
           const uploaded = await mediaRepo.uploadVerified(meta, blob);
           if (uploaded.status === 'verified') {
+            uploadedServerMediaIds.set(localId, uploaded.mediaId);
             verifiedLocalIds.add(localId);
-            localToServerId.set(localId, uploaded.mediaId);
           }
         } catch {
           /* Leave media unverified so SOS may send minimally or report stays deferred. */
         }
       }
     }
-    return { verifiedLocalIds, localToServerId };
+    return verifiedLocalIds;
   };
 
   return {
@@ -224,11 +254,13 @@ export function createApiFieldReportRepo(
       if (!incidentId) return { synced: [], deferred: [], failed: [] };
 
       const pendingItems = await outbox.list(incidentVersion, ownerId);
-      const { verifiedLocalIds, localToServerId } = await uploadLocalMediaForItems(pendingItems);
+      const verifiedLocalIds = await uploadLocalMediaForItems(pendingItems, activeSessionId);
 
       const transport: FieldReportTransport = {
         async send(payload) {
-          const mappedMediaIds = payload.mediaIds.map((id) => localToServerId.get(id) ?? id).filter((id) => !!id);
+          const mappedMediaIds = payload.mediaIds
+            .map((id) => uploadedServerMediaIds.get(id) ?? id)
+            .filter((id) => !!id);
           try {
             const response = await client.json<{ id?: string }>(
               `/api/v1/incidents/${encodeURIComponent(incidentId)}/submissions`,
@@ -249,7 +281,7 @@ export function createApiFieldReportRepo(
           }
         },
         async attachMedia({ serverId, mediaId, idempotencyKey }) {
-          const serverMediaId = localToServerId.get(mediaId) ?? mediaId;
+          const serverMediaId = uploadedServerMediaIds.get(mediaId) ?? mediaId;
           try {
             await client.json(`/api/v1/submissions/${encodeURIComponent(serverId)}/media`, {
               method: 'POST',

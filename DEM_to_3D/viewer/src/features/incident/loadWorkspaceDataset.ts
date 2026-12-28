@@ -34,13 +34,36 @@ export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '', au
     const url = resolveApiUrl(asset.url);
     return url === asset.url ? asset : { ...asset, url };
   };
+  const resolveTerrainAssets = <T extends ScenarioManifest['terrain']>(group: T): T => ({
+    ...group,
+    glb: resolveAsset(group.glb),
+    grid: resolveAsset(group.grid),
+    metadata: resolveAsset(group.metadata),
+    ...(group.image ? { image: resolveAsset(group.image) } : {})
+  });
+  const resolveManifestUrls = (raw: ScenarioManifest): ScenarioManifest => {
+    if (!useApiMode || !effectiveApiBase) return raw;
+    return {
+      ...raw,
+      terrain: resolveTerrainAssets(raw.terrain),
+      ...(raw.terrainContext ? { terrainContext: raw.terrainContext.map(resolveTerrainAssets) } : {}),
+      ...(raw.workspace ? { workspace: resolveAsset(raw.workspace) } : {}),
+      ...(raw.fieldData ? { fieldData: resolveAsset(raw.fieldData) } : {}),
+      ...(raw.referenceData ? { referenceData: resolveAsset(raw.referenceData) } : {}),
+      ...(raw.analysisImagery ? { analysisImagery: resolveAsset(raw.analysisImagery) } : {}),
+      ...(raw.fieldPhotos ? { fieldPhotos: resolveAsset(raw.fieldPhotos) } : {}),
+      ...(raw.roadNetwork ? { roadNetwork: resolveAsset(raw.roadNetwork) } : {}),
+      ...(raw.residentPresence ? { residentPresence: resolveAsset(raw.residentPresence) } : {})
+    };
+  };
   const manifestUrl = resolveApiUrl(configuration.manifestUrl);
-  const manifest = useApiMode
+  const rawManifest = useApiMode
     ? await loadScenarioManifest(manifestUrl, signal, {
         allowApiAssets: true,
         ...(authHeaders ? { headers: authHeaders } : {})
       })
     : await loadScenarioManifest(manifestUrl, signal);
+  const manifest = resolveManifestUrls(rawManifest);
   if (!manifest.workspace) throw new Error('Incident packet is missing from the manifest');
   const requestHeaders = useApiMode ? authHeaders : undefined;
   const repository = useApiMode

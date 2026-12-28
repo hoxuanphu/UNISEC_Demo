@@ -38,7 +38,7 @@ function isAbsoluteUrl(path: string): boolean {
   return path.startsWith('http://') || path.startsWith('https://');
 }
 
-function resolveApiUrl(baseUrl: string, path: string): string {
+export function resolveApiUrl(baseUrl: string, path: string): string {
   if (isAbsoluteUrl(path)) return path;
   const trimmedBase = baseUrl.replace(/\/$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;

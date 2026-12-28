@@ -188,6 +188,12 @@ describe('configured dataset loading', () => {
 
     const loaded = await loadWorkspaceDataset(new AbortController().signal, '', { Authorization: 'Bearer jwt-123' });
     expect(loaded.packet.incident.id).toBe('INC-2026-0412');
+    expect(loaded.manifest.terrain.glb.url).toBe(
+      'https://api.example.test/api/v1/incidents/INC-2026-0412/assets/terrain/main.glb'
+    );
+    expect(loaded.manifest.workspace?.url).toBe(
+      'https://api.example.test/api/v1/incidents/INC-2026-0412/assets/incident.json'
+    );
     expect(seenAuth.get('https://api.example.test/api/v1/incidents/INC-2026-0412/manifest')).toBe('Bearer jwt-123');
     expect(seenAuth.get('https://api.example.test/api/v1/incidents/INC-2026-0412/workspace')).toBe('Bearer jwt-123');
     expect(loadTerrainMetadata).toHaveBeenCalledWith(

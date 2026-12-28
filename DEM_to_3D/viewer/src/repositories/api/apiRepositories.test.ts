@@ -613,4 +613,388 @@ describe('FE-T13 API repositories', () => {
       warnings: [{ kind: 'road-damage', latitude: 21.746, longitude: 104.041 }]
     });
   });
+
+  it('refuses GIS publishDraft when a base record is deleted without writing to localStorage', async () => {
+    const setItemSpy = spyLocalStorageSetItem();
+    const fetchMock = vi.fn();
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const gis = createApiGisRepo(client, () => 'inc-1');
+    const result = await gis.publishDraft({
+      ...draftFixture,
+      baseRecords: draftFixture.records,
+      records: []
+    });
+    expect(result).toBe('refused');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses landslide save when any roadLink lacks valid finite chainage', async () => {
+    const fetchMock = vi.fn();
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const landslides = createApiLandslideRepo(client, () => 'inc-1');
+    const makeRecord = (roadLinks: Array<{ roadId: string; relation: 'affected'; fromM?: number; toM?: number }>) => ({
+      id: 'ls-bad',
+      name: 'Slide Bad',
+      role: 'reference' as const,
+      visible: true,
+      source: { name: 'Field', format: 'drawing' as const, importedAt: '2026-12-28T00:00:00Z' },
+      feature: {
+        type: 'Feature' as const,
+        geometry: {
+          type: 'Polygon' as const,
+          coordinates: [
+            [
+              [104.04, 21.71],
+              [104.05, 21.71],
+              [104.05, 21.72],
+              [104.04, 21.71]
+            ]
+          ]
+        },
+        properties: {
+          dearLandslideArea: {
+            schema: 'landslide-area/v1',
+            state: 'occurred',
+            part: 'source',
+            review: 'unreviewed',
+            reviewer: '',
+            reviewedAt: '',
+            sources: ['field'],
+            basis: 'Surveyed',
+            observedAt: '',
+            imageReference: '',
+            imageResolutionM: null,
+            boundaryAccuracyM: null,
+            observationIds: [],
+            networkVersion: 'v1',
+            roadLinks,
+            mappedAt: '2026-12-28T00:00:00Z',
+            updatedAt: '2026-12-28T00:00:00Z'
+          }
+        }
+      }
+    });
+
+    expect(await landslides.save('v1', makeRecord([{ roadId: 'E8', relation: 'affected' }]))).toBe('refused');
+    expect(
+      await landslides.save('v1', makeRecord([{ roadId: 'E8', relation: 'affected', fromM: 200, toM: 100 }]))
+    ).toBe('refused');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('omits Authorization on logout when refreshToken is present and blocks stale refresh race', async () => {
+    let resolveRefresh!: (res: Response) => void;
+    let logoutAuthHeader: string | null = 'unset';
+    let logoutBody: unknown = null;
+    const authUser = {
+      id: 'usr-1',
+      email: 'coord@dear.local',
+      fullName: 'Coordinator',
+      isAdmin: false,
+      memberships: [],
+      teamIds: []
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/login') {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'acc-old',
+            refreshToken: 'ref-old',
+            tokenType: 'bearer',
+            expiresAt: '2026-12-28T13:00:00Z',
+            user: authUser
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === '/api/v1/incidents') {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === '/api/v1/auth/refresh') {
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (url === '/api/v1/auth/logout') {
+        logoutAuthHeader = new Headers(init?.headers).get('Authorization');
+        logoutBody = init?.body ? JSON.parse(String(init.body)) : null;
+        return new Response(JSON.stringify({ revoked: true }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    const auth = createApiAuthRepo({ baseUrl: '', fetchImpl: fetchMock as unknown as typeof fetch });
+    await auth.login('coord@dear.local', 'secret123');
+
+    const refreshPromise = auth.refresh();
+    await auth.logout();
+    expect(logoutAuthHeader).toBeNull();
+    expect(logoutBody).toEqual({ refreshToken: 'ref-old' });
+    expect(auth.snapshot()).toEqual({ status: 'anonymous', session: null });
+
+    resolveRefresh(
+      new Response(
+        JSON.stringify({
+          accessToken: 'acc-stale',
+          refreshToken: 'ref-stale',
+          tokenType: 'bearer',
+          expiresAt: '2026-12-28T14:00:00Z',
+          user: authUser
+        }),
+        { status: 200 }
+      )
+    );
+    expect(await refreshPromise).toBeNull();
+    expect(auth.getAccessToken()).toBeNull();
+    expect(auth.snapshot()).toEqual({ status: 'anonymous', session: null });
+  });
+
+  it('posts only unseen edits on repeat gisRepo.saveEdits calls', async () => {
+    const sentEditIds: string[][] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { scenarioEdits: Array<{ id: string }> };
+      sentEditIds.push(body.scenarioEdits.map((e) => e.id));
+      return new Response(JSON.stringify({ scenarioEdits: body.scenarioEdits }), { status: 201 });
+    });
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const gis = createApiGisRepo(client, () => 'inc-1');
+    const makeEdit = (id: string) => ({
+      id,
+      at: '2026-12-28T00:00:00Z',
+      author: { id: 'usr-1', name: 'Coordinator' },
+      target: { type: 'road' as const, id: 'E8', name: 'E8' },
+      change: { kind: 'status' as const, from: 'open' as const, to: 'blocked' as const },
+      note: id
+    });
+    const edit1 = makeEdit('edit-1');
+    const edit2 = makeEdit('edit-2');
+
+    await gis.saveEdits('v1', [edit1]);
+    await gis.saveEdits('v1', [edit1, edit2]);
+    await gis.saveEdits('v1', [edit1, edit2]);
+
+    expect(sentEditIds).toEqual([['edit-1'], ['edit-2']]);
+  });
+
+  it('round-trips community submission locationCommunityId, extra props, and mutually exclusive observedLocalTime', async () => {
+    const postedBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postedBodies.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: 'sub-comm-1' }), { status: 201 });
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            id: 'sub-comm-1',
+            incidentId: 'inc-1',
+            role: 'resident',
+            kind: 'road-damage',
+            locationSource: 'community',
+            accuracyM: null,
+            observedAt: '2026-12-28T01:00:00Z',
+            observedLocalTime: '2026-12-28T08:00',
+            submittedAt: '2026-12-28T01:05:00Z',
+            note: 'x'.repeat(2100),
+            geom: { type: 'Point', coordinates: [104.041, 21.715] },
+            reviewStatus: 'pending',
+            version: 1,
+            authorId: 'usr-1',
+            extra: {
+              locationCommunityId: 'CT',
+              dearRouteProposal: { roadId: 'E8', status: 'blocked' }
+            }
+          }
+        ]),
+        { status: 200 }
+      );
+    });
+
+    const db = createMemoryDearDatabase();
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const repo = createApiFieldReportRepo(client, () => 'inc-1', { db });
+    await repo.enqueueReport({
+      id: 'rep-comm',
+      idempotencyKey: 'idem-comm',
+      incidentVersion: 'v1',
+      ownerId: 'usr-1',
+      sessionId: 'sess-1',
+      createdAt: '2026-12-28T01:00:00Z',
+      record: {
+        id: 'rep-comm',
+        name: 'Community slip',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Resident', format: 'coordinate', importedAt: '2026-12-28T01:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.041, 21.715] },
+          properties: {
+            dearRouteProposal: { roadId: 'E8', status: 'blocked' },
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'road-damage',
+              note: 'Slip near village',
+              observedAt: '',
+              observedLocalTime: '2026-12-28T08:00',
+              observer: 'usr-1',
+              accuracyM: null,
+              status: 'unreviewed',
+              updatedAt: '2026-12-28T01:00:00Z',
+              photos: []
+            },
+            dearSubmission: {
+              schema: 'field-submission/v1',
+              authorId: 'usr-1',
+              authorName: 'Resident',
+              role: 'resident',
+              homeCommunityId: 'CT',
+              submittedAt: '2026-12-28T01:00:00Z',
+              locationSource: 'community',
+              locationCommunityId: 'CT',
+              review: { status: 'pending', note: '', reviewer: '', reviewedAt: '' }
+            }
+          }
+        }
+      }
+    });
+    await repo.flushOutbox('v1', 'usr-1', 'sess-1');
+    expect(postedBodies[0]).toMatchObject({
+      locationSource: 'community',
+      observedAt: null,
+      observedLocalTime: '2026-12-28T08:00',
+      extra: {
+        locationCommunityId: 'CT',
+        dearRouteProposal: { roadId: 'E8', status: 'blocked' }
+      }
+    });
+
+    const store = repo.signalsStore('v1', (text) => JSON.parse(text));
+    const records = await new Promise<Array<{ feature: { properties: Record<string, unknown> } }>>((resolve) => {
+      const unsub = store.subscribe(() => {
+        const snap = store.snapshot();
+        if (!snap.loading) {
+          unsub();
+          resolve(snap.value);
+        }
+      });
+    });
+    const obs = records[0].feature.properties.dearObservation as Record<string, unknown>;
+    const sub = records[0].feature.properties.dearSubmission as Record<string, unknown>;
+    expect(obs.observedAt).toBe('');
+    expect(obs.observedLocalTime).toBe('2026-12-28T08:00');
+    expect((obs.note as string).length).toBe(2000);
+    expect(sub.locationCommunityId).toBe('CT');
+    expect(records[0].feature.properties.dearRouteProposal).toEqual({ roadId: 'E8', status: 'blocked' });
+  });
+
+  it('uploads pending media once when submission flush fails and retries', async () => {
+    const db = createMemoryDearDatabase();
+    let submissionAttempt = 0;
+    const sentMediaIds: string[][] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      submissionAttempt += 1;
+      const body = JSON.parse(String(init?.body)) as { mediaIds: string[] };
+      sentMediaIds.push(body.mediaIds);
+      if (submissionAttempt === 1) return new Response(JSON.stringify({ detail: 'boom' }), { status: 503 });
+      return new Response(JSON.stringify({ id: 'sub-retry-1' }), { status: 201 });
+    });
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    const blob = new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' });
+    await mediaRepo.putBlob(metaFixture, blob);
+    const uploadSpy = vi.spyOn(mediaRepo, 'uploadVerified').mockResolvedValue({
+      mediaId: 'med-srv-once',
+      status: 'verified',
+      byteLength: 3,
+      sha256: await sha256Hex(blob)
+    });
+
+    const repo = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo });
+    await repo.enqueueReport({
+      id: 'rep-media',
+      idempotencyKey: 'idem-media',
+      incidentVersion: 'v1',
+      ownerId: 'usr-1',
+      sessionId: 'sess-1',
+      createdAt: '2026-12-28T00:00:00Z',
+      mediaIds: ['local-med-1'],
+      record: {
+        id: 'rep-media',
+        name: 'Photo report',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Field', format: 'coordinate', importedAt: '2026-12-28T00:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.041, 21.715] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'road-damage',
+              note: 'With photo',
+              observedAt: '2026-12-28T00:00:00Z',
+              observer: 'usr-1',
+              accuracyM: 5,
+              status: 'unreviewed',
+              updatedAt: '2026-12-28T00:00:00Z',
+              photos: []
+            }
+          }
+        }
+      }
+    });
+
+    expect((await repo.flushOutbox('v1', 'usr-1', 'sess-1')).failed).toEqual(['rep-media']);
+    expect((await repo.flushOutbox('v1', 'usr-1', 'sess-1')).synced).toEqual(['rep-media']);
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(sentMediaIds).toEqual([['med-srv-once'], ['med-srv-once']]);
+  });
+
+  it('resolves relative signed media download URLs against cross-origin baseUrl', async () => {
+    const client = createApiClient({
+      baseUrl: 'https://api.dear.example',
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              mediaId: 'med-srv-1',
+              url: '/api/v1/media/download/dl-tok',
+              expiresAt: '2026-12-28T13:00:00Z',
+              mime: 'image/png',
+              byteLength: 3
+            }),
+            { status: 200 }
+          )
+      ) as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const media = createApiMediaRepo(client, () => 'inc-1');
+    expect((await media.getSignedDownloadUrl('med-srv-1')).url).toBe(
+      'https://api.dear.example/api/v1/media/download/dl-tok'
+    );
+  });
 });

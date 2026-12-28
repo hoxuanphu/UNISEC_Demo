@@ -78,6 +78,7 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
     : { status: 'anonymous', session: null };
   const listeners = new Set<() => void>();
   let inflightRefresh: Promise<AuthSession | null> | null = null;
+  let authEpoch = 0;
 
   const emit = (next: AuthSnapshot) => {
     state = next;
@@ -86,6 +87,8 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
   };
 
   const clearSession = () => {
+    authEpoch += 1;
+    inflightRefresh = null;
     emit({ status: 'anonymous', session: null });
   };
 
@@ -96,7 +99,8 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
       return null;
     }
     if (!inflightRefresh) {
-      inflightRefresh = client
+      const epoch = authEpoch;
+      const promise = client
         .json<TokenResponse>('/api/v1/auth/refresh', {
           method: 'POST',
           auth: false,
@@ -104,6 +108,7 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
           json: { refreshToken: currentRefreshToken }
         })
         .then((tokens) => {
+          if (epoch !== authEpoch) return null;
           const prev = state.session;
           const nextSession: AuthSession = {
             accessToken: tokens.accessToken,
@@ -118,12 +123,13 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
           return nextSession;
         })
         .catch(() => {
-          clearSession();
+          if (epoch === authEpoch) clearSession();
           return null;
         })
         .finally(() => {
-          inflightRefresh = null;
+          if (inflightRefresh === promise) inflightRefresh = null;
         });
+      inflightRefresh = promise;
     }
     return inflightRefresh;
   };
@@ -136,9 +142,10 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
   });
 
   const listIncidents = async (): Promise<AuthIncidentSummary[]> => {
+    const epoch = authEpoch;
     const incidents = await client.json<AuthIncidentSummary[]>('/api/v1/incidents');
     const normalized = Array.isArray(incidents) ? incidents : [];
-    if (state.session) {
+    if (epoch === authEpoch && state.session) {
       const currentActive = state.session.activeIncidentId;
       const activeIncidentId = currentActive ?? normalized[0]?.id ?? null;
       emit({
@@ -153,7 +160,7 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
     return normalized;
   };
 
-  const establishSession = async (tokens: TokenResponse): Promise<AuthSession> => {
+  const establishSession = async (tokens: TokenResponse, epoch: number): Promise<AuthSession> => {
     const baseSession: AuthSession = {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
@@ -163,15 +170,13 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
       activeIncidentId: null,
       incidents: []
     };
+    if (epoch !== authEpoch) return baseSession;
     emit({ status: 'authenticated', session: baseSession });
     try {
-      const incidents = await listIncidents();
-      const activeIncidentId = incidents[0]?.id ?? null;
-      const finalSession: AuthSession = { ...baseSession, incidents, activeIncidentId };
-      emit({ status: 'authenticated', session: finalSession });
-      return finalSession;
+      await listIncidents();
+      return epoch === authEpoch && state.session ? state.session : baseSession;
     } catch {
-      return state.session ?? baseSession;
+      return epoch === authEpoch && state.session ? state.session : baseSession;
     }
   };
 
@@ -188,6 +193,8 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
       };
     },
     async login(email: string, password: string): Promise<AuthSession> {
+      const epoch = ++authEpoch;
+      inflightRefresh = null;
       emit({ status: 'authenticating', session: state.session });
       try {
         const tokens = await client.json<TokenResponse>('/api/v1/auth/login', {
@@ -196,17 +203,21 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
           retryOn401: false,
           json: { email, password }
         });
-        return await establishSession(tokens);
+        return await establishSession(tokens, epoch);
       } catch (error) {
-        emit({
-          status: 'error',
-          session: null,
-          error: error instanceof Error ? error.message : 'Login failed'
-        });
+        if (epoch === authEpoch) {
+          emit({
+            status: 'error',
+            session: null,
+            error: error instanceof Error ? error.message : 'Login failed'
+          });
+        }
         throw error;
       }
     },
     async register(input: RegisterInput): Promise<AuthSession> {
+      const epoch = ++authEpoch;
+      inflightRefresh = null;
       emit({ status: 'authenticating', session: state.session });
       try {
         const tokens = await client.json<TokenResponse>('/api/v1/auth/register', {
@@ -220,23 +231,26 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
             ...(input.homeCommunityId ? { homeCommunityId: input.homeCommunityId } : {})
           }
         });
-        return await establishSession(tokens);
+        return await establishSession(tokens, epoch);
       } catch (error) {
-        emit({
-          status: 'error',
-          session: null,
-          error: error instanceof Error ? error.message : 'Registration failed'
-        });
+        if (epoch === authEpoch) {
+          emit({
+            status: 'error',
+            session: null,
+            error: error instanceof Error ? error.message : 'Registration failed'
+          });
+        }
         throw error;
       }
     },
     async joinInvite(code: string): Promise<JoinInviteResult> {
+      const epoch = authEpoch;
       const joined = await client.json<JoinInviteResult>('/api/v1/incidents/join', {
         method: 'POST',
         json: { code }
       });
       await listIncidents().catch(() => undefined);
-      if (state.session && !state.session.activeIncidentId) {
+      if (epoch === authEpoch && state.session && !state.session.activeIncidentId) {
         emit({
           status: 'authenticated',
           session: { ...state.session, activeIncidentId: joined.incidentId }
@@ -257,17 +271,17 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
     async logout(): Promise<void> {
       const refreshToken = state.session?.refreshToken;
       const accessToken = state.session?.accessToken;
+      clearSession();
       if (refreshToken || accessToken) {
         await client
           .request('/api/v1/auth/logout', {
             method: 'POST',
-            auth: !!accessToken,
+            auth: !refreshToken && !!accessToken,
             retryOn401: false,
             json: refreshToken ? { refreshToken } : {}
           })
           .catch(() => undefined);
       }
-      clearSession();
     }
   };
 }
