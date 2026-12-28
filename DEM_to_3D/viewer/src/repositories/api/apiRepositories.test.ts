@@ -997,4 +997,104 @@ describe('FE-T13 API repositories', () => {
       'https://api.dear.example/api/v1/media/download/dl-tok'
     );
   });
+
+  it('sends captured Bearer token on logout when refreshToken is absent while clearing session immediately', async () => {
+    let seenAuth: string | null = null;
+    let seenBody: unknown = null;
+    let statusDuringLogout: string | null = null;
+    const authUser = {
+      id: 'usr-1',
+      email: 'coord@dear.local',
+      fullName: 'Coordinator',
+      isAdmin: false,
+      memberships: [],
+      teamIds: []
+    };
+    let auth!: ReturnType<typeof createApiAuthRepo>;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/login') {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'acc-only',
+            tokenType: 'bearer',
+            expiresAt: '2026-12-28T13:00:00Z',
+            user: authUser
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === '/api/v1/incidents') return new Response(JSON.stringify([]), { status: 200 });
+      if (url === '/api/v1/auth/logout') {
+        statusDuringLogout = auth.snapshot().status;
+        seenAuth = new Headers(init?.headers).get('Authorization');
+        seenBody = init?.body ? JSON.parse(String(init.body)) : null;
+        return new Response(JSON.stringify({ revoked: true }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    auth = createApiAuthRepo({ baseUrl: '', fetchImpl: fetchMock as unknown as typeof fetch });
+    await auth.login('coord@dear.local', 'secret123');
+    await auth.logout();
+
+    expect(statusDuringLogout).toBe('anonymous');
+    expect(seenAuth).toBe('Bearer acc-only');
+    expect(seenBody).toEqual({});
+    expect(auth.snapshot()).toEqual({ status: 'anonymous', session: null });
+  });
+
+  it('skips stale-session items without calling media presign or submissions during flushOutbox', async () => {
+    const db = createMemoryDearDatabase();
+    const fetchMock = vi.fn();
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    const blob = new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' });
+    await mediaRepo.putBlob(metaFixture, blob);
+    const uploadSpy = vi.spyOn(mediaRepo, 'uploadVerified');
+
+    const repo = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo });
+    await repo.enqueueReport({
+      id: 'rep-stale',
+      idempotencyKey: 'idem-stale',
+      incidentVersion: 'v1',
+      ownerId: 'usr-1',
+      sessionId: 'sess-old',
+      createdAt: '2026-12-28T00:00:00Z',
+      mediaIds: ['local-med-1'],
+      record: {
+        id: 'rep-stale',
+        name: 'Stale report',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Field', format: 'coordinate', importedAt: '2026-12-28T00:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.041, 21.715] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'road-damage',
+              note: 'Old session photo',
+              observedAt: '2026-12-28T00:00:00Z',
+              observer: 'usr-1',
+              accuracyM: 5,
+              status: 'unreviewed',
+              updatedAt: '2026-12-28T00:00:00Z',
+              photos: []
+            }
+          }
+        }
+      }
+    });
+
+    const summary = await repo.flushOutbox('v1', 'usr-1', 'sess-current');
+    expect(summary).toEqual({ synced: [], deferred: ['rep-stale'], failed: [] });
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

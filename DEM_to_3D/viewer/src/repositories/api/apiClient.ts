@@ -101,10 +101,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   ): Promise<Response> => {
     const useAuth = reqOptions.auth !== false;
     const headers = new Headers(reqOptions.headers);
+    const explicitAuth = headers.has('Authorization');
     const token = tokenOverride ?? (useAuth ? getToken() : null);
     if (useAuth && token) {
       headers.set('Authorization', `Bearer ${token}`);
-    } else if (!useAuth) {
+    } else if (!useAuth && !explicitAuth) {
       headers.delete('Authorization');
     }
 

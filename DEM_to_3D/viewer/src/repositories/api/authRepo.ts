@@ -276,8 +276,9 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
         await client
           .request('/api/v1/auth/logout', {
             method: 'POST',
-            auth: !refreshToken && !!accessToken,
+            auth: false,
             retryOn401: false,
+            headers: !refreshToken && accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
             json: refreshToken ? { refreshToken } : {}
           })
           .catch(() => undefined);
