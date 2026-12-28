@@ -54,3 +54,7 @@ DEM_to_3D/viewer/.vercel/
 
 # Local browser captures belong in TEMP, never in the published app/source.
 DEM_to_3D/viewer/shots/
+
+# CI runner outputs and Stage 1 local runtime data
+artifacts/
+data/

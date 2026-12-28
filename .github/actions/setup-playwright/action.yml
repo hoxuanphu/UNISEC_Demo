@@ -1,0 +1,38 @@
+name: Setup Playwright Chromium for DEAR
+description: Install Playwright Python package, cache Chromium binary, install Linux deps, and verify launch.
+
+inputs:
+  requirements-file:
+    description: Path to browser requirements file pinning Playwright version
+    required: false
+    default: DEM_to_3D/viewer/scripts/requirements-browser.txt
+
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright Python bindings
+      shell: bash
+      run: python -m pip install -r "${{ inputs.requirements-file }}"
+    - name: Cache Playwright Chromium binaries
+      id: playwright-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-playwright-${{ hashFiles(inputs.requirements-file) }}
+    - name: Install Chromium binary
+      if: steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: python -m playwright install chromium
+    - name: Install Chromium system dependencies
+      shell: bash
+      run: python -m playwright install-deps chromium
+    - name: Verify Chromium installation
+      shell: bash
+      run: |
+        python - <<'PY'
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            print(f'Chromium ready: {browser.version}')
+            browser.close()
+        PY

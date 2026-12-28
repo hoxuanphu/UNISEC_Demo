@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "paths": {
+    "viewer": "DEM_to_3D/viewer",
+    "viewer_scripts": "DEM_to_3D/viewer/scripts",
+    "dem_tools": "DEM_to_3D",
+    "terrain_tests": "DEM_to_3D/tests",
+    "artifacts": "artifacts"
+  },
+  "modes": ["pr", "extended", "full", "release"],
+  "required_suite_steps": {
+    "frontend-checks": [
+      "lint",
+      "format_check",
+      "typecheck",
+      "vitest",
+      "viewer_python_tests",
+      "npm_audit"
+    ],
+    "build": [
+      "vite_build",
+      "package_offline"
+    ]
+  },
+  "change_rules": {
+    "ci_infra": [
+      ".github/workflows/dear-web.yml",
+      ".github/workflows/nightly.yml",
+      ".github/actions/**",
+      "scripts/__init__.py",
+      "scripts/ci.py",
+      "scripts/ci_manifest.py",
+      "scripts/ci_changes.py",
+      "scripts/ci_reporting.py",
+      "scripts/ci_suites.json",
+      "scripts/tests/**",
+      "DEM_to_3D/requirements-terrain.txt",
+      ".gitattributes"
+    ],
+    "frontend": [
+      "DEM_to_3D/viewer/**",
+      "DEM_to_3D/*.glb",
+      "DEM_to_3D/*.grid.bin",
+      "DEM_to_3D/*.terrain.json"
+    ],
+    "terrain_tools": [
+      "DEM_to_3D/tools/**",
+      "DEM_to_3D/tests/**",
+      "DEM_to_3D/*.py",
+      "DEM_to_3D/requirements-terrain.txt",
+      "DEM_to_3D/terrain.schema.json",
+      "DEM_to_3D/*.tif"
+    ],
+    "media_e2e": [
+      "DEM_to_3D/viewer/src/**/*flyover*",
+      "DEM_to_3D/viewer/src/**/*Flyover*",
+      "DEM_to_3D/viewer/src/**/*routeFilm*",
+      "DEM_to_3D/viewer/src/**/*RouteFilm*",
+      "DEM_to_3D/viewer/src/features/flyover/**",
+      "DEM_to_3D/viewer/src/features/route-film/**",
+      "DEM_to_3D/viewer/src/features/routes/**",
+      "DEM_to_3D/viewer/src/terrain/flyover/**",
+      "DEM_to_3D/viewer/src/map-engine/three/**",
+      "DEM_to_3D/viewer/scripts/check_flyover.py"
+    ],
+    "extended_e2e": [
+      "DEM_to_3D/viewer/src/styles/**",
+      "DEM_to_3D/viewer/src/app/shells/**",
+      "DEM_to_3D/viewer/scripts/check_session.py"
+    ]
+  },
+  "shards": {
+    "gis": {
+      "kind": "static_matrix",
+      "mode": "static",
+      "needs_node": false,
+      "needs_prepared_public": false,
+      "needs_offline_zip": false
+    },
+    "rescue": {
+      "kind": "static_matrix",
+      "mode": "static",
+      "needs_node": true,
+      "needs_prepared_public": true,
+      "needs_offline_zip": false
+    },
+    "routing": {
+      "kind": "static_matrix",
+      "mode": "static",
+      "needs_node": false,
+      "needs_prepared_public": true,
+      "needs_offline_zip": false
+    },
+    "terrain": {
+      "kind": "static_matrix",
+      "mode": "static",
+      "needs_node": false,
+      "needs_prepared_public": false,
+      "needs_offline_zip": false
+    },
+    "ui": {
+      "kind": "static_matrix",
+      "mode": "static",
+      "needs_node": false,
+      "needs_prepared_public": false,
+      "needs_offline_zip": false
+    },
+    "drill-offline": {
+      "kind": "dedicated",
+      "mode": "mixed",
+      "allowed_case_modes": ["drill", "offline"],
+      "needs_node": false,
+      "needs_prepared_public": false,
+      "needs_offline_zip": true
+    },
+    "vite": {
+      "kind": "dedicated",
+      "mode": "vite",
+      "needs_node": true,
+      "needs_prepared_public": true,
+      "needs_offline_zip": false
+    },
+    "media": {
+      "kind": "dedicated",
+      "mode": "static",
+      "needs_node": false,
+      "needs_prepared_public": false,
+      "needs_offline_zip": false,
+      "conditional_flag": "media_e2e"
+    }
+  },
+  "browser_cases": [
+    {"id": "check_workspace", "script": "check_workspace.py", "args": ["--prepared"], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_workspace_layers", "script": "check_workspace_layers.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_geodata_workspace", "script": "check_geodata_workspace.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_gis_draft_publish", "script": "check_gis_draft_publish.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_storage_migration", "script": "check_storage_migration.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_gis_workspace_review", "script": "check_gis_workspace_review.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_gis_imagery_navigation", "script": "check_gis_imagery_navigation.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_landslide_areas", "script": "check_landslide_areas.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_landslide_visibility", "script": "check_landslide_visibility.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_landslide_display", "script": "check_landslide_display.py", "args": ["--captures", "{artifacts}/screenshots/landslides"], "shard": "gis", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_gis_actions", "script": "check_gis_actions.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_gis_detail_ownership", "script": "check_gis_detail_ownership.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_response_gis_workflow", "script": "check_response_gis_workflow.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_simplified_gis", "script": "check_simplified_gis.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_sketch_tools", "script": "check_sketch_tools.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_field_areas", "script": "check_field_areas.py", "args": [], "shard": "gis", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+
+    {"id": "check_rescue_dispatch", "script": "check_rescue_dispatch.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": true, "needs_prepared_public": true, "needs_offline_zip": false},
+    {"id": "check_citizen_mobile", "script": "check_citizen_mobile.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_citizen_navigation", "script": "check_citizen_navigation.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_citizen_photos", "script": "check_citizen_photos.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_households", "script": "check_households.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_live_devices", "script": "check_live_devices.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_resident_locations", "script": "check_resident_locations.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_resident_capture", "script": "check_resident_capture.py", "args": ["--captures", "{artifacts}/screenshots/resident-capture"], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_status_update", "script": "check_status_update.py", "args": ["--captures", "{artifacts}/screenshots/status"], "shard": "rescue", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_field_observations", "script": "check_field_observations.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_resident_workflow", "script": "check_resident_workflow.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_response_operations", "script": "check_response_operations.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_response_details", "script": "check_response_details.py", "args": [], "shard": "rescue", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+
+    {"id": "check_local_route_film", "script": "check_local_route_film.py", "args": ["--fixture"], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_route_profile_film", "script": "check_route_profile_film.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_main_local_roads", "script": "check_main_local_roads.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_route_logic", "script": "check_route_logic.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_route_person", "script": "check_route_person.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_coverage_cases", "script": "check_coverage_cases.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_warning_emphasis", "script": "check_warning_emphasis.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_overview_navigation", "script": "check_overview_navigation.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_measurement_tools", "script": "check_measurement_tools.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": true, "needs_offline_zip": false},
+    {"id": "check_map_workspace", "script": "check_map_workspace.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_point_groups", "script": "check_point_groups.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_point_modes", "script": "check_point_modes.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_analysis_tools", "script": "check_analysis_tools.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_motion", "script": "check_map_motion.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_tools", "script": "check_map_tools.py", "args": [], "shard": "routing", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+
+    {"id": "check_terrain_overlays", "script": "check_terrain_overlays.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_basemap_recovery", "script": "check_basemap_recovery.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_performance", "script": "check_map_performance.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_layer_order", "script": "check_map_layer_order.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_dataset_selection", "script": "check_dataset_selection.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_cartographic_evidence", "script": "check_cartographic_evidence.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_prepared_comparison", "script": "check_prepared_comparison.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_strix_imagery", "script": "check_strix_imagery.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_layer_sources", "script": "check_layer_sources.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_marker_stability", "script": "check_marker_stability.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_secondary_tools", "script": "check_secondary_tools.py", "args": [], "shard": "terrain", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_session", "script": "check_session.py", "args": ["--duration-seconds", "30", "--cycle-interval-seconds", "0", "--output", "{artifacts}/reports/session-ci.json"], "shard": "terrain", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+
+    {"id": "check_selection_navigation", "script": "check_selection_navigation.py", "args": ["--captures", "{artifacts}/screenshots/selection"], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_focus_audit", "script": "check_focus_audit.py", "args": ["--captures", "{artifacts}/screenshots/focus"], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_ui_layout", "script": "check_ui_layout.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_inspector_layout", "script": "check_map_inspector_layout.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_panel_fit", "script": "check_panel_fit.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_role_presentation", "script": "check_role_presentation.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_map_symbol_consistency", "script": "check_map_symbol_consistency.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_interaction_ux", "script": "check_interaction_ux.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_header_guide", "script": "check_header_guide.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_display_settings", "script": "check_display_settings.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_select_controls", "script": "check_select_controls.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_panel_usability", "script": "check_panel_usability.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_response_surfaces", "script": "check_response_surfaces.py", "args": [], "shard": "ui", "mode": "static", "tiers": ["extended", "full", "release"], "conditional_flag": "extended_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+
+    {"id": "check_rescue_drill", "script": "check_rescue_drill.py", "args": [], "shard": "drill-offline", "mode": "drill", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false},
+    {"id": "check_offline_package", "script": "check_offline_package.py", "args": ["dist-release/dear-offline.zip"], "shard": "drill-offline", "mode": "offline", "tiers": ["pr", "extended", "full", "release"], "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": true},
+
+    {"id": "check_map_group_selection", "script": "check_map_group_selection.py", "args": [], "shard": "vite", "mode": "vite", "tiers": ["pr", "extended", "full", "release"], "needs_node": true, "needs_prepared_public": true, "needs_offline_zip": false},
+    {"id": "check_analysis_imagery", "script": "check_analysis_imagery.py", "args": [], "shard": "vite", "mode": "vite", "tiers": ["pr", "extended", "full", "release"], "needs_node": true, "needs_prepared_public": true, "needs_offline_zip": false},
+    {"id": "check_surface_lines", "script": "check_surface_lines.py", "args": [], "shard": "vite", "mode": "vite", "tiers": ["pr", "extended", "full", "release"], "needs_node": true, "needs_prepared_public": true, "needs_offline_zip": false},
+    {"id": "check_gis_storage_sync", "script": "check_gis_storage_sync.py", "args": [], "shard": "vite", "mode": "vite", "tiers": ["pr", "extended", "full", "release"], "needs_node": true, "needs_prepared_public": true, "needs_offline_zip": false},
+
+    {"id": "check_flyover", "script": "check_flyover.py", "args": [], "shard": "media", "mode": "static", "tiers": ["full", "release"], "conditional_flag": "media_e2e", "needs_node": false, "needs_prepared_public": false, "needs_offline_zip": false}
+  ],
+  "excluded_browser_scripts": [
+    {"script": "check_demo_package.py", "category": "platform_windows_helper", "reason": "Requires Windows portable runtime/python.exe bundle; helper check_english_startup is already invoked by check_offline_package.py."},
+    {"script": "check_adaptive_basemap.py", "category": "requires_offline_tiles", "reason": "Requires /offline-map/imagery/12/3230/1793.webp offline tile bundle not shipped in standard dist/."},
+    {"script": "check_map_sources.py", "category": "legacy_windows_hardcoded_chrome", "reason": "Hardcodes Windows executable_path C:/Program Files/Google/Chrome/Application/chrome.exe."},
+    {"script": "check_mobile_surface_layout.py", "category": "legacy_no_cli_entrypoint", "reason": "Missing __main__ CLI entrypoint; superseded by check_citizen_mobile.py and check_ui_layout.py."},
+    {"script": "check_coordination_guidance.py", "category": "legacy_superseded", "reason": "Pre-refactor selectors timed out on current dist/; superseded by check_rescue_dispatch.py and check_rescue_drill.py."},
+    {"script": "check_map_labels.py", "category": "legacy_superseded", "reason": "Legacy DOM assertions for map controls; superseded by check_map_symbol_consistency.py and check_map_layer_order.py."},
+    {"script": "check_overlay_coordination.py", "category": "legacy_superseded", "reason": "Legacy compact-overview overlap assertion; superseded by check_panel_fit.py and check_overview_navigation.py."},
+    {"script": "check_rescue_overview.py", "category": "legacy_superseded", "reason": "Pre-shell-split overview scenario timed out on current dist/; superseded by check_overview_navigation.py and check_workspace.py."}
+  ],
+  "terrain_tests": [
+    {"id": "test_imagery_mosaic", "script": "test_imagery_mosaic.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "pillow"]},
+    {"id": "test_basemap_tone", "script": "test_basemap_tone.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "pillow"]},
+    {"id": "test_strix_sar", "script": "test_strix_sar.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio"]},
+    {"id": "test_planet_sources", "script": "test_planet_sources.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy"]},
+    {"id": "test_context_imagery", "script": "test_context_imagery.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "pillow"]},
+    {"id": "test_local_network", "script": "test_local_network.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["pyshp"]},
+    {"id": "test_tile_texture", "script": "test_tile_texture.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "pillow", "affine"]},
+    {"id": "test_commune_tools", "script": "test_commune_tools.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["pyshp"]},
+    {"id": "test_terrain_contract", "script": "test_terrain_contract.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "affine"]},
+    {"id": "test_phase7", "script": "test_phase7.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "pillow"]},
+    {"id": "test_exporter", "script": "test_exporter.py", "tiers": ["pr", "extended", "full", "release"], "requires": ["numpy", "rasterio", "trimesh"]},
+    {"id": "test_phase7_benchmark", "script": "test_phase7_benchmark.py", "tiers": ["extended", "full", "release"], "requires": ["numpy"]}
+  ],
+  "excluded_terrain_tests": []
+}

@@ -1,0 +1,6 @@
+numpy
+rasterio
+pillow
+pyshp
+affine>=3
+trimesh

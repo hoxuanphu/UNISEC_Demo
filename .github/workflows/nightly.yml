@@ -1,0 +1,16 @@
+name: DEAR Nightly
+
+on:
+  schedule:
+    # 01:17 GMT+7 (Vietnam time) daily on the default branch
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    uses: ./.github/workflows/dear-web.yml
+    with:
+      mode: full

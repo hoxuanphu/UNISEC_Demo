@@ -1045,7 +1045,8 @@ File đích mới là đề xuất. Mỗi công việc có thể kiểm tra đ�
 | 2 · Repository | T06–T07 | Frontend *(đã xong, chốt tại FE-F05)* | Local và Drill qua cùng hợp đồng, chặn polling khi offline |
 | 3 · Lưu trữ cục bộ | T08–T09 | Frontend *(đã xong, chốt tại FE-F01/F02/F04/F05)* | IndexedDB là nguồn chính duy nhất, Outbox khóa phiên/lease |
 | 4 · UI và bản đồ | T10–T12 | Frontend *(đã xong, chốt tại FE-F06)* | Demo chạy độc lập, Map Engine không rò phụ thuộc |
-| 4b · Ổn định Frontend | FE-F01–FE-F07 | Frontend *(đã xong & nghiệm thu)* | Khắc phục toàn bộ P0/P1/P2 và đạt nghiệm thu regression tests trước T13 |
+| 4b · Ổn định Frontend | FE-F01–FE-F07 | Frontend *(đã xong & nghiệm thu cục bộ; chờ xác nhận Linux)* | Khắc phục toàn bộ P0/P1/P2 và đạt nghiệm thu regression tests trước T13 |
+| 4c · Chuẩn hóa CI/CD | T12.6 | Hạ tầng kiểm thử (`scripts/ci*.py`, `.github/`) | Runner chung Windows/Linux, sharding E2E, `nightly.yml` và `quality-gate` nghiêm ngặt |
 | 5 · Backend & lưu trữ tự chủ | T13–T14 | [DB](#viec-db), [Backend](#viec-be), [Frontend](#viec-fe) | API và giao dịch đạt kiểm thử liên phân hệ (Chặng 1 SQLite/Disk; sẵn sàng Chặng 2 PostGIS/S3) |
 | 6 · Mở rộng có điều kiện | T15–T16 | Cả ba phân hệ | Có số đo, kiểm tra thực địa và kết quả đối soát gói xuất |
 
@@ -1071,7 +1072,20 @@ Các hạng mục sau triển khai trực tiếp trong repo này (`services/api/
 
 ### Frontend và bản demo
 
-Tại `DEM_to_3D/viewer` dùng Node 22, Python và Playwright theo [workflow web](../../.github/workflows/dear-web.yml). Chạy nhóm test liên quan sau mỗi bước. Trước khi chốt giai đoạn frontend, chạy đầy đủ workflow hiện hành và các bài bổ sung dưới đây.
+Tại gốc repo, chạy bộ kiểm thử thống nhất khớp hoàn toàn với [workflow web](../../.github/workflows/dear-web.yml) và [scripts/ci_suites.json](../../scripts/ci_suites.json) (đầu ra lưu trong `artifacts/` đã được `.gitignore`):
+
+```powershell
+python scripts/ci.py validate-suites
+python -m unittest discover -s scripts/tests -p "test_*.py"
+python scripts/ci.py frontend --mode pr
+python scripts/ci.py terrain-tools --mode pr
+python scripts/ci.py build
+python scripts/ci.py e2e --mode pr --shard rescue
+python scripts/ci.py e2e --mode pr --shard vite
+python scripts/ci.py e2e --mode pr --shard drill-offline
+```
+
+Hoặc chạy trực tiếp từng lệnh tại `DEM_to_3D/viewer` với Node 22, Python và Playwright:
 
 ```powershell
 node --version

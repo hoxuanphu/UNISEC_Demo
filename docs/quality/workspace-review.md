@@ -4,10 +4,10 @@
 
 ## Kiểm tra tự động
 
-[Workflow DEAR web](../../.github/workflows/dear-web.yml) là nguồn lệnh và cấu hình duy nhất. Kết quả từng commit ở [GitHub Actions](https://github.com/hoxuanphu/UNISEC_Demo/actions/workflows/dear-web.yml); kết quả local không thay xác nhận trên runner Linux.
+[Workflow DEAR web](../../.github/workflows/dear-web.yml), [workflow Nightly](../../.github/workflows/nightly.yml) cùng cấu hình tập trung tại [scripts/ci_suites.json](../../scripts/ci_suites.json) và trình chạy [scripts/ci.py](../../scripts/ci.py) là nguồn lệnh kiểm thử duy nhất cho cả máy cục bộ (Windows/Linux) và GitHub Actions. Kết quả từng commit ở [GitHub Actions](https://github.com/hoxuanphu/UNISEC_Demo/actions/workflows/dear-web.yml); kết quả local không thay xác nhận trên runner Linux.
 
-- Mỗi push/PR: kiểm dữ liệu, unit/Python tests, audit, build, gói offline và các luồng browser chính: ứng phó, nhập GIS, duyệt bản nháp, vùng sạt lở, người dân mobile, nền bản đồ, ký hiệu, chọn bộ dữ liệu và mở gói offline. Kiểm tra chọn từng điểm và đồng bộ liên tab chạy với Vite.
-- Khi thay đổi nhiều về giao diện hoặc trước bàn giao: chọn **Run workflow → Run extended UI and session checks**. Bộ mở rộng kiểm font/theme, bàn phím, khoảng cách, công cụ phụ và phiên 2D/3D. Có thể chạy riêng script liên quan khi sửa lỗi.
+- Mỗi push/PR (`mode=pr`): `changes` luôn kiểm kê danh sách suite (`validate-suites`) và xác định phân hệ thay đổi; chạy song song `frontend-checks` (lint, format, typecheck gồm cả `tsconfig.core.json`, Vitest, Python tests, `npm audit --audit-level=moderate`), `terrain-tools`, `build` (bản tĩnh + gói offline), các shard E2E tĩnh (`gis`, `rescue`, `routing` gồm đa CRS, `terrain`, `ui`), `e2e-drill-offline`, `e2e-vite` (chọn cụm và đồng bộ lưu trữ/SOS), và `e2e-media` khi chạm mã 3D/flyover; tổng hợp qua `quality-gate` nghiêm ngặt.
+- Khi thay đổi nhiều về giao diện hoặc trước bàn giao: chọn **Run workflow → `mode`** (`pr`, `extended`, `full`, `release`) hoặc chạy hằng đêm qua `nightly.yml` (`mode=full` gồm toàn bộ nhóm mở rộng, kiểm thử phiên và xuất video MP4). Tại máy cục bộ có thể chạy từng phần bằng `python scripts/ci.py frontend|terrain-tools|build|e2e|all` (kết quả JSON/log/captures lưu tập trung trong thư mục `artifacts/` đã được Git bỏ qua).
 - Điều hướng người dân, chọn tuyến thay thế, cảnh báo đường, EXIF/GPS khi chụp và ảnh đã duyệt được kiểm trên bản production. Mạng đường trong xã được kiểm riêng ở 2D/3D, gồm chọn đoạn và tìm tuyến. Bộ kiểm tra gói Windows chạy lại các luồng này bằng runtime đi kèm với Internet bị chặn.
 - Kiểm tra nghiệp vụ giữ riêng vùng nguy cơ/vết đã sạt, AOI, điểm báo cáo và tình trạng đường. Khoanh polygon không tự kết luận đường bị chặn. Thay đổi GIS chỉ áp dụng sau khi duyệt toàn bộ bản nháp.
 

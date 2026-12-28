@@ -2,198 +2,413 @@ name: DEAR web
 
 on:
   push:
-    paths: ['DEM_to_3D/**', '.gitattributes', '.github/workflows/dear-web.yml']
   pull_request:
-    paths: ['DEM_to_3D/**', '.gitattributes', '.github/workflows/dear-web.yml']
   workflow_dispatch:
     inputs:
-      extended:
-        description: 'Run extended UI and session checks'
-        type: boolean
-        default: false
+      mode:
+        description: 'CI test mode'
+        type: choice
+        options:
+          - pr
+          - extended
+          - full
+          - release
+        default: pr
+  workflow_call:
+    inputs:
+      mode:
+        description: 'CI test mode (pr | extended | full | release)'
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: dear-web-${{ github.ref }}
-  cancel-in-progress: true
+  group: dear-web-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      effective_mode: ${{ steps.detect.outputs.effective_mode }}
+      run_frontend: ${{ steps.detect.outputs.run_frontend }}
+      run_terrain_tools: ${{ steps.detect.outputs.run_terrain_tools }}
+      run_e2e_vite: ${{ steps.detect.outputs.run_e2e_vite }}
+      run_e2e_media: ${{ steps.detect.outputs.run_e2e_media }}
+      has_static_shards: ${{ steps.detect.outputs.has_static_shards }}
+      static_shards_json: ${{ steps.detect.outputs.static_shards_json }}
+      required_jobs_json: ${{ steps.detect.outputs.required_jobs_json }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python
+      - name: Validate test suites
+        run: python scripts/ci.py validate-suites
+      - name: Run CI runner unit tests
+        run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
+      - name: Detect changed subsystems
+        id: detect
+        env:
+          EFFECTIVE_MODE: ${{ inputs.mode || 'pr' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: >
+          python scripts/ci.py changes
+          --mode "$EFFECTIVE_MODE"
+          --event-name "${{ github.event_name }}"
+          --base-sha "$BASE_SHA"
+          --head-sha "${{ github.sha }}"
+          --github-output "$GITHUB_OUTPUT"
+      - name: Upload changes plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: changes-plan
+          path: artifacts/reports/changes-plan.json
+          retention-days: 7
+
+  frontend-checks:
+    needs: [changes]
+    if: needs.changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
+      - name: Run frontend checks (lint, format, typecheck, unit, Python, audit)
+        run: python scripts/ci.py frontend --mode "${{ needs.changes.outputs.effective_mode }}"
+      - name: Upload frontend checks report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-frontend-checks
+          path: artifacts/reports/frontend-checks.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload frontend failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-frontend-checks
+          path: artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
   terrain-tools:
+    needs: [changes]
+    if: needs.changes.outputs.run_terrain_tools == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python
+        with:
+          requirements-file: DEM_to_3D/requirements-terrain.txt
+      - name: Run DEM and GIS tool tests
+        run: python scripts/ci.py terrain-tools --mode "${{ needs.changes.outputs.effective_mode }}"
+      - name: Upload terrain tools report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-terrain-tools
+          path: artifacts/reports/terrain-tools.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload terrain tools failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-terrain-tools
+          path: artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  build:
+    needs: [changes]
+    if: needs.changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
+      - name: Build viewer dist and offline package
+        run: python scripts/ci.py build --mode "${{ needs.changes.outputs.effective_mode }}"
+      - name: Upload viewer dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-dist
+          path: DEM_to_3D/viewer/dist
+          retention-days: 1
+      - name: Upload offline package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-offline-zip
+          path: DEM_to_3D/viewer/dist-release/dear-offline.zip
+          retention-days: 7
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-build
+          path: artifacts/reports/build.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload build failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-build
+          path: artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-static:
+    needs: [changes, build]
+    if: needs.changes.outputs.run_frontend == 'true' && needs.changes.outputs.has_static_shards == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.static_shards_json) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: changes-plan
+          path: artifacts/reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-dist
+          path: DEM_to_3D/viewer/dist
+      - uses: ./.github/actions/setup-python
+      - name: Setup Node.js for shard requiring proj4
+        if: matrix.shard.needs_node
+        uses: ./.github/actions/setup-node
+      - name: Prepare public terrain fixtures
+        if: matrix.shard.needs_prepared_public
+        working-directory: DEM_to_3D/viewer
+        run: python scripts/validate_dataset.py --prepare
+      - uses: ./.github/actions/setup-playwright
+      - name: Run static E2E shard (${{ matrix.shard.id }})
+        run: >
+          python scripts/ci.py e2e
+          --mode "${{ needs.changes.outputs.effective_mode }}"
+          --shard "${{ matrix.shard.id }}"
+          --plan artifacts/reports/changes-plan.json
+      - name: Upload shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-e2e-${{ matrix.shard.id }}
+          path: artifacts/reports/e2e-${{ matrix.shard.id }}.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload failure captures and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-e2e-${{ matrix.shard.id }}
+          path: |
+            artifacts/screenshots
+            artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-drill-offline:
+    needs: [changes, build]
+    if: needs.changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: changes-plan
+          path: artifacts/reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-dist
+          path: DEM_to_3D/viewer/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-offline-zip
+          path: DEM_to_3D/viewer/dist-release
+      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-playwright
+      - name: Run Drill and Offline package E2E checks
+        run: >
+          python scripts/ci.py e2e
+          --mode "${{ needs.changes.outputs.effective_mode }}"
+          --shard drill-offline
+          --plan artifacts/reports/changes-plan.json
+      - name: Upload drill-offline report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-e2e-drill-offline
+          path: artifacts/reports/e2e-drill-offline.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload drill-offline failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-e2e-drill-offline
+          path: |
+            artifacts/screenshots
+            artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-vite:
+    needs: [changes]
+    if: needs.changes.outputs.run_e2e_vite == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: changes-plan
+          path: artifacts/reports
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
+      - name: Prepare dataset fixtures for Vite
+        working-directory: DEM_to_3D/viewer
+        run: npm run prepare:dataset
+      - uses: ./.github/actions/setup-playwright
+      - name: Run Vite dev-server E2E fixtures
+        run: >
+          python scripts/ci.py e2e
+          --mode "${{ needs.changes.outputs.effective_mode }}"
+          --shard vite
+          --plan artifacts/reports/changes-plan.json
+      - name: Upload Vite E2E report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-e2e-vite
+          path: artifacts/reports/e2e-vite.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload Vite E2E failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-e2e-vite
+          path: |
+            artifacts/screenshots
+            artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-media:
+    needs: [changes, build]
+    if: needs.changes.outputs.run_e2e_media == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: changes-plan
+          path: artifacts/reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-dist
+          path: DEM_to_3D/viewer/dist
+      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-playwright
+      - name: Run 3D MP4 export E2E check
+        run: >
+          python scripts/ci.py e2e
+          --mode "${{ needs.changes.outputs.effective_mode }}"
+          --shard media
+          --plan artifacts/reports/changes-plan.json
+      - name: Upload media E2E report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-e2e-media
+          path: artifacts/reports/e2e-media.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload media E2E failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-e2e-media
+          path: |
+            artifacts/screenshots
+            artifacts/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  quality-gate:
+    if: always()
+    needs:
+      - changes
+      - frontend-checks
+      - terrain-tools
+      - build
+      - e2e-static
+      - e2e-drill-offline
+      - e2e-vite
+      - e2e-media
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-python
+      - name: Download changes plan
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - run: python -m pip install numpy rasterio pillow pyshp 'affine>=3'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_imagery_mosaic.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_basemap_tone.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_strix_sar.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_planet_sources.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_context_imagery.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_local_network.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_tile_texture.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_commune_tools.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_terrain_contract.py'
-      - run: python -m unittest discover -s DEM_to_3D/tests -p 'test_phase7.py'
-  validate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    defaults:
-      run:
-        working-directory: DEM_to_3D/viewer
-    steps:
-      - uses: actions/checkout@v7
+          name: changes-plan
+          path: artifacts/reports
+      - name: Download suite reports
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: DEM_to_3D/viewer/.nvmrc
-          cache: npm
-          cache-dependency-path: DEM_to_3D/viewer/package-lock.json
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: python -m unittest discover -s scripts -p 'test_*.py'
-      - run: npm audit --audit-level=moderate
-      - run: npm run build
-      - run: python scripts/package_workspace.py --output dist-release/dear-offline.zip
-      - name: Install browser checks
-        run: |
-          python -m pip install -r scripts/requirements-browser.txt
-          python -m playwright install --with-deps chromium
-      - name: Verify Chromium installation
-        run: |
-          python - <<'PY'
-          from playwright.sync_api import sync_playwright
-          with sync_playwright() as p:
-              browser = p.chromium.launch(headless=True)
-              print(f'Chromium ready: {browser.version}')
-              browser.close()
-          PY
-      - run: python scripts/check_rescue_drill.py
-      - name: Verify static browser flow
+          pattern: report-*
+          path: artifacts/reports
+          merge-multiple: true
+      - name: Evaluate strict CI quality gate
         env:
-          RUN_EXTENDED: ${{ inputs.extended || false }}
-        run: |
-          trap 'echo "::error title=Browser regression failed::$BASH_COMMAND"' ERR
-          python -m http.server 5213 --bind 127.0.0.1 --directory dist > dist-release/static-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          python scripts/wait_for_server.py http://127.0.0.1:5213
-          python scripts/check_terrain_overlays.py --url http://127.0.0.1:5213
-          python scripts/check_workspace.py --prepared --url http://127.0.0.1:5213
-          python scripts/check_workspace_layers.py --url http://127.0.0.1:5213
-          python scripts/check_ui_layout.py --url http://127.0.0.1:5213
-          python scripts/check_landslide_visibility.py --url http://127.0.0.1:5213
-          python scripts/check_geodata_workspace.py --url http://127.0.0.1:5213
-          python scripts/check_basemap_recovery.py --url http://127.0.0.1:5213
-          python scripts/check_gis_draft_publish.py --url http://127.0.0.1:5213
-          python scripts/check_storage_migration.py --url http://127.0.0.1:5213
-          python scripts/check_gis_workspace_review.py --url http://127.0.0.1:5213
-          python scripts/check_gis_imagery_navigation.py --url http://127.0.0.1:5213
-          python scripts/check_landslide_areas.py --url http://127.0.0.1:5213
-          python scripts/check_citizen_mobile.py --url http://127.0.0.1:5213
-          python scripts/check_citizen_navigation.py --url http://127.0.0.1:5213
-          python scripts/check_citizen_photos.py --url http://127.0.0.1:5213
-          python scripts/check_main_local_roads.py --url http://127.0.0.1:5213
-          python scripts/check_map_inspector_layout.py --url http://127.0.0.1:5213
-          python scripts/check_panel_fit.py --url http://127.0.0.1:5213
-          python scripts/check_overview_navigation.py --url http://127.0.0.1:5213
-          python scripts/check_map_performance.py --url http://127.0.0.1:5213
-          python scripts/check_map_layer_order.py --url http://127.0.0.1:5213
-          python scripts/check_route_person.py --url http://127.0.0.1:5213
-          python scripts/check_live_devices.py --url http://127.0.0.1:5213
-          python scripts/check_resident_locations.py --url http://127.0.0.1:5213
-          python scripts/check_households.py --url http://127.0.0.1:5213
-          python scripts/check_route_logic.py --url http://127.0.0.1:5213
-          python scripts/check_rescue_dispatch.py --url http://127.0.0.1:5213
-          python scripts/check_coverage_cases.py --url http://127.0.0.1:5213
-          python scripts/check_warning_emphasis.py --url http://127.0.0.1:5213
-          python scripts/check_role_presentation.py --url http://127.0.0.1:5213
-          python scripts/check_map_symbol_consistency.py --url http://127.0.0.1:5213
-          python scripts/check_dataset_selection.py --url http://127.0.0.1:5213
-          python scripts/check_cartographic_evidence.py --url http://127.0.0.1:5213
-          python scripts/check_prepared_comparison.py --url http://127.0.0.1:5213
-          python scripts/check_strix_imagery.py --url http://127.0.0.1:5213
-          python scripts/check_selection_navigation.py --url http://127.0.0.1:5213 --captures dist-release/selection
-          python scripts/check_focus_audit.py --url http://127.0.0.1:5213 --captures dist-release/focus
-          python scripts/check_status_update.py --url http://127.0.0.1:5213 --captures dist-release/status
-          python scripts/check_landslide_display.py --url http://127.0.0.1:5213 --captures dist-release/landslides
-          python scripts/check_resident_capture.py --url http://127.0.0.1:5213 --captures dist-release/resident-capture
-          python scripts/check_route_profile_film.py --url http://127.0.0.1:5213
-          python scripts/check_local_route_film.py --url http://127.0.0.1:5213 --fixture
-          python scripts/check_offline_package.py dist-release/dear-offline.zip
-          if [[ "$RUN_EXTENDED" == "true" ]]; then
-            python scripts/check_measurement_tools.py --url http://127.0.0.1:5213
-            python scripts/check_map_workspace.py --url http://127.0.0.1:5213
-            python scripts/check_layer_sources.py --url http://127.0.0.1:5213
-            python scripts/check_secondary_tools.py --url http://127.0.0.1:5213
-            python scripts/check_interaction_ux.py --url http://127.0.0.1:5213
-            python scripts/check_header_guide.py --url http://127.0.0.1:5213
-            python scripts/check_display_settings.py --url http://127.0.0.1:5213
-            python scripts/check_select_controls.py --url http://127.0.0.1:5213
-            python scripts/check_field_observations.py --url http://127.0.0.1:5213
-            python scripts/check_field_areas.py --url http://127.0.0.1:5213
-            python scripts/check_resident_workflow.py --url http://127.0.0.1:5213
-            python scripts/check_point_groups.py --url http://127.0.0.1:5213
-            python scripts/check_point_modes.py --url http://127.0.0.1:5213
-            python scripts/check_simplified_gis.py --url http://127.0.0.1:5213
-            python scripts/check_analysis_tools.py --url http://127.0.0.1:5213
-            python scripts/check_response_operations.py --url http://127.0.0.1:5213
-            python scripts/check_response_details.py --url http://127.0.0.1:5213
-            python scripts/check_gis_actions.py --url http://127.0.0.1:5213
-            python scripts/check_gis_detail_ownership.py --url http://127.0.0.1:5213
-            python scripts/check_response_gis_workflow.py --url http://127.0.0.1:5213
-            python scripts/check_marker_stability.py --url http://127.0.0.1:5213
-            python scripts/check_map_motion.py --url http://127.0.0.1:5213
-            python scripts/check_sketch_tools.py --url http://127.0.0.1:5213
-            python scripts/check_panel_usability.py --url http://127.0.0.1:5213
-            python scripts/check_session.py --url http://127.0.0.1:5213 --duration-seconds 30 --cycle-interval-seconds 0 --output dist-release/session-ci.json
-          fi
-  map-fixtures:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    defaults:
-      run:
-        working-directory: DEM_to_3D/viewer
-    steps:
-      - uses: actions/checkout@v7
+          JOB_RESULTS_JSON: ${{ toJSON(needs) }}
+          EFFECTIVE_MODE: ${{ needs.changes.outputs.effective_mode || inputs.mode || 'pr' }}
+        run: >
+          python scripts/ci.py quality-gate
+          --plan artifacts/reports/changes-plan.json
+          --reports-dir artifacts/reports
+          --step-summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload consolidated quality report
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: DEM_to_3D/viewer/.nvmrc
-          cache: npm
-          cache-dependency-path: DEM_to_3D/viewer/package-lock.json
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run prepare:dataset
-      - name: Install browser checks
-        run: |
-          python -m pip install -r scripts/requirements-browser.txt
-          python -m playwright install --with-deps chromium
-      - name: Verify map selection and storage synchronization fixtures
-        run: |
-          trap 'echo "::error title=Browser regression failed::$BASH_COMMAND"' ERR
-          mkdir -p dist-release
-          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5214 --strictPort > dist-release/fixture-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          python scripts/wait_for_server.py http://127.0.0.1:5214
-          python scripts/check_map_group_selection.py --url http://127.0.0.1:5214
-          python scripts/check_analysis_imagery.py --url http://127.0.0.1:5214
-          python scripts/check_surface_lines.py --url http://127.0.0.1:5214
-          python scripts/check_flyover.py --url http://127.0.0.1:5214
-          python scripts/check_gis_storage_sync.py --url http://127.0.0.1:5214
+          name: ci-quality-report
+          path: artifacts/reports
+          if-no-files-found: ignore
+          retention-days: 14

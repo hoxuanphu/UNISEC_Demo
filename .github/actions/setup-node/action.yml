@@ -1,0 +1,26 @@
+name: Setup Node.js for DEAR Viewer
+description: Configure Node.js from DEM_to_3D/viewer/.nvmrc with npm cache and optional npm ci.
+
+inputs:
+  working-directory:
+    description: Working directory containing package-lock.json
+    required: false
+    default: DEM_to_3D/viewer
+  install:
+    description: Whether to run npm ci
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: DEM_to_3D/viewer/.nvmrc
+        cache: npm
+        cache-dependency-path: DEM_to_3D/viewer/package-lock.json
+    - name: Install viewer Node dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci
