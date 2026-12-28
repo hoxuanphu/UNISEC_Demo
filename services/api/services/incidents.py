@@ -381,7 +381,9 @@ def publish_revision(
     latest_packet_key = _resolve_workspace_object_key(incident_id, prefix, latest_manifest)
     latest_packet = _read_json_object(media, latest_packet_key)
 
-    now_iso = format_utc(utc_now())
+    now_dt = utc_now().replace(microsecond=0)
+    snapshot_iso = now_dt.isoformat()
+    now_iso = format_utc(now_dt)
     new_rev_id = f"rev-{uuid4().hex}"
     rev_slug = f"v{next_version}-{new_rev_id[4:12]}"
     packet_rel = f"revisions/{rev_slug}/incident.json"
@@ -392,13 +394,17 @@ def publish_revision(
     new_packet["datasetVersion"] = next_dataset_version
     new_packet["reviewStatus"] = "published"
     new_packet["crs"] = default_crs
+    if isinstance(new_packet.get("incident"), dict):
+        new_incident = dict(new_packet["incident"])
+        new_incident["asOf"] = snapshot_iso
+        new_packet["incident"] = new_incident
     packet_bytes = json.dumps(new_packet, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     packet_obj = media.write_object("geo", packet_key, packet_bytes)
 
     new_manifest = dict(latest_manifest)
     new_manifest["datasetVersion"] = next_dataset_version
     new_manifest["reviewStatus"] = "published"
-    new_manifest["snapshotAt"] = now_iso
+    new_manifest["snapshotAt"] = snapshot_iso
     new_manifest["crs"] = default_crs
     new_manifest["workspace"] = {
         "url": f"/api/v1/incidents/{incident_id}/assets/{packet_rel}",
@@ -451,7 +457,7 @@ def publish_revision(
                     incident_id,
                     next_version,
                     next_dataset_version,
-                    now_iso,
+                    snapshot_iso,
                     manifest_obj.sha256,
                     manifest_key,
                     current_hr,
@@ -523,7 +529,7 @@ def publish_revision(
         "versionNo": next_version,
         "datasetVersion": next_dataset_version,
         "reviewStatus": "published",
-        "snapshotAt": now_iso,
+        "snapshotAt": snapshot_iso,
         "manifestHash": manifest_obj.sha256,
         "manifestObjectKey": manifest_key,
         "hazardRevision": current_hazard_rev,

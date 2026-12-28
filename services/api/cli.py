@@ -217,6 +217,27 @@ def _seed_eo_assets(
             aoi_bbox,
         )
 
+    def _bounds_and_geom(web: dict[str, Any]) -> tuple[tuple[float, float, float, float], str]:
+        bounds = web.get("latLngBounds")
+        if (
+            isinstance(bounds, list)
+            and len(bounds) == 2
+            and isinstance(bounds[0], list)
+            and isinstance(bounds[1], list)
+        ):
+            south, west = float(bounds[0][0]), float(bounds[0][1])
+            north, east = float(bounds[1][0]), float(bounds[1][1])
+            return (
+                (west, south, east, north),
+                json.dumps(
+                    _polygon_geojson_from_ring(
+                        [(west, south), (east, south), (east, north), (west, north)]
+                    ),
+                    separators=(",", ":"),
+                ),
+            )
+        return aoi_bbox, aoi_geojson_str
+
     if imagery_meta:
         for layer in imagery_meta.get("layers", []):
             kind = layer.get("kind")
@@ -226,25 +247,7 @@ def _seed_eo_assets(
             for part in layer.get("parts", []):
                 web = part.get("web") or {}
                 terrain_info = part.get("terrain") or {}
-                bounds = web.get("latLngBounds")
-                if (
-                    isinstance(bounds, list)
-                    and len(bounds) == 2
-                    and isinstance(bounds[0], list)
-                    and isinstance(bounds[1], list)
-                ):
-                    south, west = float(bounds[0][0]), float(bounds[0][1])
-                    north, east = float(bounds[1][0]), float(bounds[1][1])
-                    bbox = (west, south, east, north)
-                    geom_str = json.dumps(
-                        _polygon_geojson_from_ring(
-                            [(west, south), (east, south), (east, north), (west, north)]
-                        ),
-                        separators=(",", ":"),
-                    )
-                else:
-                    bbox = aoi_bbox
-                    geom_str = aoi_geojson_str
+                bbox, geom_str = _bounds_and_geom(web)
                 rel_url = web.get("url") or terrain_info.get("url") or ""
                 sha = web.get("sha256") or terrain_info.get("sha256") or ""
                 if not rel_url or not sha:
@@ -261,7 +264,43 @@ def _seed_eo_assets(
                     geom_str,
                     bbox,
                 )
+            modes = layer.get("modes")
+            if isinstance(modes, dict):
+                for mode_key, mode_info in modes.items():
+                    if not isinstance(mode_info, dict):
+                        continue
+                    web = mode_info.get("web") or {}
+                    terrain_info = mode_info.get("terrain") or {}
+                    bbox, geom_str = _bounds_and_geom(web)
+                    rel_url = web.get("url") or terrain_info.get("url") or ""
+                    sha = web.get("sha256") or terrain_info.get("sha256") or ""
+                    if not rel_url or not sha:
+                        continue
+                    _insert(
+                        f"{incident_id}-{layer['id']}-{mode_key}",
+                        asset_kind,
+                        str(layer.get("source") or layer.get("sensor") or sensor),
+                        str(layer.get("acquired") or snapshot_at),
+                        layer.get("pixelM"),
+                        None,
+                        f"/api/v1/incidents/{incident_id}/assets/scenarios/che-tao/imagery/{rel_url}",
+                        sha,
+                        geom_str,
+                        bbox,
+                    )
     return count
+
+
+def _validate_incident_id_slug(incident_id: str) -> str:
+    if (
+        not isinstance(incident_id, str)
+        or not incident_id
+        or incident_id in (".", "..")
+        or any(ch in incident_id for ch in ("/", "\\", "\x00"))
+        or any(ch.isspace() for ch in incident_id)
+    ):
+        raise ValueError(f"Invalid incident_id: {incident_id!r}")
+    return incident_id
 
 
 def seed_local_workspace(
@@ -273,6 +312,11 @@ def seed_local_workspace(
     if settings.env == "production":
         raise RuntimeError("Refusing to seed local workspace in production environment")
 
+    _validate_incident_id_slug(incident_id)
+    is_default_incident = incident_id == "inc-che-tao"
+    storage_prefix = "che-tao" if is_default_incident else f"che-tao-{incident_id}"
+    id_prefix = "" if is_default_incident else f"{incident_id}-"
+
     public_dir = (
         _DEFAULT_SCENARIO_PUBLIC_DIR if scenario_public_dir is None else Path(scenario_public_dir)
     )
@@ -281,7 +325,7 @@ def seed_local_workspace(
     if not manifest_src.is_file() or not incident_src.is_file():
         raise FileNotFoundError(f"Prepared che-tao scenario not found under {public_dir}")
 
-    geo_prefix_dir = settings.media_root.resolve() / "geo" / "che-tao"
+    geo_prefix_dir = settings.media_root.resolve() / "geo" / storage_prefix
     assets_copied = 0
     for subdir in ("terrain", "scenarios/che-tao"):
         src_root = public_dir / Path(*subdir.split("/"))
@@ -296,18 +340,41 @@ def seed_local_workspace(
                 assets_copied += 1
 
     raw_manifest = json.loads(manifest_src.read_text(encoding="utf-8"))
+    packet = json.loads(incident_src.read_text(encoding="utf-8"))
+    inc_meta = packet["incident"]
+    incident_code = inc_meta["id"] if is_default_incident else f"{inc_meta['id']}-{incident_id}"
+    dataset_version = (
+        raw_manifest["datasetVersion"]
+        if is_default_incident
+        else f"{raw_manifest['datasetVersion']}-{incident_id}"
+    )
+
+    if not is_default_incident:
+        scoped_packet = dict(packet)
+        scoped_packet["datasetVersion"] = dataset_version
+        scoped_inc_meta = dict(inc_meta)
+        scoped_inc_meta["id"] = incident_code
+        scoped_packet["incident"] = scoped_inc_meta
+        _write_json_atomic(
+            geo_prefix_dir / "scenarios" / "che-tao" / "v0.3" / "incident.json",
+            scoped_packet,
+        )
+        packet = scoped_packet
+        inc_meta = scoped_inc_meta
+
     rewritten_manifest = _rewrite_manifest_urls(
         raw_manifest,
         incident_id=incident_id,
         geo_prefix_dir=geo_prefix_dir,
     )
-    manifest_object_key = "che-tao/manifest-v1.json"
+    rewritten_manifest["incidentId"] = incident_code
+    rewritten_manifest["datasetVersion"] = dataset_version
+    manifest_object_key = f"{storage_prefix}/manifest-v1.json"
     manifest_hash, _ = _write_json_atomic(
         geo_prefix_dir / "manifest-v1.json",
         rewritten_manifest,
     )
 
-    packet = json.loads(incident_src.read_text(encoding="utf-8"))
     crs = packet["crs"]
     transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
 
@@ -319,11 +386,8 @@ def seed_local_workspace(
     aoi_bbox = _bbox_from_coords(aoi_coords)
     aoi_geojson_str = json.dumps(_polygon_geojson_from_ring(aoi_coords), separators=(",", ":"))
 
-    inc_meta = packet["incident"]
-    incident_code = inc_meta["id"]
     triggered_at = inc_meta["triggeredAt"]
     snapshot_at = rewritten_manifest["snapshotAt"]
-    dataset_version = rewritten_manifest["datasetVersion"]
     revision_id = f"rev-{incident_id}-1"
     team_id = "team-ch05"
     now_iso = format_utc(utc_now())
@@ -386,9 +450,13 @@ def seed_local_workspace(
                     INSERT OR IGNORE INTO revision_networks (
                         revision_id, network_version, network_object_key, content_hash
                     )
-                    VALUES (?, 'local-network-v1', 'che-tao/scenarios/che-tao/local-network.json', ?)
+                    VALUES (?, 'local-network-v1', ?, ?)
                     """,
-                    (revision_id, road_net["sha256"]),
+                    (
+                        revision_id,
+                        f"{storage_prefix}/scenarios/che-tao/local-network.json",
+                        road_net["sha256"],
+                    ),
                 )
 
             eo_count = _seed_eo_assets(
@@ -412,7 +480,7 @@ def seed_local_workspace(
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        comm["id"],
+                        f"{id_prefix}{comm['id']}",
                         incident_id,
                         comm["id"],
                         comm["name"],
@@ -433,7 +501,7 @@ def seed_local_workspace(
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        site["id"],
+                        f"{id_prefix}{site['id']}",
                         incident_id,
                         site["kind"],
                         json.dumps(site["name"], ensure_ascii=False),
@@ -444,6 +512,7 @@ def seed_local_workspace(
                 )
 
             for road in packet.get("roads", []):
+                scoped_road_id = f"{id_prefix}{road['id']}"
                 coords = [_to_lon_lat(p) for p in road["points"]]
                 min_lon, min_lat, max_lon, max_lat = _bbox_from_coords(coords)
                 length_m = float(road.get("len", 0.0)) * 1000.0
@@ -456,7 +525,7 @@ def seed_local_workspace(
                     VALUES (?, ?, 'local-network-v1', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        road["id"],
+                        scoped_road_id,
                         incident_id,
                         road["id"],
                         json.dumps(road["name"], ensure_ascii=False),
@@ -486,7 +555,7 @@ def seed_local_workspace(
                     """,
                     (
                         f"ra-{incident_id}-{road['id']}-v1",
-                        road["id"],
+                        scoped_road_id,
                         revision_id,
                         status,
                         passable,
@@ -508,7 +577,7 @@ def seed_local_workspace(
                     VALUES (?, ?, 1, ?, 'occurred', 'undifferentiated', 'unreviewed', ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        hazard["id"],
+                        f"{id_prefix}{hazard['id']}",
                         incident_id,
                         display_name,
                         json.dumps(hazard.get("src", []), ensure_ascii=False),
@@ -636,12 +705,59 @@ def _cmd_seed(settings: ApiSettings, args: argparse.Namespace) -> None:
 
 
 def _cmd_create_user(settings: ApiSettings, args: argparse.Namespace) -> None:
+    if bool(args.incident_id) != bool(args.role):
+        raise SystemExit("--incident-id and --role must be provided together")
+    if args.role is not None and args.role not in VALID_ROLES:
+        raise SystemExit(f"Invalid role {args.role!r}; expected one of {sorted(VALID_ROLES)}")
+
     password = args.password or (os.environ.get(args.password_env) if args.password_env else None)
     if not password:
         password = getpass.getpass("Password: ")
+
     storage = SqliteStorageBackend(settings.sqlite_path)
     storage.migrate()
     try:
+        assigning_admin: Actor | None = None
+        if args.incident_id and args.role:
+            with storage.read() as tx:
+                if tx.fetchone("SELECT 1 FROM incidents WHERE id = ?", (args.incident_id,)) is None:
+                    raise SystemExit(f"Incident not found: {args.incident_id}")
+                if args.actor_email:
+                    actor_email = normalize_email(args.actor_email)
+                    row = tx.fetchone(
+                        """
+                        SELECT id, email, full_name, is_admin, account_status
+                        FROM users
+                        WHERE email = ?
+                        """,
+                        (actor_email,),
+                    )
+                    if row is None or not row["is_admin"] or row["account_status"] != "active":
+                        raise SystemExit(f"Actor user is not an active admin: {actor_email}")
+                    assigning_admin = Actor(
+                        user_id=row["id"],
+                        email=row["email"],
+                        full_name=row["full_name"],
+                        is_admin=True,
+                    )
+                else:
+                    row = tx.fetchone(
+                        """
+                        SELECT id, email, full_name
+                        FROM users
+                        WHERE is_admin = 1 AND account_status = 'active'
+                        ORDER BY created_at ASC, id ASC
+                        LIMIT 1
+                        """
+                    )
+                    if row is not None:
+                        assigning_admin = Actor(
+                            user_id=row["id"],
+                            email=row["email"],
+                            full_name=row["full_name"],
+                            is_admin=True,
+                        )
+
         user = auth_service.admin_create_user(
             storage,
             email=args.email,
@@ -650,21 +766,33 @@ def _cmd_create_user(settings: ApiSettings, args: argparse.Namespace) -> None:
             is_admin=args.admin,
         )
         if args.incident_id and args.role:
-            if args.role not in VALID_ROLES:
-                raise SystemExit(f"Invalid role {args.role!r}; expected one of {sorted(VALID_ROLES)}")
-            admin_actor = Actor(
-                user_id=user["id"],
-                email=user["email"],
-                full_name=user["fullName"],
-                is_admin=True,
-            )
-            auth_service.admin_assign_membership(
-                storage,
-                admin=admin_actor,
-                incident_id=args.incident_id,
-                user_id=user["id"],
-                role=args.role,
-            )
+            if assigning_admin is not None:
+                auth_service.admin_assign_membership(
+                    storage,
+                    admin=assigning_admin,
+                    incident_id=args.incident_id,
+                    user_id=user["id"],
+                    role=args.role,
+                )
+            else:
+                now_iso = format_utc(utc_now())
+                with storage.write() as tx:
+                    tx.execute(
+                        "INSERT INTO incident_memberships (incident_id, user_id, role) VALUES (?, ?, ?)",
+                        (args.incident_id, user["id"], args.role),
+                    )
+                    tx.execute(
+                        """
+                        INSERT INTO audit_logs (id, incident_id, actor_id, action, resource_ref, created_at)
+                        VALUES (?, ?, NULL, 'membership.granted', ?, ?)
+                        """,
+                        (
+                            uuid4().hex,
+                            args.incident_id,
+                            f"user:{user['id']}:role:{args.role}",
+                            now_iso,
+                        ),
+                    )
             user["assignedIncidentId"] = args.incident_id
             user["assignedRole"] = args.role
     finally:
@@ -761,6 +889,7 @@ def build_parser() -> argparse.ArgumentParser:
     cu.add_argument("--admin", action="store_true")
     cu.add_argument("--incident-id", default=None)
     cu.add_argument("--role", default=None)
+    cu.add_argument("--actor-email", default=None)
     cu.set_defaults(func=_cmd_create_user)
 
     ci = sub.add_parser("create-invite", help="Create a resident invite code")

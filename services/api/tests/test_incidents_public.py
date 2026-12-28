@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,13 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi.testclient import TestClient
 
 from services.api.app import create_app
+from services.api.cli import main as cli_main
 from services.api.cli import seed_local_workspace
 from services.api.config import ApiSettings, load_settings
+from services.api.storage.sqlite.store import SqliteStorageBackend
 from services.api.tls import generate_local_tls_cert
+
+_MANIFEST_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 
 
 def test_workspace_cross_incident_isolation_and_revision_replay(
@@ -95,6 +100,14 @@ def test_workspace_cross_incident_isolation_and_revision_replay(
     assert pub.status_code == 201 and pub.json()["versionNo"] == 2
     assert pub.json()["reviewStatus"] == "published"
     assert pub.json()["datasetVersion"] != packet["datasetVersion"]
+    assert _MANIFEST_TS_RE.match(pub.json()["snapshotAt"])
+
+    # Published manifest snapshotAt and packet incident.asOf match and satisfy viewer regex
+    rev2_manifest = api_client.get(f"/api/v1/incidents/{inc_id}/manifest?revision=2", headers=coord_h).json()
+    rev2_packet = api_client.get(f"/api/v1/incidents/{inc_id}/workspace?revision=2", headers=coord_h).json()
+    assert _MANIFEST_TS_RE.match(rev2_manifest["snapshotAt"])
+    assert rev2_manifest["snapshotAt"] == pub.json()["snapshotAt"]
+    assert rev2_packet["incident"]["asOf"] == rev2_manifest["snapshotAt"]
 
     # Outbox event and audit log were recorded atomically
     with storage.read() as tx:
@@ -259,9 +272,212 @@ def test_seed_refuses_production_and_gen_cert_creates_valid_pem(tmp_path: Path):
 
             eo = client.get("/api/v1/incidents/inc-che-tao/eo-assets", headers=headers)
             assert eo.status_code == 200
-            assert len(eo.json()) > 0
+            eo_items = eo.json()
+            assert len(eo_items) > 0
+            sar_items = [a for a in eo_items if a["assetKind"] == "sar"]
+            assert len(sar_items) == 7
+            assert all(a["objectUri"].startswith("/api/v1/incidents/inc-che-tao/assets/") for a in sar_items)
+            assert all(a["bbox"] is not None and len(a["bbox"]) == 4 for a in sar_items)
     finally:
         app.state.storage.close()
+
+
+def test_seed_two_incidents_stay_isolated_and_preserve_hashes(tmp_path: Path):
+    dev_settings = load_settings(
+        {
+            "DEAR_ENV": "development",
+            "DEAR_JWT_SECRET": "d" * 40,
+            "DEAR_SQLITE_PATH": str(tmp_path / "multi.sqlite"),
+            "DEAR_MEDIA_ROOT": str(tmp_path / "media"),
+        }
+    )
+    s1 = seed_local_workspace(dev_settings, incident_id="inc-che-tao")
+    manifest1_path = tmp_path / "media" / "geo" / "che-tao" / "manifest-v1.json"
+    manifest1_before = manifest1_path.read_bytes()
+    manifest1_hash_before = hashlib.sha256(manifest1_before).hexdigest()
+
+    s2 = seed_local_workspace(dev_settings, incident_id="inc-2")
+    assert s2["incidentId"] == "inc-2"
+    assert s2["incidentCode"] != s1["incidentCode"]
+    assert s2["datasetVersion"] != s1["datasetVersion"]
+
+    manifest1_after = manifest1_path.read_bytes()
+    assert manifest1_after == manifest1_before
+    manifest2_path = tmp_path / "media" / "geo" / "che-tao-inc-2" / "manifest-v1.json"
+    assert manifest2_path.is_file()
+
+    storage = SqliteStorageBackend(dev_settings.sqlite_path)
+    try:
+        with storage.read() as tx:
+            rev1 = tx.fetchone(
+                "SELECT manifest_hash, manifest_object_key FROM incident_revisions WHERE incident_id = 'inc-che-tao'"
+            )
+            rev2 = tx.fetchone(
+                "SELECT manifest_hash, manifest_object_key FROM incident_revisions WHERE incident_id = 'inc-2'"
+            )
+            assert rev1["manifest_hash"] == manifest1_hash_before
+            assert rev1["manifest_object_key"] == "che-tao/manifest-v1.json"
+            assert rev2["manifest_object_key"] == "che-tao-inc-2/manifest-v1.json"
+            assert rev2["manifest_hash"] == hashlib.sha256(manifest2_path.read_bytes()).hexdigest()
+            for table in ("communities", "response_sites", "road_segments", "landslide_areas"):
+                c1 = tx.fetchone(f"SELECT COUNT(*) AS c FROM {table} WHERE incident_id = 'inc-che-tao'")["c"]
+                c2 = tx.fetchone(f"SELECT COUNT(*) AS c FROM {table} WHERE incident_id = 'inc-2'")["c"]
+                assert c1 > 0 and c1 == c2
+    finally:
+        storage.close()
+
+    app = create_app(settings=dev_settings)
+    try:
+        with TestClient(app) as client:
+            coord_pw = s1["users"]["coord@dear.local"]["password"]
+            token = client.post(
+                "/api/v1/auth/login",
+                json={"email": "coord@dear.local", "password": coord_pw},
+            ).json()["accessToken"]
+            headers = {"Authorization": f"Bearer {token}"}
+            m1 = client.get("/api/v1/incidents/inc-che-tao/manifest", headers=headers).json()
+            m2 = client.get("/api/v1/incidents/inc-2/manifest", headers=headers).json()
+            assert m1["incidentId"] == "INC-2026-0412"
+            assert m2["incidentId"] == "INC-2026-0412-inc-2"
+            assert m1["workspace"]["url"].startswith("/api/v1/incidents/inc-che-tao/assets/")
+            assert m2["workspace"]["url"].startswith("/api/v1/incidents/inc-2/assets/")
+    finally:
+        app.state.storage.close()
+
+
+def test_cli_create_user_validates_before_insert_and_preserves_audit_actor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    db_path = tmp_path / "cli.sqlite"
+    monkeypatch.setenv("DEAR_ENV", "test")
+    monkeypatch.setenv("DEAR_JWT_SECRET", "c" * 40)
+    monkeypatch.setenv("DEAR_SQLITE_PATH", str(db_path))
+    monkeypatch.setenv("DEAR_MEDIA_ROOT", str(tmp_path / "media"))
+
+    storage = SqliteStorageBackend(db_path)
+    storage.migrate()
+    try:
+        with storage.write() as tx:
+            tx.execute(
+                """
+                INSERT INTO incidents (
+                    id, code, title_i18n, data_kind, default_crs, hazard_revision,
+                    aoi_geojson, triggered_at, created_at
+                )
+                VALUES ('inc-cli', 'INC-CLI-1', '["CLI","CLI"]', 'synthetic', 'EPSG:32648', 1,
+                        '{"type":"Polygon","coordinates":[[[104.0,21.7],[104.1,21.7],[104.1,21.8],[104.0,21.8],[104.0,21.7]]]}',
+                        '2026-09-12T00:00:00Z', '2026-09-12T00:00:00Z')
+                """
+            )
+    finally:
+        storage.close()
+
+    # Invalid role fails before creating any user row
+    with pytest.raises(SystemExit):
+        cli_main(
+            [
+                "create-user",
+                "--email",
+                "orphan@dear.local",
+                "--full-name",
+                "Orphan User",
+                "--password",
+                "StrongPassword!1",
+                "--incident-id",
+                "inc-cli",
+                "--role",
+                "superadmin",
+            ]
+        )
+
+    # Mismatched --incident-id / --role also fails without inserting a user
+    with pytest.raises(SystemExit):
+        cli_main(
+            [
+                "create-user",
+                "--email",
+                "half@dear.local",
+                "--full-name",
+                "Half User",
+                "--password",
+                "StrongPassword!1",
+                "--incident-id",
+                "inc-cli",
+            ]
+        )
+
+    storage = SqliteStorageBackend(db_path)
+    try:
+        with storage.read() as tx:
+            assert tx.fetchone("SELECT COUNT(*) AS c FROM users")["c"] == 0
+    finally:
+        storage.close()
+
+    # Without an existing admin, membership grant audit records actor_id NULL (not self-granted)
+    cli_main(
+        [
+            "create-user",
+            "--email",
+            "resident1@dear.local",
+            "--full-name",
+            "Resident One",
+            "--password",
+            "StrongPassword!1",
+            "--incident-id",
+            "inc-cli",
+            "--role",
+            "resident",
+        ]
+    )
+
+    # Create a real admin, then assign a second user and verify audit attributes the real admin
+    cli_main(
+        [
+            "create-user",
+            "--email",
+            "realadmin@dear.local",
+            "--full-name",
+            "Real Admin",
+            "--password",
+            "StrongPassword!1",
+            "--admin",
+        ]
+    )
+    cli_main(
+        [
+            "create-user",
+            "--email",
+            "coord1@dear.local",
+            "--full-name",
+            "Coord One",
+            "--password",
+            "StrongPassword!1",
+            "--incident-id",
+            "inc-cli",
+            "--role",
+            "coordinator",
+        ]
+    )
+
+    storage = SqliteStorageBackend(db_path)
+    try:
+        with storage.read() as tx:
+            res_id = tx.fetchone("SELECT id FROM users WHERE email = 'resident1@dear.local'")["id"]
+            adm_id = tx.fetchone("SELECT id FROM users WHERE email = 'realadmin@dear.local'")["id"]
+            coord_id = tx.fetchone("SELECT id FROM users WHERE email = 'coord1@dear.local'")["id"]
+            res_audit = tx.fetchone(
+                "SELECT actor_id FROM audit_logs WHERE resource_ref = ?",
+                (f"user:{res_id}:role:resident",),
+            )
+            coord_audit = tx.fetchone(
+                "SELECT actor_id FROM audit_logs WHERE resource_ref = ?",
+                (f"user:{coord_id}:role:coordinator",),
+            )
+            assert res_audit["actor_id"] is None
+            assert coord_audit["actor_id"] == adm_id
+            assert coord_audit["actor_id"] != coord_id
+    finally:
+        storage.close()
 
 
 def test_static_dist_mount_does_not_shadow_api_or_health(tmp_path: Path):
