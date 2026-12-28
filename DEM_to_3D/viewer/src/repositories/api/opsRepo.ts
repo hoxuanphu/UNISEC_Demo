@@ -1,0 +1,531 @@
+import type {
+  DispatchOrder,
+  DispatchOrderV2,
+  DispatchPhase,
+  DispatchPhaseV2,
+  ResidentGuidance
+} from '../../contracts/dispatch';
+import type { WorkEntry, WorkStatus } from '../../domain/response/responseWork';
+import type { GeometryRecord } from '../../geo/vector/types';
+import type {
+  DispatchConflictInfo,
+  DispatchMutationResult,
+  DispatchRepository,
+  FieldReportRepo,
+  IncidentRevisionSummary,
+  IssueDispatchV2Input,
+  OpsRepo,
+  RecallDispatchV2Input,
+  RecordStore,
+  ResumeDispatchV2Input,
+  SaveResult,
+  ScenarioRevision,
+  Stored,
+  UpdateDispatchPhaseV2Input
+} from '../contracts';
+import { ApiHttpError, type ApiClient } from './apiClient';
+import type { ApiEventStream } from './eventStream';
+
+export type ApiOpsRepoOptions = {
+  eventStream?: ApiEventStream;
+  fieldReports?: FieldReportRepo;
+  now?: () => number;
+};
+
+type ApiWorkEventRow = {
+  id: string;
+  incidentId: string;
+  taskKey: string;
+  status: 'open' | 'in-progress' | 'done' | 'deferred';
+  note: string | null;
+  ownerId: string;
+  createdAt: string;
+};
+
+type ApiDispatchListResponse = {
+  items?: DispatchOrderV2[];
+  hazardRevision?: number;
+};
+
+const WORK_STATUS_FROM_API: Record<ApiWorkEventRow['status'], WorkStatus> = {
+  open: 'pending',
+  'in-progress': 'active',
+  deferred: 'blocked',
+  done: 'done'
+};
+
+const WORK_STATUS_TO_API: Record<WorkStatus, ApiWorkEventRow['status']> = {
+  pending: 'open',
+  active: 'in-progress',
+  blocked: 'deferred',
+  done: 'done'
+};
+
+const OCCUPYING_STATUSES = new Set(['active', 'suspended', 'returning', 'recalling']);
+
+function mapPhaseV2ToV1(phase: DispatchPhaseV2): DispatchPhase {
+  if (phase === 'en_route') return 'accepted';
+  if (phase === 'returning' || phase === 'arrived') return 'handover';
+  return phase;
+}
+
+function parseConflictInfo(error: ApiHttpError): DispatchConflictInfo {
+  const body =
+    error.body && typeof error.body === 'object' && !Array.isArray(error.body)
+      ? (error.body as Record<string, unknown>)
+      : {};
+  return {
+    code: error.code ?? (typeof body.code === 'string' ? body.code : undefined),
+    currentVersion: typeof body.currentVersion === 'number' ? body.currentVersion : undefined,
+    currentHazardRevision: typeof body.currentHazardRevision === 'number' ? body.currentHazardRevision : undefined
+  };
+}
+
+function mapOrderV2ToCompat(order: DispatchOrderV2): DispatchOrder {
+  const primary = order.options.find((opt) => opt.isPrimary) ?? order.options[0];
+  const coords = primary?.routeGeom?.coordinates ?? [];
+  const points = coords.map(([x, y]) => ({ x, y }));
+  const roadIds = (primary?.legs ?? [])
+    .filter((leg) => leg.kind === 'road' && typeof leg.roadId === 'string')
+    .map((leg) => leg.roadId as string);
+  const label: [string, string] | undefined =
+    Array.isArray(order.routeLabel) && order.routeLabel.length >= 2
+      ? [String(order.routeLabel[0]), String(order.routeLabel[1])]
+      : undefined;
+  const atMs = Date.parse(order.dispatchedAt);
+  const phaseAtMs = Date.parse(order.phaseAt);
+  const recalledMs = order.recalledAt ? Date.parse(order.recalledAt) : undefined;
+  return {
+    schema: 1,
+    id: order.id,
+    serverId: order.id,
+    version: order.version,
+    hazardRevision: order.hazardRevision,
+    status: order.status,
+    phaseV2: order.phase,
+    at: Number.isFinite(atMs) ? atMs : 0,
+    target: { id: order.targetRef, name: [order.targetRef, order.targetRef], point: points.at(-1) ?? { x: 0, y: 0 } },
+    teamId: order.teamId,
+    baseId: order.baseId,
+    points,
+    roadIds,
+    gapM: order.gapM,
+    mode: order.mode,
+    phase: mapPhaseV2ToV1(order.phase),
+    phaseAt: Number.isFinite(phaseAtMs) ? phaseAtMs : undefined,
+    ...(label ? { routeLabel: label } : {}),
+    ...(order.chosenOptionId ? { choiceId: order.chosenOptionId } : {}),
+    ...(recalledMs !== undefined && Number.isFinite(recalledMs) ? { recalledAt: recalledMs } : {})
+  };
+}
+
+function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
+  const status = WORK_STATUS_FROM_API[row.status] ?? 'pending';
+  const note = row.note?.trim() ?? '';
+  return {
+    id: row.id,
+    taskId: row.taskKey,
+    signature: row.taskKey,
+    title: [row.taskKey, row.taskKey],
+    objectId: row.taskKey,
+    status,
+    note: note || (status === 'done' || status === 'blocked' ? '-' : ''),
+    owner: row.ownerId?.trim() || (status !== 'pending' ? 'coordinator' : ''),
+    at: row.createdAt
+  };
+}
+
+function createFailClosedEmptyStore<T>(empty: T): RecordStore<T> {
+  const state: Stored<T> = { value: empty, error: false };
+  return {
+    snapshot: () => state,
+    subscribe: () => () => {},
+    update: async () => 'refused',
+    clear: async () => 'refused'
+  };
+}
+
+/**
+ * Strictly online, fail-closed operational records repository for API mode.
+ * Never writes dispatch, work, guidance, or revision mutations to `localStorage` or IndexedDB.
+ */
+export function createApiOpsRepo(
+  client: ApiClient,
+  getIncidentId: () => string | null,
+  options: ApiOpsRepoOptions = {}
+): OpsRepo {
+  const eventStream = options.eventStream;
+  const now = options.now ?? (() => Date.now());
+
+  let orders: DispatchOrderV2[] = [];
+  let dispatchLoaded = false;
+  let dispatchLoading = false;
+  let dispatchError = false;
+  let dispatchSyncedAt: number | null = null;
+  let dispatchConflict: DispatchConflictInfo | null = null;
+  const dispatchListeners = new Set<() => void>();
+  let unsubDispatchEvents: (() => void) | null = null;
+
+  const notifyDispatch = () => {
+    for (const listener of dispatchListeners) listener();
+  };
+
+  const upsertOrder = (order: DispatchOrderV2) => {
+    const idx = orders.findIndex((item) => item.id === order.id);
+    if (idx === -1) orders = [order, ...orders];
+    else orders = orders.map((item, i) => (i === idx ? order : item));
+    dispatchLoaded = true;
+    dispatchError = false;
+    dispatchSyncedAt = now();
+    dispatchConflict = null;
+    notifyDispatch();
+  };
+
+  const listOrdersV2 = async (signal?: AbortSignal): Promise<DispatchOrderV2[]> => {
+    const incidentId = getIncidentId();
+    if (!incidentId) throw new Error('No active incident selected');
+    const response = await client.json<ApiDispatchListResponse>(
+      `/api/v1/incidents/${encodeURIComponent(incidentId)}/dispatch-orders`,
+      { signal }
+    );
+    const items = Array.isArray(response?.items) ? response.items : [];
+    orders = items;
+    dispatchLoaded = true;
+    dispatchError = false;
+    dispatchSyncedAt = now();
+    notifyDispatch();
+    return items;
+  };
+
+  const refreshDispatch = async (signal?: AbortSignal): Promise<void> => {
+    const incidentId = getIncidentId();
+    if (!incidentId) return;
+    dispatchLoading = true;
+    try {
+      await listOrdersV2(signal);
+    } catch {
+      dispatchError = true;
+      notifyDispatch();
+    } finally {
+      dispatchLoading = false;
+    }
+  };
+
+  const runDispatchMutation = async (path: string, method: string, body: unknown): Promise<DispatchMutationResult> => {
+    const incidentId = getIncidentId();
+    if (!incidentId) return 'failed';
+    try {
+      const updated = await client.json<DispatchOrderV2>(path, { method, json: body });
+      if (updated && typeof updated.id === 'string') upsertOrder(updated);
+      else await refreshDispatch();
+      return 'saved';
+    } catch (error) {
+      if (error instanceof ApiHttpError) {
+        if (error.status === 409) {
+          dispatchConflict = parseConflictInfo(error);
+          await refreshDispatch().catch(() => undefined);
+          return 'conflict';
+        }
+        if (error.status === 400 || error.status === 403 || error.status === 422) {
+          return 'refused';
+        }
+      }
+      return 'failed';
+    }
+  };
+
+  const dispatch: DispatchRepository = {
+    listV2: listOrdersV2,
+    refresh: refreshDispatch,
+    lastSyncedAt: () => dispatchSyncedAt,
+    lastConflict: () => dispatchConflict,
+    async issueV2(input: IssueDispatchV2Input): Promise<DispatchMutationResult> {
+      const incidentId = getIncidentId();
+      if (!incidentId) return 'failed';
+      return runDispatchMutation(`/api/v1/incidents/${encodeURIComponent(incidentId)}/dispatch-orders`, 'POST', input);
+    },
+    async updatePhaseV2(input: UpdateDispatchPhaseV2Input): Promise<DispatchMutationResult> {
+      const { orderId, ...body } = input;
+      return runDispatchMutation(`/api/v1/dispatch-orders/${encodeURIComponent(orderId)}/phase`, 'PATCH', body);
+    },
+    async recallV2(input: RecallDispatchV2Input): Promise<DispatchMutationResult> {
+      const { orderId, ...body } = input;
+      return runDispatchMutation(`/api/v1/dispatch-orders/${encodeURIComponent(orderId)}/recall`, 'POST', body);
+    },
+    async resumeV2(input: ResumeDispatchV2Input): Promise<DispatchMutationResult> {
+      const { orderId, ...body } = input;
+      return runDispatchMutation(`/api/v1/dispatch-orders/${encodeURIComponent(orderId)}/resume`, 'POST', body);
+    },
+    store(_scope: string, decode: (text: string) => DispatchOrder | null): RecordStore<DispatchOrder | null> {
+      let cachedKey: string | null = null;
+      let cachedSnapshot: Stored<DispatchOrder | null> = dispatchLoaded
+        ? { value: null, error: false }
+        : { value: null, error: false, loading: true };
+
+      const snapshot = (): Stored<DispatchOrder | null> => {
+        if (!dispatchLoaded) return { value: null, error: dispatchError, loading: true };
+        if (dispatchError) return { value: null, error: true };
+        const active = orders.find((item) => OCCUPYING_STATUSES.has(item.status)) ?? orders[0] ?? null;
+        if (!active) {
+          if (cachedKey !== 'empty') {
+            cachedKey = 'empty';
+            cachedSnapshot = { value: null, error: false };
+          }
+          return cachedSnapshot;
+        }
+        const key = `${active.id}:${active.version}:${active.phase}:${active.status}:${active.recalledAt ?? ''}`;
+        if (key !== cachedKey) {
+          cachedKey = key;
+          try {
+            const compat = mapOrderV2ToCompat(active);
+            cachedSnapshot = { value: decode(JSON.stringify(compat)), error: false };
+          } catch {
+            cachedSnapshot = { value: null, error: true };
+          }
+        }
+        return cachedSnapshot;
+      };
+
+      return {
+        snapshot,
+        subscribe(listener) {
+          dispatchListeners.add(listener);
+          if (dispatchListeners.size === 1) {
+            if (!dispatchLoaded && !dispatchLoading) void refreshDispatch();
+            if (eventStream && !unsubDispatchEvents) {
+              unsubDispatchEvents = eventStream.subscribeEvents((event) => {
+                if (event.type.startsWith('dispatch.') || event.type === 'hazard.updated') {
+                  void refreshDispatch();
+                }
+              });
+            }
+          }
+          return () => {
+            dispatchListeners.delete(listener);
+            if (!dispatchListeners.size && unsubDispatchEvents) {
+              unsubDispatchEvents();
+              unsubDispatchEvents = null;
+            }
+          };
+        },
+        // Generic RecordStore writes cannot supply v2 optimistic-lock versions or server-verified route options.
+        update: async () => 'failed',
+        clear: async () => 'refused'
+      };
+    }
+  };
+
+  const work = (_datasetVersion: string, decode: (text: string) => WorkEntry[]): RecordStore<WorkEntry[]> => {
+    let current: Stored<WorkEntry[]> = { value: [], error: false, loading: true };
+    const listeners = new Set<() => void>();
+    let unsubEvents: (() => void) | null = null;
+    let controller: AbortController | null = null;
+
+    const emit = (next: Stored<WorkEntry[]>) => {
+      current = next;
+      for (const listener of listeners) listener();
+    };
+
+    const reload = async () => {
+      const incidentId = getIncidentId();
+      if (!incidentId) return;
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await client.json<{ items?: ApiWorkEventRow[] }>(
+          `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events`,
+          { signal: controller.signal }
+        );
+        const mapped = (Array.isArray(res?.items) ? res.items : []).map(mapWorkRow);
+        emit({ value: decode(JSON.stringify(mapped)), error: false });
+      } catch {
+        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+      }
+    };
+
+    return {
+      snapshot: () => current,
+      subscribe(listener) {
+        listeners.add(listener);
+        if (listeners.size === 1) {
+          void reload();
+          if (eventStream) {
+            unsubEvents = eventStream.subscribeEvents((event) => {
+              if (event.type === 'work.created') void reload();
+            });
+          }
+        }
+        return () => {
+          listeners.delete(listener);
+          if (!listeners.size) {
+            controller?.abort();
+            controller = null;
+            unsubEvents?.();
+            unsubEvents = null;
+          }
+        };
+      },
+      async update(change): Promise<SaveResult> {
+        const incidentId = getIncidentId();
+        if (!incidentId) return 'failed';
+        const proposed = change(current.value);
+        if (proposed === null) return 'refused';
+        if (proposed === current.value) return 'saved';
+        const existingIds = new Set(current.value.map((entry) => entry.id));
+        const additions = proposed.filter((entry) => !existingIds.has(entry.id));
+        if (!additions.length) return 'saved';
+        try {
+          for (const entry of additions) {
+            await client.json(`/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events`, {
+              method: 'POST',
+              json: {
+                taskKey: entry.taskId,
+                status: WORK_STATUS_TO_API[entry.status],
+                note: entry.note || null
+              }
+            });
+          }
+          await reload();
+          return 'saved';
+        } catch (error) {
+          if (error instanceof ApiHttpError && (error.status === 403 || error.status === 409 || error.status === 422)) {
+            return 'refused';
+          }
+          return 'failed';
+        }
+      },
+      clear: async () => 'refused'
+    };
+  };
+
+  const scenarioRevision = (
+    _datasetVersion: string,
+    decode: (text: string) => ScenarioRevision
+  ): RecordStore<ScenarioRevision> => {
+    let current: Stored<ScenarioRevision> = { value: { applied: false, at: null }, error: false, loading: true };
+    const listeners = new Set<() => void>();
+    let unsubEvents: (() => void) | null = null;
+    let controller: AbortController | null = null;
+
+    const emit = (next: Stored<ScenarioRevision>) => {
+      current = next;
+      for (const listener of listeners) listener();
+    };
+
+    const reload = async () => {
+      const incidentId = getIncidentId();
+      if (!incidentId) return;
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const rows = await client.json<IncidentRevisionSummary[]>(
+          `/api/v1/incidents/${encodeURIComponent(incidentId)}/revisions`,
+          { signal: controller.signal }
+        );
+        const list = Array.isArray(rows) ? rows : [];
+        const latest = list.at(-1);
+        const next: ScenarioRevision = { applied: list.length > 0, at: latest?.publishedAt ?? null };
+        emit({ value: decode(JSON.stringify(next)), error: false });
+      } catch {
+        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+      }
+    };
+
+    return {
+      snapshot: () => current,
+      subscribe(listener) {
+        listeners.add(listener);
+        if (listeners.size === 1) {
+          void reload();
+          if (eventStream) {
+            unsubEvents = eventStream.subscribeEvents((event) => {
+              if (event.type === 'revision.published') void reload();
+            });
+          }
+        }
+        return () => {
+          listeners.delete(listener);
+          if (!listeners.size) {
+            controller?.abort();
+            controller = null;
+            unsubEvents?.();
+            unsubEvents = null;
+          }
+        };
+      },
+      // Publishing a revision requires an explicit expectedHazardRevision via incidents.publishRevision().
+      update: async () => 'refused',
+      clear: async () => 'refused'
+    };
+  };
+
+  const guidance = (
+    _networkId: string,
+    decode: (text: string) => ResidentGuidance[]
+  ): RecordStore<ResidentGuidance[]> => {
+    let current: Stored<ResidentGuidance[]> = { value: [], error: false, loading: true };
+    const listeners = new Set<() => void>();
+    let unsubEvents: (() => void) | null = null;
+    let controller: AbortController | null = null;
+
+    const emit = (next: Stored<ResidentGuidance[]>) => {
+      current = next;
+      for (const listener of listeners) listener();
+    };
+
+    const reload = async () => {
+      const incidentId = getIncidentId();
+      if (!incidentId) return;
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await client.json<{ items?: unknown[] }>(
+          `/api/v1/incidents/${encodeURIComponent(incidentId)}/guidance`,
+          { signal: controller.signal }
+        );
+        const items = Array.isArray(res?.items) ? res.items : [];
+        emit({ value: decode(JSON.stringify(items)), error: false });
+      } catch {
+        if (!controller?.signal.aborted) emit({ value: current.value, error: true });
+      }
+    };
+
+    return {
+      snapshot: () => current,
+      subscribe(listener) {
+        listeners.add(listener);
+        if (listeners.size === 1) {
+          void reload();
+          if (eventStream) {
+            unsubEvents = eventStream.subscribeEvents((event) => {
+              if (event.type === 'guidance.updated') void reload();
+            });
+          }
+        }
+        return () => {
+          listeners.delete(listener);
+          if (!listeners.size) {
+            controller?.abort();
+            controller = null;
+            unsubEvents?.();
+            unsubEvents = null;
+          }
+        };
+      },
+      update: async () => 'failed',
+      clear: async () => 'refused'
+    };
+  };
+
+  return {
+    work,
+    scenarioRevision,
+    dispatch,
+    guidance,
+    signals: (datasetVersion: string, decode: (text: string) => GeometryRecord[]) =>
+      options.fieldReports
+        ? options.fieldReports.signalsStore(datasetVersion, decode)
+        : createFailClosedEmptyStore<GeometryRecord[]>([]),
+    pendingSos: <T>() => createFailClosedEmptyStore<T | null>(null)
+  };
+}

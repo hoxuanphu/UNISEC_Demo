@@ -24,9 +24,15 @@ export function validateWorkspaceManifest(manifest: ScenarioManifest, packet: In
 }
 
 /** Commit a complete, validated packet/terrain pair to the UI in one operation. */
-export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '', authHeaders?: HeadersInit) {
+export async function loadWorkspaceDataset(
+  signal: AbortSignal,
+  apiBase = '',
+  authHeaders?: HeadersInit,
+  manifestUrlOverride?: string
+) {
   const configuration = await workspaceConfiguration(signal);
-  const useApiMode = !configuration.offline && (!!apiBase || configuration.dataSource === 'api');
+  const useApiMode =
+    !configuration.offline && (!!apiBase || !!manifestUrlOverride || configuration.dataSource === 'api');
   const effectiveApiBase = (apiBase || configuration.apiBaseUrl || '').replace(/\/$/, '');
   const resolveApiUrl = (url: string) =>
     useApiMode && effectiveApiBase && url.startsWith('/api/') ? `${effectiveApiBase}${url}` : url;
@@ -56,7 +62,7 @@ export async function loadWorkspaceDataset(signal: AbortSignal, apiBase = '', au
       ...(raw.residentPresence ? { residentPresence: resolveAsset(raw.residentPresence) } : {})
     };
   };
-  const manifestUrl = resolveApiUrl(configuration.manifestUrl);
+  const manifestUrl = resolveApiUrl(manifestUrlOverride ?? configuration.manifestUrl);
   const rawManifest = useApiMode
     ? await loadScenarioManifest(manifestUrl, signal, {
         allowApiAssets: true,

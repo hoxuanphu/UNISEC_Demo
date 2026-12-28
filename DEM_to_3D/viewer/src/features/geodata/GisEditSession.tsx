@@ -12,6 +12,7 @@ import type { ScenarioOverlay, ScenarioTarget } from './scenarioOverlay';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { useNotice } from '../../shared/hooks/useNotice';
 import { NoticeToast } from '../../shared/ui/NoticeToast';
+import { useRepositories } from '../../repositories/RepositoryContext';
 import './gis-edit-session.css';
 type DraftProps = {
   session: ReturnType<typeof useGeometrySession>;
@@ -44,6 +45,7 @@ export function GisEditSession({
   children: (props: DraftProps) => ReactNode;
 }): JSX.Element {
   const t = translator(locale);
+  const { connection, gis } = useRepositories();
   const [base, setBase] = useState(() => ({
     records: published.records,
     edits: edits?.edits ?? [],
@@ -140,7 +142,20 @@ export function GisEditSession({
       if (session.busy || session.error || !pending.edits.every(validEdit)) throw new Error('Invalid draft');
       const all = [...base.edits, ...pending.edits],
         version = base.packet?.datasetVersion ?? '';
-      await publishGisDraftAsync(version, base.records, base.edits, session.records, all);
+      if (connection.mode === 'api') {
+        if (!gis) throw new Error('GIS_UNAVAILABLE');
+        const result = await gis.publishDraft({
+          datasetVersion: version,
+          baseRecords: base.records,
+          baseEdits: base.edits,
+          records: session.records,
+          edits: all
+        });
+        if (result === 'conflict') throw new Error('GIS_CONFLICT');
+        if (result !== 'saved') throw new Error('GIS_PUBLISH_FAILED');
+      } else {
+        await publishGisDraftAsync(version, base.records, base.edits, session.records, all);
+      }
       published.accept(session.records);
       if (session.selectedId) published.select(session.selectedId);
       edits?.accept(all);

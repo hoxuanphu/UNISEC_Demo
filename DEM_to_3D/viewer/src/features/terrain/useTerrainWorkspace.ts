@@ -9,7 +9,13 @@ import type { LoadedModel, MapTerrain, TerrainData } from '../../types/terrain';
 import { loadWorkspaceDataset } from '../incident/loadWorkspaceDataset';
 import { DataRequestError } from '../../shared/http/readResponse';
 
-type Props = { mapMode: '2d' | '3d'; on3DUnavailable: () => void };
+type Props = {
+  mapMode: '2d' | '3d';
+  on3DUnavailable: () => void;
+  apiBaseUrl?: string;
+  manifestUrl?: string;
+  authHeaders?: HeadersInit;
+};
 const preparedDisplayExaggeration = 1.15;
 export type LoadFailure = { message: string; status?: number };
 const loadFailure = (reason: unknown): LoadFailure => ({
@@ -18,7 +24,7 @@ const loadFailure = (reason: unknown): LoadFailure => ({
 });
 
 /** Owns dataset loading and model resources. It does not choose panels or map tools. */
-export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
+export function useTerrainWorkspace({ mapMode, on3DUnavailable, apiBaseUrl, manifestUrl, authHeaders }: Props) {
   const [fieldDataset, setFieldDataset] = useState<FieldDataset>();
   const [packet, setPacket] = useState<IncidentPacket | null>(null);
   const [manifest, setManifest] = useState<ScenarioManifest | null>(null);
@@ -61,6 +67,12 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     };
   }, []);
 
+  const authHeaderValue =
+    authHeaders instanceof Headers
+      ? authHeaders.get('Authorization')
+      : Array.isArray(authHeaders)
+        ? authHeaders.find(([k]) => k.toLowerCase() === 'authorization')?.[1]
+        : (authHeaders as Record<string, string> | undefined)?.Authorization;
   useEffect(() => {
     const controller = new AbortController();
     importGeneration.current++;
@@ -69,7 +81,9 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
     setSnapshotReady(false);
     setGrids('loading');
     setGridFailure(null);
-    void loadWorkspaceDataset(controller.signal, import.meta.env.VITE_DEAR_API_BASE)
+    const effectiveApiBase = apiBaseUrl ?? import.meta.env.VITE_DEAR_API_BASE;
+    const effectiveHeaders = authHeaderValue ? { Authorization: authHeaderValue } : undefined;
+    void loadWorkspaceDataset(controller.signal, effectiveApiBase, effectiveHeaders, manifestUrl)
       .then((dataset) => {
         if (controller.signal.aborted) return;
         preparedTerrain.current = dataset.terrain;
@@ -111,7 +125,7 @@ export function useTerrainWorkspace({ mapMode, on3DUnavailable }: Props) {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, apiBaseUrl, manifestUrl, authHeaderValue]);
 
   useEffect(() => {
     if (mapMode !== '3d' || models.length || !defaultTerrain || !manifest) return;

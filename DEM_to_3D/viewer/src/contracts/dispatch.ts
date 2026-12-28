@@ -18,12 +18,39 @@ export type DispatchPhase = 'pending' | 'accepted' | 'declined' | 'contact' | 'h
 
 export const DISPATCH_PHASES: readonly DispatchPhase[] = ['pending', 'accepted', 'declined', 'contact', 'handover'];
 
+export type DispatchPhaseV2 =
+  'pending' | 'accepted' | 'declined' | 'en_route' | 'contact' | 'handover' | 'returning' | 'arrived';
+
+export const DISPATCH_PHASES_V2: readonly DispatchPhaseV2[] = [
+  'pending',
+  'accepted',
+  'declined',
+  'en_route',
+  'contact',
+  'handover',
+  'returning',
+  'arrived'
+];
+
+export type DispatchStatusV2 =
+  'active' | 'suspended' | 'recalling' | 'returning' | 'completed' | 'declined' | 'cancelled';
+
+export const DISPATCH_STATUSES_V2: readonly DispatchStatusV2[] = [
+  'active',
+  'suspended',
+  'recalling',
+  'returning',
+  'completed',
+  'declined',
+  'cancelled'
+];
+
 export type DispatchTerrainLeg = Omit<FootPath, 'points'> & { from: number; to: number };
 
 export type DispatchMode = 'foot' | 'vehicle';
 
 export type DispatchOrder = {
-  schema: 1;
+  schema: 1 | 2;
   id: string;
   at: number;
   target: DispatchTarget;
@@ -47,6 +74,54 @@ export type DispatchOrder = {
   /** Display name of the chosen rescue approach option. */
   routeLabel?: [string, string];
   recalledAt?: number;
+  /** Optional additive v2 fields populated by the authoritative API backend. */
+  serverId?: string;
+  version?: number;
+  hazardRevision?: number;
+  status?: DispatchStatusV2;
+  phaseV2?: DispatchPhaseV2;
+};
+
+export type DispatchLegV2 = {
+  sequenceNo: number;
+  kind: 'road' | 'terrain';
+  roadId: string | null;
+  fromIndex: number;
+  toIndex: number;
+  terrainMetrics?: Record<string, unknown>;
+};
+
+export type DispatchOptionV2 = {
+  id: string;
+  baseId: string;
+  mode: DispatchMode;
+  isPrimary: boolean;
+  direction: 'outbound' | 'return';
+  routeGeom: { type: 'LineString'; coordinates: number[][] };
+  checkedHazardRevision: number;
+  legs: DispatchLegV2[];
+};
+
+export type DispatchOrderV2 = {
+  id: string;
+  incidentId: string;
+  teamId: string;
+  revisionId: string;
+  networkVersion: string;
+  version: number;
+  baseId: string;
+  targetRef: string;
+  mode: DispatchMode;
+  phase: DispatchPhaseV2;
+  phaseAt: string;
+  status: DispatchStatusV2;
+  hazardRevision: number;
+  routeLabel: [string, string] | string[];
+  chosenOptionId: string | null;
+  gapM: number;
+  dispatchedAt: string;
+  recalledAt: string | null;
+  options: DispatchOptionV2[];
 };
 
 export const DISPATCH_TEAM_ID = 'CH-05';

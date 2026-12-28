@@ -31,5 +31,6 @@ export interface RepositoryConnection {
   readonly mode: RepositoryMode;
   status(): ConnectionState;
   sessionId(): string;
+  lastSyncedAt?(): number | null;
   subscribe(listener: () => void): () => void;
 }

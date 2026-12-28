@@ -14,11 +14,14 @@ export function useRepositoryConnection() {
   const { connection } = useRepositories();
   const status = useSyncExternalStore(connection.subscribe, connection.status);
   const sessionId = useSyncExternalStore(connection.subscribe, connection.sessionId);
+  const lastSyncedAt = useSyncExternalStore(connection.subscribe, () => connection.lastSyncedAt?.() ?? null);
   return {
     mode: connection.mode,
     isDrill: connection.mode === 'drill',
+    isApi: connection.mode === 'api',
     status,
-    online: connection.mode !== 'drill' || status === 'online',
-    sessionId
+    online: connection.mode === 'local' ? true : status === 'online',
+    sessionId,
+    lastSyncedAt
   };
 }

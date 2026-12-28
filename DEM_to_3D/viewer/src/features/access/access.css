@@ -92,6 +92,60 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.api-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.api-auth-tabs .button {
+  margin-top: 0;
+}
+.api-auth-error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--status-blocked, #c62828);
+  border-radius: var(--radius-control);
+  color: var(--status-blocked, #c62828);
+  background: var(--ws-tint);
+  font-size: 13px;
+}
+.api-auth-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--ws-muted);
+}
+.api-incident-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.api-incident-option {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-control);
+  background: var(--ws-raised);
+  color: var(--ws-text);
+  cursor: pointer;
+}
+.api-incident-option small {
+  color: var(--ws-muted);
+}
+.api-invite-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.api-auth-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  font-size: 13px;
+}
 @media (max-width: 600px) {
   .demo-signin {
     padding: 20px;

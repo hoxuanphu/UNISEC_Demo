@@ -22,18 +22,20 @@ export type RescueTeamShellProps = {
   scenarioEdits?: ScenarioEdit[];
   runtime: ReturnType<typeof useTerrainWorkspace> & { packet: IncidentPacket };
   gisBootstrap: GisBootstrap;
+  onSignOut?: () => void;
 };
 
 /**
- * Lightweight rescue-team field shell for active drill missions.
- * Mounts only live dispatch state, road barriers and incoming drill signals — never the coordinator chrome.
+ * Lightweight rescue-team field shell for active drill and API missions.
+ * Mounts only live dispatch state, road barriers and incoming field signals — never the coordinator chrome.
  */
 export function RescueTeamShell({
   locale,
   revision,
   scenarioEdits,
   runtime,
-  gisBootstrap
+  gisBootstrap,
+  onSignOut
 }: RescueTeamShellProps): JSX.Element {
   const { packet, manifest, fieldDataset } = runtime;
   const workspaceCrs = manifest?.crs ?? packet.crs;
@@ -67,5 +69,14 @@ export function RescueTeamShell({
     [network, signals.records, snapshot.hazards, presence, workspaceCrs]
   );
   const rescueDispatch = useRescueDispatch(scope, bases, barriers, journeyRoads);
-  return <DrillMission team locale={locale} mission={rescueDispatch} crs={workspaceCrs} />;
+  return (
+    <>
+      <DrillMission team locale={locale} mission={rescueDispatch} crs={workspaceCrs} />
+      {onSignOut && (
+        <button type="button" className="button" onClick={onSignOut}>
+          {locale === 'vi' ? 'Đăng xuất' : 'Sign out'}
+        </button>
+      )}
+    </>
+  );
 }

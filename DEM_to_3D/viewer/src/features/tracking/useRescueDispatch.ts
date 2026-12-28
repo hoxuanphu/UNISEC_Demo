@@ -39,7 +39,7 @@ export function useRescueDispatch(
   roads: RoadSegment[]
 ) {
   const { ops } = useRepositories();
-  const { isDrill, online } = useRepositoryConnection();
+  const { isDrill, isApi, online, lastSyncedAt } = useRepositoryConnection();
   const store = useMemo(
     () => ops.dispatch.store(scope, makeDispatchDecoder(roads, bases, barriers)),
     [ops, scope, roads, bases, barriers]
@@ -78,6 +78,7 @@ export function useRescueDispatch(
     next: DispatchOrder | null,
     alternatives: DispatchOrder[] = []
   ): Promise<'ok' | 'busy' | 'no-route' | 'storage-error'> => {
+    if (isApi && !online) return 'storage-error';
     if (!scope || !next) return 'no-route';
     const checked = restoreDispatch(
       isDrill ? { ...next, phase: 'pending', phaseAt: Date.now(), alternatives } : next,
@@ -91,24 +92,30 @@ export function useRescueDispatch(
       return dispatchBusy(store.snapshot().value, roads, Date.now(), barriers) ? 'busy' : 'no-route';
     return saved === 'saved' && store.snapshot().value?.id === next.id ? 'ok' : 'storage-error';
   };
-  const respond = (phase: NonNullable<DispatchOrder['phase']>, choiceId?: string) =>
-    store.update((latest) => {
+  const respond = (phase: NonNullable<DispatchOrder['phase']>, choiceId?: string) => {
+    if (isApi && !online) return Promise.resolve('failed' as SaveResult);
+    return store.update((latest) => {
       const now = Date.now();
       return applyDispatchPhase(latest, order?.id, order?.phase, phase, now, roads, bases, barriers, {
         choiceId,
         arrived: latest ? dispatchPosition(latest, roads, now, barriers)?.remainingM === 0 : false
       });
     });
+  };
   /** Refused when another window has replaced the order shown here. */
-  const recall = async (): Promise<SaveResult> =>
-    order && !order.recalledAt
+  const recall = async (): Promise<SaveResult> => {
+    if (isApi && !online) return 'failed';
+    return order && !order.recalledAt
       ? store.update((latest) => recallDispatchOrder(latest, order.id, order.phase, Date.now()))
       : 'refused';
+  };
   // Reread on every feed tick, so a recalled team becomes available as soon as it is back.
   const busy = useSyncExternalStore(feed?.subscribe ?? emptySubscribe, () =>
     scope ? dispatchBusy(order, roads, Date.now(), barriers) : false
   );
   const closeInvalid = () => (store.snapshot().error ? store.clear() : Promise.resolve('refused' as const));
+  const conflict = isApi ? (ops.dispatch.lastConflict?.() ?? null) : null;
+  const effectiveSyncedAt = isApi ? (ops.dispatch.lastSyncedAt?.() ?? lastSyncedAt) : lastSyncedAt;
   return {
     recall,
     order,
@@ -118,6 +125,8 @@ export function useRescueDispatch(
     feed: feed as LocationFeed | null,
     invalid,
     closeInvalid,
-    dispatchCustom
+    dispatchCustom,
+    lastSyncedAt: effectiveSyncedAt,
+    conflict
   };
 }

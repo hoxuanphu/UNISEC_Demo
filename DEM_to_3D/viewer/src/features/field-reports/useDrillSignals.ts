@@ -89,28 +89,30 @@ export function mergeDrillSignals(
   return [...localRecords, ...incoming];
 }
 
+function extractMediaIds(record: GeometryRecord): string[] {
+  const observation = observationOf(record);
+  if (!observation) return [];
+  const ids: string[] = [];
+  for (const photo of observation.photos ?? []) {
+    if (photo?.id) ids.push(photo.id);
+  }
+  if (observation.voice?.id) ids.push(observation.voice.id);
+  return ids;
+}
+
 export function useDrillSignals(version: string, records: GeometryRecord[], coordinator = false, owner = '') {
-  const { ops, connection } = useRepositories();
-  const { isDrill, online, sessionId: session } = useRepositoryConnection();
-  const store = useMemo(() => ops.signals(version, decodeSignals), [ops, version]);
+  const { ops, connection, fieldReports } = useRepositories();
+  const { isDrill, isApi, online, sessionId: session } = useRepositoryConnection();
+  const isLive = isDrill || isApi;
+  const store = useMemo(
+    () =>
+      isApi && fieldReports ? fieldReports.signalsStore(version, decodeSignals) : ops.signals(version, decodeSignals),
+    [isApi, fieldReports, ops, version]
+  );
   const { value } = useRecord(store);
   const combined = useMemo(
-    () => (isDrill ? mergeDrillSignals(records, value, coordinator, owner) : records),
-    [isDrill, records, value, coordinator, owner]
-  );
-
-  const send = useCallback(
-    async (record: GeometryRecord, expectedSessionId?: string) => {
-      if (!isDrill) return 'refused' as const;
-      if (expectedSessionId && connection.sessionId() !== expectedSessionId) return 'refused' as const;
-      const brief = stripMediaForDrill(record);
-      if (!brief) return 'refused' as const;
-      return store.update(
-        (current) => (current.some((r) => r.id === record.id) ? current : [...current, brief].slice(-200)),
-        expectedSessionId ? { expectedSessionId } : undefined
-      );
-    },
-    [isDrill, connection, store]
+    () => (isLive ? mergeDrillSignals(records, value, coordinator, owner) : records),
+    [isLive, records, value, coordinator, owner]
   );
 
   const legacyPendingStore = useMemo(
@@ -140,26 +142,28 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   const [outboxError, setOutboxError] = useState(false);
 
   const refreshOutbox = useCallback(async () => {
-    if (!isDrill || !owner || !version) {
+    if (!isLive || !owner || !version) {
       setPendingItems([]);
       return;
     }
     try {
-      const items = await getOutbox().list(version, owner);
+      const items =
+        isApi && fieldReports ? await fieldReports.listOutbox(version, owner) : await getOutbox().list(version, owner);
       setPendingItems(items);
       setOutboxError(false);
     } catch {
       setOutboxError(true);
     }
-  }, [isDrill, owner, version, getOutbox]);
+  }, [isLive, isApi, fieldReports, owner, version, getOutbox]);
 
   useEffect(() => {
-    if (!isDrill || !owner || !version) {
+    if (!isLive || !owner || !version) {
       setPendingItems([]);
       return;
     }
     let active = true;
-    void migrateLegacyPendingSos({ incidentVersion: version, ownerId: owner })
+    const init = isDrill ? migrateLegacyPendingSos({ incidentVersion: version, ownerId: owner }) : Promise.resolve(0);
+    void init
       .then(() => (active ? refreshOutbox() : undefined))
       .catch(() => {
         if (active) setOutboxError(true);
@@ -171,7 +175,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       active = false;
       unsubscribe();
     };
-  }, [isDrill, owner, version, refreshOutbox, getOutbox]);
+  }, [isLive, isDrill, owner, version, refreshOutbox, getOutbox]);
 
   const staleItems = useMemo(
     () => (session ? pendingItems.filter((item) => item.sessionId !== session) : []),
@@ -185,19 +189,47 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   const queue = useCallback(
     async (report: GeometryRecord): Promise<QueuedMutationResult> => {
       if (!session || !owner) return 'refused';
-      const result = await getOutbox().enqueue({
+      const mediaIds = isApi ? extractMediaIds(report) : [];
+      const payload = {
         id: report.id,
         idempotencyKey: `report:${report.id}`,
         incidentVersion: version,
         ownerId: owner,
         sessionId: session,
         createdAt: new Date().toISOString(),
-        record: report
-      });
+        record: report,
+        ...(mediaIds.length ? { mediaIds } : {})
+      };
+      const result =
+        isApi && fieldReports ? await fieldReports.enqueueReport(payload) : await getOutbox().enqueue(payload);
       await refreshOutbox();
       return result;
     },
-    [session, owner, version, refreshOutbox, getOutbox]
+    [isApi, fieldReports, session, owner, version, refreshOutbox, getOutbox]
+  );
+
+  const send = useCallback(
+    async (record: GeometryRecord, expectedSessionId?: string) => {
+      if (!isLive) return 'refused' as const;
+      if (expectedSessionId && connection.sessionId() !== expectedSessionId) return 'refused' as const;
+      if (isApi && fieldReports) {
+        const queued = await queue(record);
+        if (queued !== 'queued' && queued !== 'saved') return 'failed' as const;
+        if (!online || !owner || !connection.sessionId()) return 'failed' as const;
+        const summary = await fieldReports.flushOutbox(version, owner, connection.sessionId());
+        await refreshOutbox();
+        if (summary.synced.includes(record.id)) return 'saved' as const;
+        return 'failed' as const;
+      }
+      if (!isDrill) return 'refused' as const;
+      const brief = stripMediaForDrill(record);
+      if (!brief) return 'refused' as const;
+      return store.update(
+        (current) => (current.some((r) => r.id === record.id) ? current : [...current, brief].slice(-200)),
+        expectedSessionId ? { expectedSessionId } : undefined
+      );
+    },
+    [isLive, isApi, isDrill, fieldReports, online, owner, version, connection, store, queue, refreshOutbox]
   );
 
   const discardStale = useCallback(async () => {
@@ -224,27 +256,30 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
   );
 
   useEffect(() => {
-    if (!isDrill || !online || !owner || !session || !activePending.length) return;
+    if (!isLive || !online || !owner || !session || !activePending.length) return;
     let stopped = false;
     let timer: number | undefined;
     const retry = async () => {
       if (stopped || connection.sessionId() !== session) return;
-      const summary = await getOutbox().flush(
-        version,
-        owner,
-        () => connection.sessionId(),
-        {
-          async send(payload) {
-            if (stopped || connection.sessionId() !== payload.sessionId) return { status: 'refused' };
-            const status = await send(payload.record, payload.sessionId);
-            return { status };
-          }
-        },
-        {
-          getActiveOwnerId: () => owner,
-          getActiveIncidentVersion: () => version
-        }
-      );
+      const summary =
+        isApi && fieldReports
+          ? await fieldReports.flushOutbox(version, owner, session)
+          : await getOutbox().flush(
+              version,
+              owner,
+              () => connection.sessionId(),
+              {
+                async send(payload) {
+                  if (stopped || connection.sessionId() !== payload.sessionId) return { status: 'refused' };
+                  const status = await send(payload.record, payload.sessionId);
+                  return { status };
+                }
+              },
+              {
+                getActiveOwnerId: () => owner,
+                getActiveIncidentVersion: () => version
+              }
+            );
       if (stopped) return;
       await refreshOutbox();
       const nextDelay = computeOutboxRetryDelayMs(summary, Date.now());
@@ -257,7 +292,20 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       stopped = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [isDrill, online, owner, session, activePending.length, version, send, connection, refreshOutbox, getOutbox]);
+  }, [
+    isLive,
+    isApi,
+    fieldReports,
+    online,
+    owner,
+    session,
+    activePending.length,
+    version,
+    send,
+    connection,
+    refreshOutbox,
+    getOutbox
+  ]);
 
   const pending = pendingItems[0] ?? null;
   const previousSession = staleItems.length > 0;

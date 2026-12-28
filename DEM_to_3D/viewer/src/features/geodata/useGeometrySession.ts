@@ -26,6 +26,7 @@ import { geometryHistory } from './geometryEditing';
 import { annotateRecord, type FieldObservation } from '../observations/model';
 
 import { removeWithFieldAreas, fieldAreaOf } from '../observations/fieldAreas';
+import { useRepositories } from '../../repositories/RepositoryContext';
 
 export function useGeometrySession(
   options: {
@@ -37,6 +38,8 @@ export function useGeometrySession(
     bootstrap?: GisBootstrap;
   } = {}
 ) {
+  const { connection, gis } = useRepositories();
+  const isApi = connection.mode === 'api';
   const [initial] = useState(() => options.initialRecords ?? options.bootstrap?.records ?? []);
   const [ready, setReady] = useState(Boolean(options.draft || options.bootstrap));
   const synced = useRef(initial);
@@ -47,7 +50,12 @@ export function useGeometrySession(
     const base = synced.current;
     synced.current = next;
     pending.current++;
-    void writePublishedRecordsAsync(next, base)
+    const savePromise = isApi
+      ? gis
+        ? gis.saveRecords(next, base)
+        : Promise.reject(new GeometryError('storage'))
+      : writePublishedRecordsAsync(next, base);
+    void savePromise
       .then((committed) => {
         if (!alive.current || synced.current !== next) return;
         synced.current = committed;
@@ -63,7 +71,11 @@ export function useGeometrySession(
         setError(new GeometryError('storage'));
         // Show what is really stored; an unsaved change must not look saved until the next reload.
         if (synced.current !== next) return;
-        const stored = await readPublishedGisAsync().catch(() => null);
+        const stored = isApi
+          ? gis
+            ? await gis.read().catch(() => null)
+            : null
+          : await readPublishedGisAsync().catch(() => null);
         if (!stored || !alive.current || synced.current !== next) return;
         synced.current = stored.records;
         latest.current = stored.records;
@@ -146,12 +158,52 @@ export function useGeometrySession(
       setSelectedId((id) => (nextRecords.some((record) => record.id === id) ? id : null));
       setHistoryVersion((value) => value + 1);
     };
-    const reload = () =>
+    const reload = () => {
+      if (isApi) {
+        if (!gis) {
+          if (active) setError(new GeometryError('storage'));
+          return;
+        }
+        void gis
+          .read()
+          .then((snapshot) => applySnapshot(snapshot.records))
+          .catch(() => {
+            if (active) setError(new GeometryError('storage'));
+          });
+        return;
+      }
       void readPublishedGisAsync()
         .then((snapshot) => applySnapshot(snapshot.records))
         .catch(() => {
           if (active) setError(new GeometryError('storage'));
         });
+    };
+    if (isApi) {
+      if (!gis) {
+        setError(new GeometryError('storage'));
+        setReady(true);
+        return () => {
+          active = false;
+        };
+      }
+      void gis
+        .read()
+        .then((snapshot) => {
+          if (!active) return;
+          applySnapshot(snapshot.records);
+          setReady(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setError(new GeometryError('storage'));
+          setReady(true);
+        });
+      const unsubscribeApi = gis.subscribe(reload);
+      return () => {
+        active = false;
+        unsubscribeApi();
+      };
+    }
     void loadGisBootstrap(options.prepared).then((loaded) => {
       if (!active) return;
       applySnapshot(loaded.records);
@@ -168,7 +220,7 @@ export function useGeometrySession(
       unsubscribeBroadcast();
       window.removeEventListener('storage', sync);
     };
-  }, [options.draft, options.prepared]);
+  }, [options.draft, options.prepared, isApi, gis]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -190,7 +242,13 @@ export function useGeometrySession(
     validateGeometryStorageBudget(next);
     pending.current++;
     try {
-      const committed = await writePublishedRecordsAsync(next, base);
+      const committed = isApi
+        ? gis
+          ? await gis.saveRecords(next, base)
+          : (() => {
+              throw new GeometryError('storage');
+            })()
+        : await writePublishedRecordsAsync(next, base);
       if (!alive.current) return false;
       synced.current = committed;
       commit(committed);
