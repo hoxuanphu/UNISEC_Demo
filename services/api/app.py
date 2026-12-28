@@ -11,6 +11,7 @@ from services.api.auth.tokens import AuthenticationError
 from services.api.config import ApiSettings, load_settings
 from services.api.routers.admin import router as admin_router
 from services.api.routers.auth import router as auth_router
+from services.api.routers.gis import router as gis_router
 from services.api.routers.incidents import router as incidents_router
 from services.api.routers.media import router as media_router
 from services.api.routers.reports import router as reports_router
@@ -121,6 +122,7 @@ def create_app(
     app.include_router(incidents_router)
     app.include_router(media_router)
     app.include_router(reports_router)
+    app.include_router(gis_router)
 
     if resolved_settings.serve_static and resolved_settings.static_dir.is_dir():
         static_root = resolved_settings.static_dir.resolve()
