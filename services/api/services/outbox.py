@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from services.api.auth.rbac import IncidentActor
+from services.api.auth.rbac import Actor, IncidentActor, check_incident_permission
 from services.api.auth.tokens import format_utc, utc_now
 from services.api.storage.base import DatabaseTransaction, StorageBackend
 
@@ -35,6 +36,7 @@ _RESCUE_TEAM_PUBLIC_EVENTS = frozenset(
         "landslide.deleted",
     }
 )
+_HAZARD_INTERNAL_FIELDS = frozenset({"suspendedOrderIds", "actorId"})
 
 
 @dataclass(frozen=True)
@@ -97,12 +99,20 @@ def append_event(
     )
 
 
+def _has_full_dispatch_scope(actor: IncidentActor) -> bool:
+    return (
+        actor.has_role("admin")
+        or actor.has_role("coordinator")
+        or actor.has_permission("dispatch:read")
+    )
+
+
 def event_visible_to_actor(event: OutboxEvent, actor: IncidentActor) -> bool:
     """Enforce incident-scoped RBAC/team/ownership filtering for SSE outbox events."""
     if event.incident_id != actor.incident_id:
         return False
 
-    if actor.has_role("admin") or actor.has_role("coordinator") or actor.has_permission("dispatch:read"):
+    if _has_full_dispatch_scope(actor):
         return True
 
     etype = event.event_type
@@ -132,6 +142,25 @@ def event_visible_to_actor(event: OutboxEvent, actor: IncidentActor) -> bool:
     return False
 
 
+def project_event_for_actor(event: OutboxEvent, actor: IncidentActor) -> OutboxEvent:
+    """Strip internal coordinator-only fields from shared events for non-coordinator actors."""
+    if event.event_type == "hazard.updated" and not _has_full_dispatch_scope(actor):
+        redacted = {
+            key: value
+            for key, value in event.payload.items()
+            if key not in _HAZARD_INTERNAL_FIELDS
+        }
+        return OutboxEvent(
+            event_id=event.event_id,
+            incident_id=event.incident_id,
+            cursor=event.cursor,
+            event_type=event.event_type,
+            payload=redacted,
+            published_at=event.published_at,
+        )
+    return event
+
+
 def _row_to_event(row: Any) -> OutboxEvent:
     try:
         parsed = json.loads(row["payload"])
@@ -149,30 +178,85 @@ def _row_to_event(row: Any) -> OutboxEvent:
     )
 
 
+class OutboxSubscription:
+    """Eagerly registered wake-signal handle for DB-ordered SSE draining.
+
+    Waiting on `wait()` uses a coalescing maxsize=1 queue so heartbeat timeouts
+    only cancel the wait coroutine and never tear down the subscription.
+    """
+
+    def __init__(self, broker: OutboxBroker, incident_id: str) -> None:
+        self._broker = broker
+        self._incident_id = incident_id
+        self._loop = asyncio.get_running_loop()
+        self._queue: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+        self._closed = False
+
+    def signal(self) -> None:
+        if self._closed or self._loop.is_closed():
+            return
+        try:
+            self._loop.call_soon_threadsafe(self._set_nowait)
+        except RuntimeError:
+            pass
+
+    def _set_nowait(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._queue.put_nowait(None)
+        except asyncio.QueueFull:
+            # A wake signal is already queued; next DB drain fetches all newer cursors.
+            pass
+
+    async def wait(self) -> None:
+        await self._queue.get()
+
+    def close(self) -> None:
+        self._closed = True
+        self._broker._remove_subscription(self._incident_id, self)
+
+
 class OutboxBroker:
-    """In-process post-commit fan-out broker paired with DB-backed cursor replay."""
+    """In-process post-commit wake broker paired with DB-backed cursor replay."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._subscribers: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[OutboxEvent]]]] = {}
+        self._subscriptions: dict[str, set[OutboxSubscription]] = {}
+
+    def _remove_subscription(self, incident_id: str, sub: OutboxSubscription) -> None:
+        with self._lock:
+            bucket = self._subscriptions.get(incident_id)
+            if bucket is not None:
+                bucket.discard(sub)
+                if not bucket:
+                    self._subscriptions.pop(incident_id, None)
+
+    @contextmanager
+    def open_subscription(self, incident_id: str) -> Iterator[OutboxSubscription]:
+        """Synchronously register a wake subscription before initial DB replay."""
+        sub = OutboxSubscription(self, incident_id)
+        with self._lock:
+            self._subscriptions.setdefault(incident_id, set()).add(sub)
+        try:
+            yield sub
+        finally:
+            sub.close()
 
     def notify_after_commit(self, events: Sequence[OutboxEvent]) -> None:
-        """Deliver committed outbox events to live asyncio subscribers.
+        """Wake live subscribers after the DB write transaction commits cleanly.
 
-        Callers MUST invoke this only after the write transaction commits cleanly.
+        Subscribers always drain persisted rows in `ORDER BY cursor ASC` rather
+        than trusting notification arrival order.
         """
         if not events:
             return
-        for event in events:
+        incident_ids = {event.incident_id for event in events}
+        for incident_id in incident_ids:
             with self._lock:
-                targets = list(self._subscribers.get(event.incident_id, ()))
-            for loop, queue in targets:
-                if loop.is_closed():
-                    continue
-                try:
-                    loop.call_soon_threadsafe(queue.put_nowait, event)
-                except RuntimeError:
-                    pass
+                targets = list(self._subscriptions.get(incident_id, ()))
+            for sub in targets:
+                sub.signal()
 
     def replay_after_cursor(
         self,
@@ -181,7 +265,7 @@ class OutboxBroker:
         after_cursor: int,
         actor: IncidentActor,
     ) -> list[OutboxEvent]:
-        """Load persisted events strictly newer than after_cursor and filter for actor."""
+        """Load persisted events strictly newer than after_cursor, filter and project for actor."""
         if after_cursor < 0:
             after_cursor = 0
         with storage.read() as tx:
@@ -195,23 +279,43 @@ class OutboxBroker:
                 (incident_id, after_cursor),
             )
         events = [_row_to_event(row) for row in rows]
-        return [evt for evt in events if event_visible_to_actor(evt, actor)]
+        return [
+            project_event_for_actor(evt, actor)
+            for evt in events
+            if event_visible_to_actor(evt, actor)
+        ]
 
-    async def subscribe(self, incident_id: str) -> AsyncIterator[OutboxEvent]:
-        """Async generator yielding live committed events for an incident."""
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[OutboxEvent] = asyncio.Queue()
-        entry = (loop, queue)
-        with self._lock:
-            self._subscribers.setdefault(incident_id, set()).add(entry)
-        try:
-            while True:
-                event = await queue.get()
-                yield event
-        finally:
-            with self._lock:
-                bucket = self._subscribers.get(incident_id)
-                if bucket is not None:
-                    bucket.discard(entry)
-                    if not bucket:
-                        self._subscribers.pop(incident_id, None)
+    def drain_after_cursor(
+        self,
+        storage: StorageBackend,
+        incident_id: str,
+        after_cursor: int,
+        user: Actor,
+    ) -> tuple[list[OutboxEvent], int]:
+        """Re-verify incident:read, drain rows strictly in cursor order, and project for actor.
+
+        Returns `(visible_events, highest_seen_cursor)`. Raises `ForbiddenError` or
+        `NotFoundError` if the caller's membership or `incident:read` permission was revoked.
+        """
+        if after_cursor < 0:
+            after_cursor = 0
+        with storage.read() as tx:
+            fresh_actor = check_incident_permission(tx, user, incident_id, "incident:read")
+            rows = tx.fetchall(
+                """
+                SELECT event_id, incident_id, cursor, event_type, payload, published_at
+                FROM outbox_events
+                WHERE incident_id = ? AND cursor > ?
+                ORDER BY cursor ASC
+                """,
+                (incident_id, after_cursor),
+            )
+        if not rows:
+            return [], after_cursor
+        highest_cursor = int(rows[-1]["cursor"])
+        visible: list[OutboxEvent] = []
+        for row in rows:
+            evt = _row_to_event(row)
+            if event_visible_to_actor(evt, fresh_actor):
+                visible.append(project_event_for_actor(evt, fresh_actor))
+        return visible, highest_cursor

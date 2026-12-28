@@ -736,6 +736,11 @@ class DispatchService:
         actor: Actor | IncidentActor,
         payload: dict[str, Any],
     ) -> tuple[dict[str, Any], bool]:
+        user = _unwrap_actor(actor)
+        # Pre-check authorization before parsing options or loading DEM files from disk.
+        with self._storage.read() as tx:
+            check_incident_permission(tx, user, incident_id, "dispatch:issue")
+
         if not isinstance(payload, dict):
             raise ValidationError("payload must be a JSON object")
 
@@ -783,7 +788,6 @@ class DispatchService:
         if _options_have_terrain(options):
             grid = _load_incident_dem_grid(self._storage, incident_id, self._media)
 
-        user = _unwrap_actor(actor)
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
             check_incident_permission(tx, user, incident_id, "dispatch:issue")
@@ -960,27 +964,39 @@ class DispatchService:
         choice_id: str | None = None,
         return_options: list[dict[str, Any]] | None = None,
         ready_confirmed: bool = False,
+        confirm_resumed: bool = False,
         reason: str | None = None,
     ) -> dict[str, Any]:
+        user = _unwrap_actor(actor)
+        # Pre-check authorization before parsing options or loading DEM files from disk.
+        with self._storage.read() as tx:
+            pre_row = tx.fetchone(
+                "SELECT incident_id, team_id, base_id, chosen_option_id FROM dispatch_orders WHERE id = ?",
+                (order_id,),
+            )
+            if pre_row is None:
+                raise NotFoundError(f"Dispatch order {order_id!r} not found")
+            pre_incident_id = str(pre_row["incident_id"])
+            pre_team_id = str(pre_row["team_id"])
+            pre_actor = resolve_incident_actor(tx, user, pre_incident_id)
+            can_pre_assigned = (
+                pre_actor.has_permission("dispatch:update_assigned")
+                and pre_team_id in pre_actor.team_ids
+            )
+            if not (can_pre_assigned or pre_actor.has_permission("dispatch:update")):
+                raise ForbiddenError("Not authorized to update this dispatch order")
+
         if phase not in _VALID_PHASES:
             raise ValidationError(f"Invalid dispatch phase: {phase!r}")
         expected_ver = _require_strict_pos_int(if_version, "ifVersion")
         expected_hr = _require_strict_pos_int(expected_hazard_revision, "expectedHazardRevision")
         if not isinstance(ready_confirmed, bool):
             raise ValidationError("readyConfirmed must be a boolean")
+        if not isinstance(confirm_resumed, bool):
+            raise ValidationError("confirmResumed must be a boolean")
         clean_choice_id = _optional_str(choice_id, "choiceId", max_chars=128)
         clean_reason = _optional_str(reason, "reason")
 
-        # Read incident_id and whether terrain validation is needed outside storage.write().
-        with self._storage.read() as tx:
-            pre_row = tx.fetchone(
-                "SELECT incident_id, base_id, chosen_option_id FROM dispatch_orders WHERE id = ?",
-                (order_id,),
-            )
-        if pre_row is None:
-            raise NotFoundError(f"Dispatch order {order_id!r} not found")
-
-        pre_incident_id = str(pre_row["incident_id"])
         pre_base_id = str(pre_row["base_id"])
         normalized_return_opts: list[dict[str, Any]] | None = None
         if return_options is not None:
@@ -1001,7 +1017,6 @@ class DispatchService:
             elif phase == "returning" and self._existing_order_has_terrain(order_id):
                 grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
 
-        user = _unwrap_actor(actor)
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
             order_ref = tx.fetchone(
@@ -1089,6 +1104,38 @@ class DispatchService:
 
             existing_opts = _fetch_options_with_legs(tx, [order_id]).get(order_id, [])
             opts_by_id = {opt["id"]: opt for opt in existing_opts}
+
+            # Blueprint §4: after coordinator resumes a suspended order, the team must
+            # confirm the resumed option before advancing forward on the outbound path.
+            latest_ev = tx.fetchone(
+                """
+                SELECT event_type
+                FROM dispatch_events
+                WHERE order_id = ?
+                ORDER BY order_version DESC
+                LIMIT 1
+                """,
+                (order_id,),
+            )
+            needs_resume_confirm = latest_ev is not None and latest_ev["event_type"] == "resumed"
+            if needs_resume_confirm and (cur_phase, phase) in (
+                ("accepted", "en_route"),
+                ("en_route", "contact"),
+                ("contact", "handover"),
+            ):
+                confirmed = confirm_resumed or (
+                    clean_choice_id is not None and clean_choice_id == cur_chosen_id
+                )
+                if not confirmed:
+                    raise ConflictError(
+                        code="resume_confirmation_required",
+                        detail=(
+                            "Order was resumed after hazard suspension; confirm the resumed "
+                            "option via choiceId or confirmResumed=true before advancing"
+                        ),
+                        current_version=current_version,
+                        current_hazard_revision=current_hr,
+                    )
 
             if cur_phase == "pending" and phase == "accepted":
                 if cur_status != "active":
@@ -1180,8 +1227,14 @@ class DispatchService:
                         current_hazard_revision=current_hr,
                     )
 
-            elif cur_phase in ("handover", "contact", "en_route", "accepted") and phase == "returning":
-                if cur_status not in ("active", "recalling"):
+            elif (
+                cur_phase in ("handover", "contact", "en_route", "accepted", "returning")
+                and phase == "returning"
+            ):
+                allowed_statuses = (
+                    ("returning", "recalling") if cur_phase == "returning" else ("active", "recalling")
+                )
+                if cur_status not in allowed_statuses:
                     raise ConflictError(
                         code="invalid_phase_transition",
                         detail=f"Cannot transition to returning in status {cur_status!r}",
@@ -1483,25 +1536,32 @@ class DispatchService:
         options: list[dict[str, Any]],
         reason: str | None = None,
     ) -> dict[str, Any]:
+        user = _unwrap_actor(actor)
+        # Pre-check authorization before parsing options or loading DEM files from disk.
+        with self._storage.read() as tx:
+            pre_row = tx.fetchone(
+                "SELECT incident_id, base_id, phase FROM dispatch_orders WHERE id = ?",
+                (order_id,),
+            )
+            if pre_row is None:
+                raise NotFoundError(f"Dispatch order {order_id!r} not found")
+            pre_incident_id = str(pre_row["incident_id"])
+            check_incident_permission(tx, user, pre_incident_id, "dispatch:issue")
+
         expected_ver = _require_strict_pos_int(if_version, "ifVersion")
         expected_hr = _require_strict_pos_int(expected_hazard_revision, "expectedHazardRevision")
         clean_reason = _optional_str(reason, "reason")
-
-        with self._storage.read() as tx:
-            pre_row = tx.fetchone(
-                "SELECT incident_id, base_id FROM dispatch_orders WHERE id = ?",
-                (order_id,),
-            )
-        if pre_row is None:
-            raise NotFoundError(f"Dispatch order {order_id!r} not found")
-        pre_incident_id = str(pre_row["incident_id"])
-        norm_options = _normalize_options(options, default_base_id=str(pre_row["base_id"]))
+        forced_dir = "return" if str(pre_row["phase"]) in ("returning", "arrived") else None
+        norm_options = _normalize_options(
+            options,
+            default_base_id=str(pre_row["base_id"]),
+            forced_direction=forced_dir,
+        )
 
         grid: ElevationGrid | None = None
         if _options_have_terrain(norm_options):
             grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
 
-        user = _unwrap_actor(actor)
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
             ref = tx.fetchone(
@@ -1573,15 +1633,25 @@ class DispatchService:
             now_iso = format_utc(utc_now())
             new_version = current_version + 1
             cur_phase = str(row["phase"])
+            # Preserve return occupancy when resuming an order suspended during return/arrival.
+            restored_status = "returning" if cur_phase in ("returning", "arrived") else "active"
 
             upd = tx.execute(
                 """
                 UPDATE dispatch_orders
-                SET status = 'active', hazard_revision = ?, version = ?,
+                SET status = ?, hazard_revision = ?, version = ?,
                     chosen_option_id = ?, mode = ?
                 WHERE id = ? AND version = ?
                 """,
-                (current_hr, new_version, primary_opt_id, primary_opt["mode"], order_id, current_version),
+                (
+                    restored_status,
+                    current_hr,
+                    new_version,
+                    primary_opt_id,
+                    primary_opt["mode"],
+                    order_id,
+                    current_version,
+                ),
             )
             if upd.rowcount != 1:
                 raise ConflictError(

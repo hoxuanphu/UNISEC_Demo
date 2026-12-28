@@ -48,7 +48,7 @@ class IssueDispatchOrderRequest(BaseModel):
     mode: str | None = None
     routeLabel: list[str] | str | None = None
     gapM: float = 0.0
-    options: list[DispatchOptionInput]
+    options: list[dict[str, Any]]
 
 
 class UpdatePhaseRequest(BaseModel):
@@ -56,8 +56,9 @@ class UpdatePhaseRequest(BaseModel):
     ifVersion: StrictInt
     expectedHazardRevision: StrictInt
     choiceId: str | None = None
-    returnOptions: list[DispatchOptionInput] | None = None
+    returnOptions: list[dict[str, Any]] | None = None
     readyConfirmed: bool = False
+    confirmResumed: bool = False
     reason: str | None = None
 
 
@@ -70,7 +71,7 @@ class RecallOrderRequest(BaseModel):
 class ResumeOrderRequest(BaseModel):
     ifVersion: StrictInt
     expectedHazardRevision: StrictInt
-    options: list[DispatchOptionInput]
+    options: list[dict[str, Any]]
     reason: str | None = None
 
 
@@ -149,12 +150,9 @@ def update_dispatch_order_phase(
         if_version=body.ifVersion,
         expected_hazard_revision=body.expectedHazardRevision,
         choice_id=body.choiceId,
-        return_options=(
-            [opt.model_dump() for opt in body.returnOptions]
-            if body.returnOptions is not None
-            else None
-        ),
+        return_options=body.returnOptions,
         ready_confirmed=body.readyConfirmed,
+        confirm_resumed=body.confirmResumed,
         reason=body.reason,
     )
 
@@ -187,7 +185,7 @@ def resume_dispatch_order(
         actor=actor,
         if_version=body.ifVersion,
         expected_hazard_revision=body.expectedHazardRevision,
-        options=[opt.model_dump() for opt in body.options],
+        options=body.options,
         reason=body.reason,
     )
 

@@ -678,37 +678,413 @@ def test_work_events_guidance_and_rollback_emits_zero_live_sse(
     assert "guidance.updated" not in ev_res2 and "submission.reviewed" not in ev_res2
     assert "work.created" not in ev_res1 and "submission.created" not in ev_res1
 
-    # Live OutboxBroker check: rollback emits ZERO events; commit emits dispatch.issued
+    # Live OutboxBroker check: rollback emits ZERO wake signals; commit wakes subscriber and drains dispatch.issued
     broker = app.state.outbox_broker
     received: list[str] = []
 
     async def _exercise_live() -> None:
-        gen = broker.subscribe(inc_id)
-        task = asyncio.create_task(anext(gen))
-        await asyncio.sleep(0.02)
+        with storage.read() as tx:
+            start_cursor = int(
+                tx.fetchone(
+                    "SELECT COALESCE(MAX(cursor), 0) AS cur FROM outbox_events WHERE incident_id = ?",
+                    (inc_id,),
+                )["cur"]
+            )
+        with broker.open_subscription(inc_id) as sub:
+            task = asyncio.create_task(sub.wait())
+            await asyncio.sleep(0.02)
 
-        # Rollback: stale expectedHazardRevision -> must emit NOTHING
-        bad = await asyncio.to_thread(
-            api_client.post,
-            f"/api/v1/incidents/{inc_id}/dispatch-orders",
-            headers=coord_h,
-            json=seeded_accounts["valid_dispatch_payload"]("rollback-ev", expected_hazard_revision=999),
-        )
-        assert bad.status_code == 409
-        await asyncio.sleep(0.05)
-        assert not task.done()
+            # Rollback: stale expectedHazardRevision -> must emit NOTHING
+            bad = await asyncio.to_thread(
+                api_client.post,
+                f"/api/v1/incidents/{inc_id}/dispatch-orders",
+                headers=coord_h,
+                json=seeded_accounts["valid_dispatch_payload"]("rollback-ev", expected_hazard_revision=999),
+            )
+            assert bad.status_code == 409
+            await asyncio.sleep(0.05)
+            assert not task.done()
 
-        # Commit: valid dispatch -> must deliver dispatch.issued
-        ok = await asyncio.to_thread(
-            api_client.post,
-            f"/api/v1/incidents/{inc_id}/dispatch-orders",
-            headers=coord_h,
-            json=seeded_accounts["valid_dispatch_payload"]("live-ok-ev"),
-        )
-        assert ok.status_code == 201
-        evt = await asyncio.wait_for(task, timeout=2.0)
-        received.append(evt.event_type)
-        await gen.aclose()
+            # Commit: valid dispatch -> wakes subscriber and drains dispatch.issued in DB order
+            ok = await asyncio.to_thread(
+                api_client.post,
+                f"/api/v1/incidents/{inc_id}/dispatch-orders",
+                headers=coord_h,
+                json=seeded_accounts["valid_dispatch_payload"]("live-ok-ev"),
+            )
+            assert ok.status_code == 201
+            await asyncio.wait_for(task, timeout=2.0)
+            with storage.read() as tx:
+                from services.api.auth.rbac import resolve_incident_actor, Actor
+
+                coord_actor = resolve_incident_actor(
+                    tx,
+                    Actor(
+                        user_id=seeded_accounts["coordinator"]["id"],
+                        email=seeded_accounts["coordinator"]["email"],
+                        full_name="Coordinator",
+                        is_admin=False,
+                    ),
+                    inc_id,
+                )
+            drained = broker.replay_after_cursor(storage, inc_id, start_cursor, coord_actor)
+            received.extend(evt.event_type for evt in drained)
 
     asyncio.run(_exercise_live())
     assert received == ["dispatch.issued"]
+
+
+def test_live_sse_survives_heartbeat_and_delivers_out_of_order_commits_in_cursor_order(
+    api_client: TestClient,
+    seeded_accounts,
+    app,
+    storage: SqliteStorageBackend,
+):
+    from services.api.auth.rbac import Actor, resolve_incident_actor
+    from services.api.routers.events import stream_incident_events
+    from services.api.services.outbox import append_event
+
+    inc_id = seeded_accounts["incident_id"]
+    coord_id = seeded_accounts["coordinator"]["id"]
+    app.state.sse_heartbeat_s = 0.05
+    broker = app.state.outbox_broker
+
+    with storage.read() as tx:
+        coord_actor = resolve_incident_actor(
+            tx,
+            Actor(
+                user_id=coord_id,
+                email=seeded_accounts["coordinator"]["email"],
+                full_name="Coordinator",
+                is_admin=False,
+            ),
+            inc_id,
+        )
+
+    class _FakeRequest:
+        def __init__(self, target_app) -> None:
+            self.app = target_app
+            self._disconnected = False
+
+        async def is_disconnected(self) -> bool:
+            return self._disconnected
+
+    fake_req = _FakeRequest(app)
+    chunks: list[str] = []
+
+    async def _run_sse() -> None:
+        resp = await stream_incident_events(
+            request=fake_req,  # type: ignore[arg-type]
+            after_cursor=0,
+            once=False,
+            last_event_id=None,
+            incident_actor=coord_actor,
+            storage=storage,
+            outbox_broker=broker,
+        )
+        stream = resp.body_iterator
+
+        # (a) First wait times out -> emits heartbeat comment without cancelling subscription
+        hb = await asyncio.wait_for(anext(stream), timeout=1.0)
+        assert hb == ": keep-alive\n\n"
+
+        # (b) Emit an event after heartbeat -> stream stays alive and receives it
+        res = await asyncio.to_thread(
+            api_client.post,
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=seeded_accounts["coordinator"]["headers"],
+            json={"taskKey": "post-hb", "status": "open", "note": "after heartbeat"},
+        )
+        assert res.status_code == 201
+        ev1_chunk = await asyncio.wait_for(anext(stream), timeout=2.0)
+        chunks.append(ev1_chunk)
+
+        # (c) Commit two events, notify in REVERSE order (evt2 before evt1) -> delivered strictly in cursor order
+        with storage.write() as tx:
+            e_first = append_event(tx, inc_id, "work.created", {"taskKey": "order-1"})
+        with storage.write() as tx:
+            e_second = append_event(tx, inc_id, "work.created", {"taskKey": "order-2"})
+        assert e_first.cursor < e_second.cursor
+        broker.notify_after_commit([e_second])
+        broker.notify_after_commit([e_first])
+
+        seen_events: list[dict[str, Any]] = []
+        while len(seen_events) < 2:
+            raw = await asyncio.wait_for(anext(stream), timeout=2.0)
+            if raw.startswith(":"):
+                continue
+            seen_events.extend(_parse_sse_events(raw))
+        assert [e["id"] for e in seen_events] == [e_first.cursor, e_second.cursor]
+        assert [e["data"]["taskKey"] for e in seen_events] == ["order-1", "order-2"]
+
+        fake_req._disconnected = True
+        await stream.aclose()
+
+    asyncio.run(_run_sse())
+    parsed_first = _parse_sse_events(chunks[0])
+    assert len(parsed_first) == 1 and parsed_first[0]["data"]["taskKey"] == "post-hb"
+
+
+def test_sse_pre_replay_commit_not_dropped(
+    seeded_accounts,
+    app,
+    storage: SqliteStorageBackend,
+):
+    from services.api.auth.rbac import Actor, resolve_incident_actor
+    from services.api.services.outbox import append_event
+
+    inc_id = seeded_accounts["incident_id"]
+    broker = app.state.outbox_broker
+    with storage.read() as tx:
+        coord_actor = resolve_incident_actor(
+            tx,
+            Actor(
+                user_id=seeded_accounts["coordinator"]["id"],
+                email=seeded_accounts["coordinator"]["email"],
+                full_name="Coordinator",
+                is_admin=False,
+            ),
+            inc_id,
+        )
+
+    async def _run() -> None:
+        # Eagerly registers before initial drain; commit occurring immediately afterwards MUST be drained.
+        with broker.open_subscription(inc_id) as sub:
+            with storage.write() as tx:
+                committed = append_event(tx, inc_id, "hazard.updated", {"hazardRevision": 99})
+            broker.notify_after_commit([committed])
+            batch, next_cursor = await asyncio.to_thread(
+                broker.drain_after_cursor, storage, inc_id, 0, coord_actor.actor
+            )
+            assert [e.cursor for e in batch] == [committed.cursor]
+            assert next_cursor == committed.cursor
+            await asyncio.wait_for(sub.wait(), timeout=1.0)
+
+    asyncio.run(_run())
+
+
+def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+    res_h = seeded_accounts["resident"]["headers"]
+    rev_h = seeded_accounts["rs_reviewer"]["headers"]
+
+    # 1. Advance order to phase='returning', then block road-alt -> suspended during returning
+    payload = seeded_accounts["valid_dispatch_payload"]("ret-susp-1")
+    r1 = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    assert r1.status_code == 201
+    oid = r1.json()["id"]
+    opt_id = r1.json()["options"][0]["id"]
+    for ver, (phase, extra) in enumerate(
+        [
+            ("accepted", {"choiceId": opt_id}),
+            ("en_route", {}),
+            ("returning", {"returnOptions": seeded_accounts["safe_alternate_options"]}),
+        ],
+        start=1,
+    ):
+        upd = api_client.patch(
+            f"/api/v1/dispatch-orders/{oid}/phase",
+            headers=team_h,
+            json={"phase": phase, "ifVersion": ver, "expectedHazardRevision": 1, **extra},
+        )
+        assert upd.status_code == 200, upd.text
+
+    blk1 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-alt", "status": "blocked", "vehiclePassable": "none", "note": "Slide"},
+    )
+    assert blk1.status_code == 201 and oid in blk1.json()["suspendedOrderIds"]
+    cur = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=team_h).json()["items"][0]
+    assert cur["phase"] == "returning" and cur["status"] == "suspended"
+
+    # Resume during phase='returning' MUST restore status='returning' (NOT 'active'!)
+    resumed_ret = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=coord_h,
+        json={"ifVersion": cur["version"], "expectedHazardRevision": 2, "options": payload["options"]},
+    )
+    assert resumed_ret.status_code == 200, resumed_ret.text
+    assert resumed_ret.json()["phase"] == "returning" and resumed_ret.json()["status"] == "returning"
+
+    # returning -> returning allows swapping/re-validating returnOptions
+    swapped = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": resumed_ret.json()["version"],
+            "expectedHazardRevision": 2,
+            "returnOptions": payload["options"],
+        },
+    )
+    assert swapped.status_code == 200 and swapped.json()["status"] == "returning", swapped.text
+
+    # Move to phase='arrived' (readyConfirmed=False -> stays returning), then suspend again!
+    arr = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "arrived", "ifVersion": swapped.json()["version"], "expectedHazardRevision": 2, "readyConfirmed": False},
+    )
+    assert arr.status_code == 200 and arr.json()["phase"] == "arrived" and arr.json()["status"] == "returning"
+
+    blk2 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-main", "status": "uncertain", "vehiclePassable": "foot", "note": "Check"},
+    )
+    assert blk2.status_code == 201 and oid in blk2.json()["suspendedOrderIds"]
+    cur2 = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=team_h).json()["items"][0]
+    assert cur2["phase"] == "arrived" and cur2["status"] == "suspended"
+
+    foot_opts = [{**payload["options"][0], "mode": "foot"}]
+    resumed_arr = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=coord_h,
+        json={"ifVersion": cur2["version"], "expectedHazardRevision": 3, "options": foot_opts},
+    )
+    assert resumed_arr.status_code == 200 and resumed_arr.json()["status"] == "returning"
+
+    # Completes cleanly via readyConfirmed=True (no deadlock!)
+    done = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "arrived", "ifVersion": resumed_arr.json()["version"], "expectedHazardRevision": 3, "readyConfirmed": True},
+    )
+    assert done.status_code == 200 and done.json()["status"] == "completed"
+
+    # hazard.updated SSE strips suspendedOrderIds & actorId for non-coordinators, keeps for coordinator
+    coord_haz = [
+        e for e in _parse_sse_events(api_client.get(f"/api/v1/incidents/{inc_id}/events?afterCursor=0&once=1", headers=coord_h).text)
+        if e["event"] == "hazard.updated"
+    ]
+    assert coord_haz and "suspendedOrderIds" in coord_haz[0]["data"] and "actorId" in coord_haz[0]["data"]
+
+    for non_coord_h in (res_h, team_h, rev_h):
+        haz_evs = [
+            e for e in _parse_sse_events(api_client.get(f"/api/v1/incidents/{inc_id}/events?afterCursor=0&once=1", headers=non_coord_h).text)
+            if e["event"] == "hazard.updated"
+        ]
+        assert haz_evs
+        for ev in haz_evs:
+            assert "suspendedOrderIds" not in ev["data"]
+            assert "actorId" not in ev["data"]
+
+
+def test_resumed_en_route_order_requires_team_confirmation_before_contact(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+
+    payload = seeded_accounts["valid_dispatch_payload"]("conf-res-1")
+    r1 = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    oid = r1.json()["id"]
+    opt_id = r1.json()["options"][0]["id"]
+    assert api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "accepted", "choiceId": opt_id, "ifVersion": 1, "expectedHazardRevision": 1},
+    ).status_code == 200
+    assert api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "en_route", "ifVersion": 2, "expectedHazardRevision": 1},
+    ).status_code == 200
+
+    # Block road-main -> suspend en_route order
+    blk = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-main", "status": "blocked", "vehiclePassable": "none"},
+    )
+    assert blk.status_code == 201 and oid in blk.json()["suspendedOrderIds"]
+    cur = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=team_h).json()["items"][0]
+
+    resumed = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=coord_h,
+        json={
+            "ifVersion": cur["version"],
+            "expectedHazardRevision": 2,
+            "options": seeded_accounts["safe_alternate_options"],
+        },
+    )
+    assert resumed.status_code == 200
+    rv = resumed.json()["version"]
+
+    # Advancing without choiceId or confirmResumed=True fails 409 resume_confirmation_required
+    unconfirmed = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "contact", "ifVersion": rv, "expectedHazardRevision": 2},
+    )
+    assert unconfirmed.status_code == 409 and unconfirmed.json()["code"] == "resume_confirmation_required"
+
+    # Advancing with confirmResumed=True succeeds
+    confirmed = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "contact", "ifVersion": rv, "expectedHazardRevision": 2, "confirmResumed": True},
+    )
+    assert confirmed.status_code == 200 and confirmed.json()["phase"] == "contact"
+
+
+def test_unauthorized_malformed_options_return_403_before_validation_or_dem_load(
+    api_client: TestClient,
+    seeded_accounts,
+    monkeypatch,
+):
+    import services.api.services.dispatch as dispatch_mod
+
+    def _fail_if_dem_called(*_args, **_kwargs):  # pragma: no cover
+        raise AssertionError("DEM loader must not run for unauthorized caller")
+
+    monkeypatch.setattr(dispatch_mod, "_load_incident_dem_grid", _fail_if_dem_called)
+
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    res_h = seeded_accounts["resident"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+
+    # Seed one valid order so update_phase/resume_order hit an existing order_id
+    created = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("preauth-ord-1"),
+    )
+    assert created.status_code == 201
+    oid = created.json()["id"]
+
+    malformed_opts = [{"mode": "hovercraft", "routeGeom": "not-geojson", "legs": []}]
+
+    # Unauthorized issue_order with malformed options -> 403 (not 422)
+    r_issue = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=res_h,
+        json={**seeded_accounts["valid_dispatch_payload"]("preauth-bad"), "options": malformed_opts},
+    )
+    assert r_issue.status_code == 403
+
+    # Unauthorized update_phase with malformed returnOptions -> 403 (not 422)
+    r_phase = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=res_h,
+        json={"phase": "returning", "ifVersion": 1, "expectedHazardRevision": 1, "returnOptions": malformed_opts},
+    )
+    assert r_phase.status_code == 403
+
+    # Unauthorized resume_order (rescue_team cannot resume) with malformed options -> 403 (not 422)
+    r_resume = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=team_h,
+        json={"ifVersion": 1, "expectedHazardRevision": 1, "options": malformed_opts},
+    )
+    assert r_resume.status_code == 403
