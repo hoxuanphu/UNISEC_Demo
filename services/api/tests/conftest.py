@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -74,6 +75,7 @@ def api_client(app: FastAPI):
 @pytest.fixture
 def seeded_accounts(
     storage: SqliteStorageBackend,
+    media: LocalDiskMediaStorage,
     settings: ApiSettings,
 ) -> dict[str, Any]:
     incident_id = "inc-che-tao"
@@ -81,6 +83,29 @@ def seeded_accounts(
     team_id = "team-ch05"
     created_at = "2026-09-12T00:00:00Z"
     pw_hash = hash_password(_SEEDED_PASSWORD)
+
+    packet_src = (
+        _REPO_ROOT / "DEM_to_3D" / "viewer" / "public" / "scenarios" / "che-tao" / "v0.3" / "incident.json"
+    )
+    packet_bytes = packet_src.read_bytes()
+    packet_data = json.loads(packet_bytes.decode("utf-8"))
+    packet_obj = media.write_object("geo", "che-tao/revisions/v1/incident.json", packet_bytes)
+    manifest_data = {
+        "schemaVersion": 1,
+        "datasetVersion": packet_data["datasetVersion"],
+        "dataKind": packet_data["dataKind"],
+        "reviewStatus": packet_data["reviewStatus"],
+        "incidentId": packet_data["incident"]["id"],
+        "snapshotAt": packet_data["incident"]["asOf"],
+        "crs": packet_data["crs"],
+        "workspace": {
+            "url": f"/api/v1/incidents/{incident_id}/assets/revisions/v1/incident.json",
+            "byteLength": packet_obj.byte_length,
+            "sha256": packet_obj.sha256,
+        },
+    }
+    manifest_bytes = json.dumps(manifest_data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    manifest_obj = media.write_object("geo", "che-tao/manifest-v1.json", manifest_bytes)
 
     accounts_spec = [
         ("admin", "usr-admin", "admin@dear.local", "System Admin", True, incident_id, "admin"),
@@ -130,10 +155,10 @@ def seeded_accounts(
                 id, incident_id, version_no, dataset_version, review_status,
                 snapshot_at, manifest_hash, manifest_object_key, hazard_revision
             )
-            VALUES ('rev-che-tao-1', ?, 1, 'che-tao-2026-09-12-v0.1', 'published',
-                    ?, 'seed-hash-1', 'che-tao/manifest-v1.json', 1)
+            VALUES ('rev-che-tao-1', ?, 1, ?, 'draft',
+                    ?, ?, 'che-tao/manifest-v1.json', 1)
             """,
-            (incident_id, created_at),
+            (incident_id, packet_data["datasetVersion"], created_at, manifest_obj.sha256),
         )
         tx.execute(
             """

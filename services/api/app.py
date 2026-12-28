@@ -3,14 +3,15 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from services.api.auth.tokens import AuthenticationError
 from services.api.config import ApiSettings, load_settings
 from services.api.routers.admin import router as admin_router
 from services.api.routers.auth import router as auth_router
+from services.api.routers.incidents import router as incidents_router
 from services.api.storage.base import (
     ConflictError,
     ForbiddenError,
@@ -115,4 +116,22 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(incidents_router)
+
+    if resolved_settings.serve_static and resolved_settings.static_dir.is_dir():
+        static_root = resolved_settings.static_dir.resolve()
+        index_html = static_root / "index.html"
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str) -> FileResponse:
+            if full_path == "health" or full_path == "api" or full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not Found")
+            if full_path:
+                candidate = (static_root / full_path).resolve()
+                if candidate.is_relative_to(static_root) and candidate.is_file():
+                    return FileResponse(candidate)
+            if index_html.is_file():
+                return FileResponse(index_html)
+            raise HTTPException(status_code=404, detail="Not Found")
+
     return app
