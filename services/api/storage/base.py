@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 SqlParams = Sequence[Any] | Mapping[str, Any]
+MediaBucket = Literal["private", "geo"]
+MediaAction = Literal["upload", "download"]
 
 
 class StorageError(Exception):
@@ -85,3 +88,72 @@ class StorageBackend(Protocol):
     def backup_to(self, dest_path: Path) -> None: ...
 
     def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class SignedUrl:
+    url: str
+    token: str
+    expires_at: str
+
+
+@dataclass(frozen=True)
+class VerifiedObject:
+    byte_length: int
+    sha256: str
+
+
+@runtime_checkable
+class MediaStorage(Protocol):
+    """Swappable media object contract (Stage 1 local disk, Stage 2 S3/MinIO)."""
+
+    def create_upload_url(
+        self,
+        bucket: MediaBucket,
+        object_key: str,
+        *,
+        media_id: str,
+        incident_id: str,
+        owner_id: str,
+        mime: str,
+        expected_bytes: int,
+        ttl_s: int,
+        base_url: str = "",
+    ) -> SignedUrl: ...
+
+    def create_download_url(
+        self,
+        bucket: MediaBucket,
+        object_key: str,
+        *,
+        media_id: str,
+        incident_id: str,
+        ttl_s: int,
+        base_url: str = "",
+    ) -> SignedUrl: ...
+
+    def verify_token(
+        self,
+        token: str,
+        expected_action: MediaAction,
+        now_s: float | None = None,
+    ) -> dict[str, Any]: ...
+
+    def write_object(
+        self,
+        bucket: MediaBucket,
+        object_key: str,
+        data: bytes,
+    ) -> VerifiedObject: ...
+
+    def verify_object(
+        self,
+        bucket: MediaBucket,
+        object_key: str,
+        expected_sha256: str,
+        expected_bytes: int,
+    ) -> VerifiedObject: ...
+
+    def read_path(self, bucket: MediaBucket, object_key: str) -> Path: ...
+
+    def delete_object(self, bucket: MediaBucket, object_key: str) -> None: ...
