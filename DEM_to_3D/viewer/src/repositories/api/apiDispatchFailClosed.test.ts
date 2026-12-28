@@ -30,9 +30,11 @@ import type {
 } from '../contracts';
 import type { IssueDispatchV2Input } from '../contracts/ops';
 import { createApiClient } from './apiClient';
-import { createApiEventStream, type RealtimeEvent } from './eventStream';
+import { createApiEventStream, type ApiEventStream, type RealtimeEvent } from './eventStream';
+import { createApiFieldReportRepo } from './fieldReportRepo';
 import { createApiRepositories } from './index';
 import { createApiOpsRepo, mapGuidanceRow, mapOrderV2ToCompat } from './opsRepo';
+import { apiAssetHeaders } from '../RepositoryContext';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -1511,4 +1513,239 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(terrainHookSrc.default).toContain('authHeadersRef.current?.()');
     expect(terrainHookSrc.default).toContain('}, [attempt, apiBaseUrl, manifestUrl]);');
   }, 20_000);
+
+  it('apiAssetHeaders only attaches Bearer token to configured API origin and never foreign origins', () => {
+    vi.stubGlobal('window', { location: { origin: 'https://dear.local:8443' } });
+    const sessionSnap: AuthSnapshot = {
+      status: 'authenticated',
+      session: {
+        accessToken: 'jwt-secret-tok',
+        expiresAt: '2026-12-28T00:00:00Z',
+        activeIncidentId: 'inc-1',
+        incidents: [],
+        user: { id: 'u1', email: 'u1@dear.local', fullName: 'U1', isAdmin: false, memberships: [], teamIds: [] }
+      }
+    };
+    const sameOriginAuth = makeAuthStub(sessionSnap);
+    expect(apiAssetHeaders(sameOriginAuth, '/api/v1/incidents/inc-1/assets/a.json')).toEqual({
+      Authorization: 'Bearer jwt-secret-tok'
+    });
+    expect(apiAssetHeaders(sameOriginAuth, 'https://dear.local:8443/api/v1/incidents/inc-1/assets/a.json')).toEqual({
+      Authorization: 'Bearer jwt-secret-tok'
+    });
+    expect(
+      apiAssetHeaders(sameOriginAuth, 'https://evil.example/api/v1/incidents/inc-1/assets/a.json')
+    ).toBeUndefined();
+    expect(apiAssetHeaders(sameOriginAuth, '/scenarios/che-tao/local-network.json')).toBeUndefined();
+
+    const crossOriginAuth: AuthRepo = { ...makeAuthStub(sessionSnap), apiBaseUrl: 'https://api.dear.internal' };
+    expect(apiAssetHeaders(crossOriginAuth, 'https://api.dear.internal/api/v1/incidents/inc-1/assets/a.json')).toEqual({
+      Authorization: 'Bearer jwt-secret-tok'
+    });
+    expect(
+      apiAssetHeaders(crossOriginAuth, 'https://evil.example/api/v1/incidents/inc-1/assets/a.json')
+    ).toBeUndefined();
+    expect(
+      apiAssetHeaders(crossOriginAuth, 'https://dear.local:8443/api/v1/incidents/inc-1/assets/a.json')
+    ).toBeUndefined();
+  });
+
+  it('signalsStore hoists SSE subscription so A-then-B unmount cleans up without leaking', async () => {
+    const sseListeners = new Set<(event: RealtimeEvent) => void>();
+    const unsubSpy = vi.fn();
+    const fakeStream: ApiEventStream = {
+      status: () => 'online',
+      lastSyncedAt: () => 1,
+      cursor: () => 0,
+      subscribeStatus: () => () => {},
+      subscribeEvents: (listener) => {
+        sseListeners.add(listener);
+        return () => {
+          unsubSpy();
+          sseListeners.delete(listener);
+        };
+      },
+      start: () => {},
+      stop: () => {},
+      restart: () => {},
+      reset: () => {}
+    };
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify([]), { status: 200 }));
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const repo = createApiFieldReportRepo(client, () => 'inc-1', { eventStream: fakeStream });
+    const store = repo.signalsStore('v1', () => []);
+
+    const unsubA = store.subscribe(() => {});
+    const unsubB = store.subscribe(() => {});
+    expect(sseListeners.size).toBe(1);
+
+    unsubA();
+    expect(unsubSpy).not.toHaveBeenCalled();
+    expect(sseListeners.size).toBe(1);
+
+    unsubB();
+    expect(unsubSpy).toHaveBeenCalledTimes(1);
+    expect(sseListeners.size).toBe(0);
+
+    const callsBefore = fetchSpy.mock.calls.length;
+    await repo.reviewReport?.('sub-1', 'checked', 'ok', 1);
+    expect(fetchSpy.mock.calls.length).toBe(callsBefore + 1);
+  });
+
+  it('refreshDispatch treats 403 as empty only for resident-only accounts and fails closed for staff roles', async () => {
+    const forbiddenFetch = vi.fn(async () => new Response(JSON.stringify({ detail: 'Forbidden' }), { status: 403 }));
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: forbiddenFetch as unknown as typeof fetch,
+      getToken: () => 'tok'
+    });
+
+    const staffOps = createApiOpsRepo(client, () => 'inc-1', { isResidentOnly: () => false });
+    const staffStore = staffOps.dispatch.store('scope-1', () => null);
+    await staffOps.dispatch.refresh?.();
+    expect(staffStore.snapshot().error).toBe(true);
+    expect(staffOps.dispatch.lastSyncedAt?.()).toBeNull();
+
+    const defaultOps = createApiOpsRepo(client, () => 'inc-1');
+    const defaultStore = defaultOps.dispatch.store('scope-1', () => null);
+    await defaultOps.dispatch.refresh?.();
+    expect(defaultStore.snapshot().error).toBe(true);
+
+    const residentOps = createApiOpsRepo(client, () => 'inc-1', { isResidentOnly: () => true });
+    const residentStore = residentOps.dispatch.store('scope-1', () => null);
+    await residentOps.dispatch.refresh?.();
+    expect(residentStore.snapshot()).toEqual({ value: null, error: false });
+    expect(residentOps.dispatch.lastSyncedAt?.()).toBeNull();
+  });
+
+  it('useDrillSignals.send distinguishes queued (flush failed) from failed/refused (queue failed)', async () => {
+    const queuedItems = new Map<string, ReportOutboxItem>();
+    let enqueueOutcome: 'queued' | 'failed' | 'refused' = 'queued';
+
+    const fieldReports: FieldReportRepo = {
+      signalsStore: () => ({
+        snapshot: () => ({ value: [], error: false }),
+        subscribe: () => () => {},
+        update: async () => 'refused',
+        clear: async () => 'refused'
+      }),
+      enqueueReport: async (item) => {
+        if (enqueueOutcome === 'queued') {
+          queuedItems.set(item.id, { ...item, status: 'queued', attempts: 0 });
+        }
+        return enqueueOutcome;
+      },
+      listOutbox: async () => [...queuedItems.values()],
+      discardOutbox: async (id) => {
+        queuedItems.delete(id);
+        return 'saved';
+      },
+      flushOutbox: async (v, o, s): Promise<OutboxFlushSummary> => {
+        void v;
+        void o;
+        void s;
+        return { synced: [], deferred: [], failed: [...queuedItems.keys()] };
+      }
+    };
+
+    const repos: WorkspaceRepositories = {
+      connection: { mode: 'api', status: () => 'online', sessionId: () => 'u1:inc1', subscribe: () => () => {} },
+      ops: {
+        work: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        scenarioRevision: () => ({
+          snapshot: () => ({ value: { applied: false, at: null }, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        guidance: () => ({
+          snapshot: () => ({ value: [], error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        signals: fieldReports.signalsStore,
+        pendingSos: () => ({
+          snapshot: () => ({ value: null, error: false }),
+          subscribe: () => () => {},
+          update: async () => 'refused',
+          clear: async () => 'refused'
+        }),
+        dispatch: {
+          store: () => ({
+            snapshot: () => ({ value: null, error: false }),
+            subscribe: () => () => {},
+            update: async () => 'failed',
+            clear: async () => 'refused'
+          })
+        }
+      },
+      fieldReports,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    let signalsApi!: ReturnType<typeof useDrillSignals>;
+    function Probe() {
+      signalsApi = useDrillSignals('v1', [], false, 'u1');
+      return null;
+    }
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+
+    const record: GeometryRecord = {
+      id: 'rec-q1',
+      name: 'rec-q1',
+      role: 'reference',
+      visible: true,
+      source: { name: 'Resident', format: 'coordinate', importedAt: '2026-12-28T00:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [104.04, 21.71] },
+        properties: {
+          dearObservation: {
+            schema: 'field-observation/v1',
+            kind: 'road-damage',
+            note: 'n',
+            observedAt: '2026-12-28T00:00:00Z',
+            observer: 'u1',
+            accuracyM: 5,
+            status: 'unreviewed',
+            updatedAt: '2026-12-28T00:00:00Z',
+            photos: []
+          },
+          dearSubmission: {
+            schema: 'field-submission/v1',
+            authorId: 'u1',
+            authorName: 'U1',
+            role: 'resident',
+            homeCommunityId: null,
+            submittedAt: '2026-12-28T00:00:00Z',
+            locationSource: 'device',
+            review: { status: 'pending', note: '', reviewer: '', reviewedAt: '' }
+          }
+        }
+      }
+    };
+
+    enqueueOutcome = 'queued';
+    expect(await signalsApi.send(record)).toBe('queued');
+
+    enqueueOutcome = 'failed';
+    expect(await signalsApi.send({ ...record, id: 'rec-fail' })).toBe('failed');
+
+    enqueueOutcome = 'refused';
+    expect(await signalsApi.send({ ...record, id: 'rec-refuse' })).toBe('refused');
+  });
 });

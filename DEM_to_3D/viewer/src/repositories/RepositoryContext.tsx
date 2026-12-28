@@ -10,22 +10,36 @@ export function useRepositories(): WorkspaceRepositories {
   return useContext(RepositoryContext);
 }
 
-/** Return Bearer auth headers only for same-origin or API-prefixed `/api/v1/` asset requests. */
-export function apiAssetHeaders(auth: WorkspaceRepositories['auth'], url: string | undefined): HeadersInit | undefined {
+/**
+ * Return Bearer auth headers only for `/api/v1/` requests targeting the configured API origin
+ * (or the current page origin when no separate `apiBaseUrl` is configured).
+ */
+export function apiAssetHeaders(
+  auth: WorkspaceRepositories['auth'],
+  url: string | undefined,
+  configuredApiBaseUrl?: string
+): HeadersInit | undefined {
   if (!auth || !url) return undefined;
-  const isApiPath =
-    url.startsWith('/api/v1/') ||
-    (() => {
-      try {
-        return new URL(
-          url,
-          typeof window === 'undefined' ? 'http://localhost' : window.location.origin
-        ).pathname.startsWith('/api/v1/');
-      } catch {
-        return false;
-      }
-    })();
-  if (!isApiPath) return undefined;
+  const pageOrigin = typeof window === 'undefined' ? 'http://localhost' : window.location.origin;
+  let parsed: URL;
+  try {
+    parsed = new URL(url, pageOrigin);
+  } catch {
+    return undefined;
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.pathname.startsWith('/api/v1/')) {
+    return undefined;
+  }
+  const effectiveBase = (configuredApiBaseUrl ?? auth.apiBaseUrl ?? '').trim();
+  let allowedOrigin = pageOrigin;
+  if (effectiveBase) {
+    try {
+      allowedOrigin = new URL(effectiveBase, pageOrigin).origin;
+    } catch {
+      return undefined;
+    }
+  }
+  if (parsed.origin !== allowedOrigin) return undefined;
   const token = auth.snapshot().session?.accessToken;
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }

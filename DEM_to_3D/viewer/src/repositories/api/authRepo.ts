@@ -182,6 +182,7 @@ export function createApiAuthRepo(options: ApiAuthRepoOptions = {}): ApiAuthRepo
 
   return {
     client,
+    apiBaseUrl: client.baseUrl,
     snapshot: () => state,
     getAccessToken: () => state.session?.accessToken ?? null,
     refreshAccessToken: async () => (await refreshImpl())?.accessToken ?? null,

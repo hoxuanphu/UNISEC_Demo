@@ -68,10 +68,26 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
   });
   const gis = createApiGisRepo(auth.client, getIncidentId);
   const landslides = createApiLandslideRepo(auth.client, getIncidentId);
+  const privilegedRoles = new Set(['coordinator', 'rescue_team', 'rs_reviewer', 'admin']);
+  const isResidentOnly = () => {
+    const session = auth.snapshot().session;
+    if (!session || session.user.isAdmin) return false;
+    const incidentId = getIncidentId();
+    if (!incidentId) return false;
+    const roles = new Set<string>();
+    const inc = session.incidents.find((item) => item.id === incidentId);
+    for (const role of inc?.roles ?? []) roles.add(role);
+    for (const membership of session.user.memberships ?? []) {
+      if (membership.incidentId === incidentId) roles.add(membership.role);
+    }
+    return roles.has('resident') && ![...roles].some((role) => privilegedRoles.has(role));
+  };
+
   const ops = createApiOpsRepo(auth.client, getIncidentId, {
     eventStream,
     fieldReports,
-    getIncidentCrs
+    getIncidentCrs,
+    isResidentOnly
   });
 
   const connectionListeners = new Set<() => void>();

@@ -353,7 +353,8 @@ def run(chrome: str | None) -> None:
                 pub_page.goto(f"{base_url}/?map=2d&lang=en&workspace=public")
                 expect(pub_page.locator(".drill-public")).to_contain_text("Public · Connected", timeout=15000)
                 expect(pub_page.locator(".drill-public")).to_contain_text("0 rescue request(s) recorded", timeout=10000)
-                assert "DemoSignIn" not in pub_page.content()
+                expect(pub_page.locator(".demo-role-options")).to_have_count(0)
+                expect(pub_page.get_by_role("button", name="Enter app")).to_have_count(0)
                 print("[1/7] Public Alerts booted cleanly in API mode without auth/401")
 
                 # 2. Coordinator logs in via UI (verifying NO demo role selector).

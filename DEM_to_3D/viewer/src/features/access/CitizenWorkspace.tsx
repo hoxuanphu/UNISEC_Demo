@@ -338,10 +338,12 @@ export function CitizenWorkspace({
         const report = helpRequest(sender, p);
         if (isApi) {
           const sent = await signals.send(report);
-          if (sent !== 'saved') {
+          if (sent === 'queued') {
             setMessage(
               t('Đã xếp hàng SOS cục bộ, chưa xác nhận máy chủ.', 'SOS queued locally; awaiting server confirmation.')
             );
+          } else if (sent !== 'saved') {
+            setMessage(drillSubmitStatusMessage(sent, locale));
           }
         } else if (drillEnabled) {
           if ((await signals.queue(report)) !== 'queued')
@@ -733,11 +735,14 @@ export function CitizenWorkspace({
       );
       if (isApi) {
         const result = await signals.send(record);
-        setMessage(
-          result === 'saved'
-            ? t('Đã gửi báo cáo lên máy chủ, chờ kiểm tra.', 'Report submitted to server, awaiting review.')
-            : drillSubmitStatusMessage('queued', locale)
-        );
+        if (result === 'saved') {
+          setMessage(t('Đã gửi báo cáo lên máy chủ, chờ kiểm tra.', 'Report submitted to server, awaiting review.'));
+        } else if (result === 'queued') {
+          setMessage(drillSubmitStatusMessage('queued', locale));
+        } else {
+          setMessage(drillSubmitStatusMessage(result, locale));
+          return false;
+        }
       } else {
         await gis.addPersisted([record]);
         if (drillEnabled)

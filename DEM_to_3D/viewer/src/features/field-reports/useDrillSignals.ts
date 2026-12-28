@@ -230,36 +230,36 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
       if (expectedSessionId && connection.sessionId() !== expectedSessionId) return 'refused' as const;
       if (isApi && fieldReports) {
         const queued = await queue(record);
+        if (queued === 'refused') return 'refused' as const;
         if (queued !== 'queued' && queued !== 'saved') return 'failed' as const;
         const liveSession = connection.sessionId();
-        if (!online || !owner || !liveSession) return 'failed' as const;
+        if (!online || !owner || !liveSession) return 'queued' as const;
         let summary = await runApiFlush(liveSession);
         if (summary.synced.includes(record.id)) {
           await refreshOutbox();
           return 'saved' as const;
-        }
-        if (summary.failed.includes(record.id)) {
-          await refreshOutbox();
-          return 'failed' as const;
         }
         const pendingAfterFirst = await fieldReports.listOutbox(version, owner).catch(() => null);
         if (pendingAfterFirst && !pendingAfterFirst.some((item) => item.id === record.id)) {
           await refreshOutbox();
           return 'saved' as const;
         }
-        if (pendingAfterFirst?.some((item) => item.id === record.id && item.sessionId === liveSession)) {
+        if (
+          !summary.failed.includes(record.id) &&
+          pendingAfterFirst?.some((item) => item.id === record.id && item.sessionId === liveSession)
+        ) {
           summary = await runApiFlush(liveSession);
           await refreshOutbox();
           if (summary.synced.includes(record.id)) return 'saved' as const;
-          if (summary.failed.includes(record.id)) return 'failed' as const;
           const pendingAfterSecond = await fieldReports.listOutbox(version, owner).catch(() => null);
           if (pendingAfterSecond && !pendingAfterSecond.some((item) => item.id === record.id)) {
             return 'saved' as const;
           }
-          return 'failed' as const;
+          return 'queued' as const;
         }
         await refreshOutbox();
-        return 'failed' as const;
+        // Record is safely persisted in the local IndexedDB outbox awaiting retry.
+        return 'queued' as const;
       }
       if (!isDrill) return 'refused' as const;
       const brief = stripMediaForDrill(record);
@@ -312,7 +312,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
                 async send(payload) {
                   if (stopped || connection.sessionId() !== payload.sessionId) return { status: 'refused' };
                   const status = await send(payload.record, payload.sessionId);
-                  return { status };
+                  return { status: status === 'queued' ? 'failed' : status };
                 }
               },
               {

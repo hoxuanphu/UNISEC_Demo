@@ -33,6 +33,7 @@ export type ApiOpsRepoOptions = {
   eventStream?: ApiEventStream;
   fieldReports?: FieldReportRepo;
   getIncidentCrs?: () => string;
+  isResidentOnly?: () => boolean;
   now?: () => number;
 };
 
@@ -349,12 +350,11 @@ export function createApiOpsRepo(
       await listOrdersV2(signal ?? localController?.signal);
     } catch (error) {
       if (reqEpoch !== epoch || localController?.signal.aborted) return;
-      if (error instanceof ApiHttpError && error.status === 403) {
-        // Residents do not have dispatch:read; show an empty dispatch view instead of a false suspended error.
+      if (error instanceof ApiHttpError && error.status === 403 && options.isResidentOnly?.() === true) {
+        // Resident-only accounts do not have dispatch:read; show an empty dispatch view without a false error banner.
         orders = [];
         dispatchLoaded = true;
         dispatchError = false;
-        dispatchSyncedAt = now();
         notifyDispatch();
         return;
       }

@@ -206,6 +206,7 @@ export function createApiFieldReportRepo(
       let current: Stored<GeometryRecord[]> = { value: [], error: false, loading: true };
       const listeners = new Set<() => void>();
       let controller: AbortController | null = null;
+      let unsubEvents: (() => void) | null = null;
 
       const emit = (next: Stored<GeometryRecord[]>) => {
         current = next;
@@ -232,18 +233,18 @@ export function createApiFieldReportRepo(
         }
       };
 
+      const refresh = () => {
+        void fetchSignals();
+      };
+
       return {
         snapshot: () => current,
         subscribe(listener) {
-          let unsubEvents: (() => void) | null = null;
-          const refresh = () => {
-            void fetchSignals();
-          };
           listeners.add(listener);
           if (listeners.size === 1) {
             signalRefreshers.add(refresh);
             void fetchSignals();
-            if (eventStream) {
+            if (eventStream && !unsubEvents) {
               unsubEvents = eventStream.subscribeEvents((event) => {
                 if (event.type === 'submission.created' || event.type === 'submission.reviewed') {
                   void fetchSignals();

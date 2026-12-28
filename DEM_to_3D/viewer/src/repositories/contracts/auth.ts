@@ -56,6 +56,7 @@ export type JoinInviteResult = {
 };
 
 export interface AuthRepo {
+  readonly apiBaseUrl?: string;
   snapshot(): AuthSnapshot;
   subscribe(listener: () => void): () => void;
   login(email: string, password: string): Promise<AuthSession>;
