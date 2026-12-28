@@ -32,9 +32,6 @@ class SqliteTransaction:
     def fetchall(self, sql: str, params: SqlParams = ()) -> list[Any]:
         return self._conn.execute(sql, params).fetchall()
 
-    def executescript(self, sql: str) -> None:
-        self._conn.executescript(sql)
-
 
 class SqliteStorageBackend:
     """Stage 1 SQLite 3.45 WAL storage backend implementing StorageBackend."""
@@ -61,25 +58,30 @@ class SqliteStorageBackend:
     @contextmanager
     def read(self) -> Iterator[DatabaseTransaction]:
         conn = self._get_connection()
-        conn.execute("BEGIN DEFERRED")
+        conn.execute("PRAGMA query_only=ON")
         try:
+            conn.execute("BEGIN DEFERRED")
             yield SqliteTransaction(conn)
         finally:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
+            try:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+            finally:
+                conn.execute("PRAGMA query_only=OFF")
 
     @contextmanager
     def write(self) -> Iterator[DatabaseTransaction]:
         conn = self._get_connection()
         conn.execute("BEGIN IMMEDIATE")
+        committed = False
         try:
             yield SqliteTransaction(conn)
             if conn.in_transaction:
                 conn.execute("COMMIT")
-        except Exception:
-            if conn.in_transaction:
+            committed = True
+        finally:
+            if not committed and conn.in_transaction:
                 conn.execute("ROLLBACK")
-            raise
 
     def backup_to(self, dest_path: Path) -> None:
         destination = Path(dest_path)

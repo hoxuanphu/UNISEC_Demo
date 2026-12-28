@@ -71,8 +71,6 @@ class DatabaseTransaction(Protocol):
 
     def fetchall(self, sql: str, params: SqlParams = ()) -> list[Any]: ...
 
-    def executescript(self, sql: str) -> None: ...
-
 
 @runtime_checkable
 class StorageBackend(Protocol):

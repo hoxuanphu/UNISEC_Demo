@@ -342,3 +342,56 @@ def test_schema_constraints_defaults_spatial_bboxes_and_role_permissions(tmp_pat
             )
     store_b.close()
     store.close()
+
+
+def test_write_rolls_back_on_base_exception(tmp_path: Path):
+    store = SqliteStorageBackend(tmp_path / "base_exc.sqlite")
+    store.migrate()
+
+    with pytest.raises(KeyboardInterrupt, match="cancelled"):
+        with store.write() as tx:
+            tx.execute("INSERT INTO rescue_teams(id, code, readiness) VALUES ('t-ki','KI-1','ready')")
+            raise KeyboardInterrupt("cancelled")
+
+    # Lock must be released immediately so another connection can write without waiting/failing.
+    other = SqliteStorageBackend(tmp_path / "base_exc.sqlite")
+    with other.write() as tx:
+        tx.execute("PRAGMA busy_timeout=100")
+        assert tx.fetchone("SELECT COUNT(*) FROM rescue_teams WHERE id='t-ki'")[0] == 0
+        tx.execute("INSERT INTO rescue_teams(id, code, readiness) VALUES ('t-ok','OK-1','ready')")
+    other.close()
+
+    with store.read() as tx:
+        assert tx.fetchone("SELECT COUNT(*) FROM rescue_teams WHERE id='t-ok'")[0] == 1
+    store.close()
+
+
+def test_read_enforces_query_only_and_restores_write_mode(tmp_path: Path):
+    store = SqliteStorageBackend(tmp_path / "readonly.sqlite")
+    store.migrate()
+
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        with store.read() as tx:
+            assert tx.fetchone("PRAGMA query_only")[0] == 1
+            tx.execute("INSERT INTO rescue_teams(id, code, readiness) VALUES ('t-ro','RO-1','ready')")
+
+    # Subsequent writes on the same thread must work because query_only is restored to OFF.
+    with store.write() as tx:
+        assert tx.fetchone("PRAGMA query_only")[0] == 0
+        tx.execute("INSERT INTO rescue_teams(id, code, readiness) VALUES ('t-rw','RW-1','ready')")
+
+    with store.read() as tx:
+        assert tx.fetchone("SELECT COUNT(*) FROM rescue_teams WHERE id='t-rw'")[0] == 1
+        assert tx.fetchone("SELECT COUNT(*) FROM rescue_teams WHERE id='t-ro'")[0] == 0
+    store.close()
+
+
+def test_transaction_exposes_no_executescript(tmp_path: Path):
+    assert not hasattr(storage_base.DatabaseTransaction, "executescript")
+    store = SqliteStorageBackend(tmp_path / "no_execscript.sqlite")
+    store.migrate()
+    with store.read() as tx:
+        assert not hasattr(tx, "executescript")
+    with store.write() as tx:
+        assert not hasattr(tx, "executescript")
+    store.close()
