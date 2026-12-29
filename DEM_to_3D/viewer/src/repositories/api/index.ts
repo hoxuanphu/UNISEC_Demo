@@ -66,20 +66,32 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
     mediaRepo: media,
     eventStream
   });
-  const gis = createApiGisRepo(auth.client, getIncidentId);
-  const landslides = createApiLandslideRepo(auth.client, getIncidentId);
-  const privilegedRoles = new Set(['coordinator', 'rescue_team', 'rs_reviewer', 'admin']);
-  const isResidentOnly = () => {
-    const session = auth.snapshot().session;
-    if (!session || session.user.isAdmin) return false;
-    const incidentId = getIncidentId();
-    if (!incidentId) return false;
+  const getActiveRoles = (): Set<string> => {
     const roles = new Set<string>();
+    const session = auth.snapshot().session;
+    const incidentId = getIncidentId();
+    if (!session || !incidentId) return roles;
     const inc = session.incidents.find((item) => item.id === incidentId);
     for (const role of inc?.roles ?? []) roles.add(role);
     for (const membership of session.user.memberships ?? []) {
       if (membership.incidentId === incidentId) roles.add(membership.role);
     }
+    return roles;
+  };
+  const gisReadRoles = new Set(['coordinator', 'rs_reviewer', 'admin']);
+  const canReadGis = () => {
+    const session = auth.snapshot().session;
+    if (!session) return false;
+    if (session.user.isAdmin) return true;
+    return [...getActiveRoles()].some((role) => gisReadRoles.has(role));
+  };
+  const gis = createApiGisRepo(auth.client, getIncidentId, { canReadGis });
+  const landslides = createApiLandslideRepo(auth.client, getIncidentId);
+  const privilegedRoles = new Set(['coordinator', 'rescue_team', 'rs_reviewer', 'admin']);
+  const isResidentOnly = () => {
+    const session = auth.snapshot().session;
+    if (!session || session.user.isAdmin) return false;
+    const roles = getActiveRoles();
     return roles.has('resident') && ![...roles].some((role) => privilegedRoles.has(role));
   };
 

@@ -29,11 +29,21 @@ const RouteFilmWorkspace = lazy(() =>
   import('./features/route-film/RouteFilmWorkspace').then((module) => ({ default: module.RouteFilmWorkspace }))
 );
 
-type BootConfig = {
+export type BootConfig = {
   mode: RepositoryMode;
   apiBaseUrl: string;
   incidentId?: string;
 };
+
+/**
+ * Determine fallback boot config when `/workspace-config.json` fails to load.
+ * Stay in `api` mode when `VITE_DEAR_API_BASE` is set instead of failing open to demo `local` mode.
+ */
+export function resolveBootFallback(envApiBase: string): BootConfig {
+  const trimmed = envApiBase.trim();
+  if (trimmed) return { mode: 'api', apiBaseUrl: trimmed };
+  return { mode: 'local', apiBaseUrl: '' };
+}
 
 function incidentIdFromManifestUrl(manifestUrl: string | undefined): string | undefined {
   if (!manifestUrl) return undefined;
@@ -79,8 +89,8 @@ export default function App(): JSX.Element {
         });
       })
       .catch(() => {
-        // Fail safe to local mode if workspace config cannot be verified, avoiding stray Drill/API polling.
-        if (!controller.signal.aborted) setBoot({ mode: 'local', apiBaseUrl: '' });
+        // Stay in api mode when VITE_DEAR_API_BASE is configured; otherwise fall safe to local mode to avoid stray polling.
+        if (!controller.signal.aborted) setBoot(resolveBootFallback(envApiBase));
       });
     return () => controller.abort();
   }, [wantsOffline, search, envApiBase]);

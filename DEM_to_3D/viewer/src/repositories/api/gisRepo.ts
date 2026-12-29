@@ -82,11 +82,19 @@ function editToPayload(datasetVersion: string, edit: ScenarioEdit): Record<strin
   };
 }
 
+export type ApiGisRepoOptions = {
+  canReadGis?: () => boolean;
+};
+
 /**
  * Fail-closed authoritative GIS layer & publication repository.
  * Maps HTTP 409 conflicts to `'conflict'` and never writes to `localStorage` or IndexedDB.
  */
-export function createApiGisRepo(client: ApiClient, getIncidentId: () => string | null): GisLayerRepo {
+export function createApiGisRepo(
+  client: ApiClient,
+  getIncidentId: () => string | null,
+  options: ApiGisRepoOptions = {}
+): GisLayerRepo {
   const listeners = new Set<() => void>();
   const publishedEditIdsByVersion = new Map<string, Set<string>>();
   const notify = () => {
@@ -111,6 +119,15 @@ export function createApiGisRepo(client: ApiClient, getIncidentId: () => string 
   return {
     async read(): Promise<PublishedGisSnapshot> {
       const incidentId = requireIncidentId();
+      if (options.canReadGis && !options.canReadGis()) {
+        return {
+          schema: 'dear-gis/v2',
+          version: 0,
+          records: [],
+          scenarios: {},
+          installedSources: []
+        };
+      }
       const response = await client.json<{ items?: ApiGisLayerRow[] }>(
         `/api/v1/incidents/${encodeURIComponent(incidentId)}/gis-layers`
       );

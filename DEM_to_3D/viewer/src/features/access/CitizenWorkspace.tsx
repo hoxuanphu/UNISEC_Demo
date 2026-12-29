@@ -3,7 +3,7 @@ import { useResidentGuidance } from '../tracking/useResidentGuidance';
 import { useRescueDispatch } from '../tracking/useRescueDispatch';
 import { DrillMission } from '../tracking/DrillMission';
 import { useRepositoryConnection } from '../../repositories/RepositoryContext';
-import { drillSubmitStatusMessage, useDrillSignals } from '../field-reports';
+import { apiSubmitStatusMessage, drillSubmitStatusMessage, useDrillSignals } from '../field-reports';
 import { approachBarriers, collectReportedLandslidePoints } from '../routes/useHouseholdApproach';
 import { mergeLocationFeeds, rescueOnly, residentDeviceId } from '../tracking/residentLocation';
 import { useResidentPresence } from '../presence/residentPresence';
@@ -343,7 +343,7 @@ export function CitizenWorkspace({
               t('Đã xếp hàng SOS cục bộ, chưa xác nhận máy chủ.', 'SOS queued locally; awaiting server confirmation.')
             );
           } else if (sent !== 'saved') {
-            setMessage(drillSubmitStatusMessage(sent, locale));
+            setMessage(apiSubmitStatusMessage(sent, locale));
           }
         } else if (drillEnabled) {
           if ((await signals.queue(report)) !== 'queued')
@@ -736,11 +736,11 @@ export function CitizenWorkspace({
       if (isApi) {
         const result = await signals.send(record);
         if (result === 'saved') {
-          setMessage(t('Đã gửi báo cáo lên máy chủ, chờ kiểm tra.', 'Report submitted to server, awaiting review.'));
+          setMessage(apiSubmitStatusMessage('saved', locale));
         } else if (result === 'queued') {
-          setMessage(drillSubmitStatusMessage('queued', locale));
+          setMessage(apiSubmitStatusMessage('queued', locale));
         } else {
-          setMessage(drillSubmitStatusMessage(result, locale));
+          setMessage(apiSubmitStatusMessage(result, locale));
           return false;
         }
       } else {

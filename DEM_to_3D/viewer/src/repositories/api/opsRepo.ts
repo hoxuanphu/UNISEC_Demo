@@ -258,6 +258,21 @@ function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
   };
 }
 
+function sameWorkEntry(a: WorkEntry, b: WorkEntry): boolean {
+  return (
+    a.id === b.id &&
+    a.taskId === b.taskId &&
+    a.signature === b.signature &&
+    a.objectId === b.objectId &&
+    a.status === b.status &&
+    a.note === b.note &&
+    a.owner === b.owner &&
+    a.at === b.at &&
+    a.title[0] === b.title[0] &&
+    a.title[1] === b.title[1]
+  );
+}
+
 function createFailClosedEmptyStore<T>(empty: T): RecordStore<T> {
   const state: Stored<T> = { value: empty, error: false };
   return {
@@ -563,6 +578,14 @@ export function createApiOpsRepo(
         const proposed = change(current.value);
         if (proposed === null) return 'refused';
         if (proposed === current.value) return 'saved';
+        const proposedById = new Map(proposed.map((entry) => [entry.id, entry]));
+        for (const existing of current.value) {
+          const next = proposedById.get(existing.id);
+          if (!next || !sameWorkEntry(existing, next)) {
+            // Work events are append-only in the API; refuse dropped in-place edits or deletions.
+            return 'refused';
+          }
+        }
         const existingIds = new Set(current.value.map((entry) => entry.id));
         const additions = proposed.filter((entry) => !existingIds.has(entry.id));
         if (!additions.length) return 'saved';

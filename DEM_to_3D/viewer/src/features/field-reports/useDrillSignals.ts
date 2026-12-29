@@ -68,6 +68,23 @@ export function drillSubmitStatusMessage(queueResult: QueuedMutationResult, loca
     : 'Saved on this device, but could not queue for sync.';
 }
 
+/** Truthful delivery message for a field report or SOS submission attempt in API mode. */
+export function apiSubmitStatusMessage(result: QueuedMutationResult, locale: Locale): string {
+  if (result === 'saved') {
+    return locale === 'vi'
+      ? 'Đã gửi báo cáo lên máy chủ, chờ kiểm tra.'
+      : 'Report submitted to server, awaiting review.';
+  }
+  if (result === 'queued') {
+    return locale === 'vi'
+      ? 'Đã xếp hàng cục bộ, chưa xác nhận máy chủ.'
+      : 'Queued locally; awaiting server confirmation.';
+  }
+  return locale === 'vi'
+    ? 'Không thể gửi hoặc xếp hàng báo cáo. Chưa lưu dữ liệu — vui lòng thử lại.'
+    : 'Could not submit or queue the report. Nothing was saved — please try again.';
+}
+
 /**
  * Merge incoming Drill briefs into the local record view by ID, always preferring the full local
  * record (preserving on-device photos/voice) and never importing a stripped brief as a duplicate.

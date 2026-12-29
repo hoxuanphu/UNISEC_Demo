@@ -1,4 +1,5 @@
 export {
+  apiSubmitStatusMessage,
   computeOutboxRetryDelayMs,
   drillSubmitStatusMessage,
   mergeDrillSignals,

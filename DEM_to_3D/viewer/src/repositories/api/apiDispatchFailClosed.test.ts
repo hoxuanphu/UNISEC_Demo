@@ -11,7 +11,11 @@ import { resolveWorkspaceSurface } from '../../app/shells/resolveWorkspaceSurfac
 import type { DispatchOrder, DispatchOrderV2 } from '../../contracts/dispatch';
 import { ApiSignIn } from '../../features/access/ApiSignIn';
 import { useScenarioEdits } from '../../features/access/useScenarioEdits';
-import { useDrillSignals } from '../../features/field-reports/useDrillSignals';
+import {
+  apiSubmitStatusMessage,
+  drillSubmitStatusMessage,
+  useDrillSignals
+} from '../../features/field-reports/useDrillSignals';
 import { DrillMission, isOrderActionable, resolveChoiceOptionId } from '../../features/tracking/DrillMission';
 import { validGuidance } from '../../features/tracking/residentGuidance';
 import { orderToOptionInput, useRescueDispatch } from '../../features/tracking/useRescueDispatch';
@@ -1747,5 +1751,299 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
 
     enqueueOutcome = 'refused';
     expect(await signalsApi.send({ ...record, id: 'rec-refuse' })).toBe('refused');
+  });
+
+  it('round-trips exact backend per-leg terrainMetrics schema through mapOrderV2ToCompat', () => {
+    const backendOrder: DispatchOrderV2 = {
+      id: 'ord-terrain-rt',
+      incidentId: 'inc-1',
+      teamId: 'team-ch05',
+      teamCode: 'CH-05',
+      revisionId: 'rev-1',
+      networkVersion: 'v1',
+      version: 1,
+      baseId: 'base-1',
+      targetRef: 'ridge-target',
+      mode: 'foot',
+      phase: 'pending',
+      phaseAt: '2026-12-29T00:00:00Z',
+      status: 'active',
+      hazardRevision: 1,
+      routeLabel: ['Ridge', 'Ridge'],
+      chosenOptionId: null,
+      gapM: 0,
+      dispatchedAt: '2026-12-29T00:00:00Z',
+      recalledAt: null,
+      options: [
+        {
+          id: 'opt-rt-1',
+          baseId: 'base-1',
+          mode: 'foot',
+          isPrimary: true,
+          direction: 'outbound',
+          routeGeom: {
+            type: 'LineString',
+            coordinates: [
+              [104.04, 21.74],
+              [104.043, 21.74],
+              [104.0433, 21.74]
+            ]
+          },
+          checkedHazardRevision: 1,
+          legs: [
+            { sequenceNo: 0, kind: 'road', roadId: 'road-main', fromIndex: 0, toIndex: 1, terrainMetrics: {} },
+            {
+              sequenceNo: 1,
+              kind: 'terrain',
+              roadId: null,
+              fromIndex: 1,
+              toIndex: 2,
+              terrainMetrics: {
+                lengthM: 36.0,
+                ascentM: 3.6,
+                descentM: 3.6,
+                maxGrade: 0.2,
+                hazardLengthM: 0.0,
+                maxSlopeDeg: 11.31
+              }
+            }
+          ]
+        }
+      ]
+    };
+
+    const compat = mapOrderV2ToCompat(backendOrder, 'EPSG:32648');
+    expect(compat.roadIds).toEqual(['road-main']);
+    expect(compat.terrainLegs).toEqual([
+      {
+        from: 1,
+        to: 2,
+        lengthM: 36.0,
+        ascentM: 3.6,
+        descentM: 3.6,
+        maxGrade: 0.2,
+        hazardLengthM: 0.0,
+        maxSlopeDeg: 11.31
+      }
+    ]);
+  });
+
+  it('apiSubmitStatusMessage reports failure honestly without claiming local save', () => {
+    for (const outcome of ['refused', 'failed'] as const) {
+      const en = apiSubmitStatusMessage(outcome, 'en');
+      const vi = apiSubmitStatusMessage(outcome, 'vi');
+      expect(en).not.toMatch(/saved on this device/i);
+      expect(en).toMatch(/nothing was saved/i);
+      expect(vi).not.toMatch(/đã lưu trên máy/i);
+      expect(vi).toMatch(/chưa lưu dữ liệu/i);
+    }
+    expect(apiSubmitStatusMessage('queued', 'en')).toMatch(/awaiting server confirmation/i);
+    expect(apiSubmitStatusMessage('saved', 'en')).toMatch(/submitted to server/i);
+    // Drill mode copy remains intact.
+    expect(drillSubmitStatusMessage('failed', 'en')).toMatch(/saved on this device/i);
+  });
+
+  it('opsRepo.work().update() refuses in-place edits and deletions without issuing POSTs', async () => {
+    const postCalls: Array<{ url: string; body: unknown }> = [];
+    const initialRow = {
+      id: 'we-1',
+      incidentId: 'inc-1',
+      taskKey: 'check-road-1',
+      status: 'open' as const,
+      note: 'Initial note',
+      ownerId: 'usr-coord',
+      createdAt: '2026-12-29T00:00:00Z'
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postCalls.push({ url: String(input), body: JSON.parse(String(init.body ?? '{}')) });
+        return new Response(JSON.stringify({ ...initialRow, id: 'we-2' }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ items: [initialRow] }), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const store = ops.work('v1', (text) => JSON.parse(text));
+    const unsub = store.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 15));
+    expect(store.snapshot().value).toHaveLength(1);
+
+    // Mutate existing entry in place -> refused, zero POSTs
+    const editResult = await store.update((rows) =>
+      rows.map((entry) => (entry.id === 'we-1' ? { ...entry, status: 'done' as const, note: 'Changed' } : entry))
+    );
+    expect(editResult).toBe('refused');
+    expect(postCalls).toHaveLength(0);
+
+    // Delete existing entry -> refused, zero POSTs
+    const deleteResult = await store.update((rows) => rows.filter((entry) => entry.id !== 'we-1'));
+    expect(deleteResult).toBe('refused');
+    expect(postCalls).toHaveLength(0);
+
+    // Append new entry while keeping existing entry verbatim -> saved, 1 POST
+    const appendResult = await store.update((rows) => [
+      ...rows,
+      {
+        id: 'we-local-new',
+        taskId: 'check-road-2',
+        signature: 'check-road-2',
+        title: ['check-road-2', 'check-road-2'],
+        objectId: 'check-road-2',
+        status: 'active',
+        note: 'Added note',
+        owner: 'usr-coord',
+        at: '2026-12-29T00:01:00Z'
+      }
+    ]);
+    expect(appendResult).toBe('saved');
+    expect(postCalls).toHaveLength(1);
+    expect(postCalls[0].body).toMatchObject({ taskKey: 'check-road-2', status: 'in-progress', note: 'Added note' });
+    unsub();
+  });
+
+  it('keeps api mode on config load failure when VITE_DEAR_API_BASE is set', async () => {
+    const { resolveBootFallback } = await import('../../App');
+    expect(resolveBootFallback('https://api.example.test')).toEqual({
+      mode: 'api',
+      apiBaseUrl: 'https://api.example.test'
+    });
+    expect(resolveBootFallback('   ')).toEqual({ mode: 'local', apiBaseUrl: '' });
+    expect(resolveRepositoryMode('?drill=1', { dataSource: 'api' })).toBe('api');
+    expect(resolveRepositoryMode('?drill=1', { dataSource: 'prepared' })).toBe('drill');
+  });
+
+  it('skips GET /gis-layers for resident and rescue_team in api mode while coordinator fetches normally', async () => {
+    const gisGetUrls: string[] = [];
+    let loginRole = 'resident';
+    let gisWriteStatus = 403;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/auth/login')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { email: string };
+        loginRole = body.email.split('@')[0];
+        return new Response(
+          JSON.stringify({
+            accessToken: `tok-${loginRole}`,
+            expiresAt: '2026-12-29T00:00:00Z',
+            user: {
+              id: `usr-${loginRole}`,
+              email: body.email,
+              fullName: loginRole,
+              isAdmin: false,
+              memberships: [{ incidentId: 'inc-1', incidentCode: 'CT-01', role: loginRole }],
+              teamIds: []
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === '/api/v1/incidents') {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'inc-1',
+              code: 'CT-01',
+              title: 'Che Tao',
+              defaultCrs: 'EPSG:32648',
+              hazardRevision: 1,
+              roles: [loginRole],
+              latestDatasetVersion: 'v1'
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/events?')) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener('abort', () => {
+              try {
+                controller.close();
+              } catch {
+                /* Already closed. */
+              }
+            });
+          }
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      if (url.includes('/gis-layers')) {
+        if ((init?.method ?? 'GET') === 'GET') {
+          gisGetUrls.push(`${loginRole}:${url}`);
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: 'layer-1',
+                  incidentId: 'inc-1',
+                  ownerId: 'usr-coordinator',
+                  layerKind: 'geojson',
+                  name: 'Zone 1',
+                  visible: true,
+                  geom: { type: 'Point', coordinates: [104.04, 21.74] },
+                  properties: {},
+                  version: 3,
+                  updatedAt: '2026-12-29T00:00:00Z'
+                }
+              ]
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ detail: 'Forbidden' }), { status: gisWriteStatus });
+      }
+      if (url.includes('/gis-publications')) {
+        return new Response(JSON.stringify({ detail: 'Forbidden' }), { status: gisWriteStatus });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const repos = createApiRepositories({
+      baseUrl: '',
+      authStorage: null,
+      fetchImpl: fetchMock as typeof fetch
+    });
+
+    // resident -> skips GET /gis-layers, returns empty snapshot
+    await repos.auth.login('resident@example.test', 'pw123456');
+    const resSnap = await repos.gis!.read();
+    expect(resSnap).toEqual({
+      schema: 'dear-gis/v2',
+      version: 0,
+      records: [],
+      scenarios: {},
+      installedSources: []
+    });
+    expect(gisGetUrls).toHaveLength(0);
+
+    // Write still fails closed on 403
+    expect(
+      await repos.gis!.publishDraft({
+        datasetVersion: 'v1',
+        records: [],
+        baseRecords: [],
+        edits: [],
+        baseEdits: []
+      })
+    ).toBe('refused');
+
+    // rescue_team -> skips GET /gis-layers
+    await repos.auth.login('rescue_team@example.test', 'pw123456');
+    const teamSnap = await repos.gis!.read();
+    expect(teamSnap.records).toEqual([]);
+    expect(teamSnap.version).toBe(0);
+    expect(gisGetUrls).toHaveLength(0);
+
+    // coordinator -> fetches GET /gis-layers normally
+    gisWriteStatus = 200;
+    await repos.auth.login('coordinator@example.test', 'pw123456');
+    const coordSnap = await repos.gis!.read();
+    expect(gisGetUrls).toEqual(['coordinator:/api/v1/incidents/inc-1/gis-layers']);
+    expect(coordSnap.version).toBe(3);
+    expect(coordSnap.records).toHaveLength(1);
+    expect(coordSnap.records[0].id).toBe('layer-1');
+    repos.eventStream.stop();
   });
 });
