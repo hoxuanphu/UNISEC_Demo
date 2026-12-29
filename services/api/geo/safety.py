@@ -27,6 +27,7 @@ class SafetyValidationResult:
     ok: bool
     reason: str
     metrics: dict[str, Any] = field(default_factory=dict)
+    legMetrics: dict[int, dict[str, float]] = field(default_factory=dict)
 
 
 def _is_strict_int(value: Any) -> bool:
@@ -453,6 +454,7 @@ def validate_dispatch_option(
     max_slope_seen: float | None = None
     min_elev_seen: float | None = None
     max_elev_seen: float | None = None
+    leg_metrics: dict[int, dict[str, float]] = {}
 
     if has_terrain_leg:
         if grid is None:
@@ -476,11 +478,21 @@ def validate_dispatch_option(
         for leg in sorted_legs:
             if leg["kind"] != "terrain":
                 continue
+            leg_length_m = 0.0
+            leg_ascent_m = 0.0
+            leg_descent_m = 0.0
+            leg_max_grade = 0.0
+            leg_hazard_length_m = 0.0
+            leg_max_slope_deg = 0.0
             for idx in range(leg["fromIndex"], leg["toIndex"]):
                 p0 = projected_coords[idx]
                 p1 = projected_coords[idx + 1]
                 seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+                leg_length_m += seg_len
                 steps = max(1, math.ceil(seg_len / sample_step_m))
+                step_len = seg_len / steps
+                prev_elev: float | None = None
+                prev_slope_deg: float | None = None
                 for step in range(steps + 1):
                     t = step / steps
                     sx = p0[0] + t * (p1[0] - p0[0])
@@ -503,6 +515,23 @@ def validate_dispatch_option(
                         max_elev_seen = elev
                     if slope_deg > max_slope_seen:
                         max_slope_seen = slope_deg
+                    if slope_deg > leg_max_slope_deg:
+                        leg_max_slope_deg = slope_deg
+                    if prev_elev is not None and step_len > 0.0:
+                        dz = elev - prev_elev
+                        if dz > 0.0:
+                            leg_ascent_m += dz
+                        elif dz < 0.0:
+                            leg_descent_m += -dz
+                        grade = abs(dz) / step_len
+                        if grade > leg_max_grade:
+                            leg_max_grade = grade
+                        if prev_slope_deg is not None and (
+                            slope_deg > max_safe_slope_deg or prev_slope_deg > max_safe_slope_deg
+                        ):
+                            leg_hazard_length_m += step_len
+                    prev_elev = elev
+                    prev_slope_deg = slope_deg
                     if slope_deg > max_safe_slope_deg:
                         return SafetyValidationResult(
                             ok=False,
@@ -518,6 +547,14 @@ def validate_dispatch_option(
                                 "legSequenceNo": leg["sequenceNo"],
                             },
                         )
+            leg_metrics[int(leg["sequenceNo"])] = {
+                "lengthM": round(leg_length_m, 3),
+                "ascentM": round(leg_ascent_m, 3),
+                "descentM": round(leg_descent_m, 3),
+                "maxGrade": round(leg_max_grade, 6),
+                "hazardLengthM": round(leg_hazard_length_m, 3),
+                "maxSlopeDeg": round(leg_max_slope_deg, 3),
+            }
 
     metrics: dict[str, Any] = {
         "crs": norm_crs,
@@ -537,4 +574,4 @@ def validate_dispatch_option(
         "reportedLandslideBufferM": default_buffer_m,
         "maxSafeDemSlopeDeg": max_safe_slope_deg,
     }
-    return SafetyValidationResult(ok=True, reason="ok", metrics=metrics)
+    return SafetyValidationResult(ok=True, reason="ok", metrics=metrics, legMetrics=leg_metrics)

@@ -194,6 +194,9 @@ def login(
     password: str,
 ) -> dict[str, Any]:
     """Authenticate an active user and issue an access JWT + rotating refresh token."""
+    if not isinstance(password, str) or len(password) > _MAX_PASSWORD_LEN:
+        raise AuthenticationError("Invalid email or password")
+
     try:
         normalized_email = normalize_email(email)
     except ValidationError as exc:

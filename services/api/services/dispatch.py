@@ -421,9 +421,9 @@ def _validate_options_against_db(
     grid: ElevationGrid | None,
     current_hazard_revision: int,
     current_version: int | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[int, dict[str, float]]]:
     crs, policy, road_statuses, landslides = _load_safety_context(tx, incident_id, network_version)
-    validated_metrics: list[dict[str, Any]] = []
+    validated_leg_metrics: list[dict[int, dict[str, float]]] = []
     for opt in options:
         _verify_site(tx, incident_id, opt["baseId"])
         result = validate_dispatch_option(
@@ -443,8 +443,8 @@ def _validate_options_against_db(
                 current_version=current_version,
                 current_hazard_revision=current_hazard_revision,
             )
-        validated_metrics.append(result.metrics)
-    return validated_metrics
+        validated_leg_metrics.append(result.legMetrics)
+    return validated_leg_metrics
 
 
 def _insert_options(
@@ -452,12 +452,12 @@ def _insert_options(
     *,
     order_id: str,
     options: Sequence[dict[str, Any]],
-    metrics_list: Sequence[dict[str, Any]],
+    metrics_list: Sequence[dict[int, dict[str, float]]],
     checked_hazard_revision: int,
 ) -> tuple[list[str], str]:
     option_ids: list[str] = []
     primary_id: str | None = None
-    for opt, metrics in zip(options, metrics_list, strict=True):
+    for opt, leg_metrics_by_seq in zip(options, metrics_list, strict=True):
         opt_id = f"opt-{uuid4().hex}"
         tx.execute(
             """
@@ -480,8 +480,9 @@ def _insert_options(
         )
         sorted_legs = sorted(opt["legs"], key=lambda item: int(item["sequenceNo"]))
         for leg in sorted_legs:
+            seq_no = int(leg["sequenceNo"])
             terrain_metrics_json = (
-                json.dumps(metrics, ensure_ascii=False, separators=(",", ":"))
+                json.dumps(leg_metrics_by_seq[seq_no], ensure_ascii=False, separators=(",", ":"))
                 if leg["kind"] == "terrain"
                 else "{}"
             )
@@ -494,7 +495,7 @@ def _insert_options(
                 """,
                 (
                     opt_id,
-                    int(leg["sequenceNo"]),
+                    seq_no,
                     leg["kind"],
                     leg["roadId"],
                     int(leg["fromIndex"]),

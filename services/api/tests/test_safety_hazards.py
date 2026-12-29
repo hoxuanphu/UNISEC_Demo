@@ -874,3 +874,143 @@ def test_return_option_intersecting_blocked_road_suspends_order(
     with storage.read() as tx:
         assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-ret-opt'")["status"] == "suspended"
         assert tx.fetchone("SELECT status FROM dispatch_orders WHERE id = 'ord-safe-active'")["status"] == "active"
+
+
+def test_terrain_leg_metrics_persisted_per_leg_in_dispatch_orders(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+    media,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    # 5x5 grid in EPSG:32648 at 10 m spacing centered around road-main's end ([104.043, 21.740]).
+    # Profile along X rises 100 -> 102 -> 104 -> 102 -> 100 (grade 0.2, slope ~11.31 deg < 30 deg).
+    cx, cy = project_to_crs(104.043, 21.740, "EPSG:32648")
+    min_x = cx - 40.0
+    max_x = cx
+    min_y = cy - 20.0
+    max_y = cy + 20.0
+    meta = {
+        "crs": {"authority": "EPSG", "code": 32648},
+        "width": 5,
+        "height": 5,
+        "bounds": {"minX": min_x, "maxX": max_x, "minY": min_y, "maxY": max_y},
+        "noData": -9999.0,
+    }
+    row_profile = [100.0, 102.0, 104.0, 102.0, 100.0]
+    vals = row_profile * 5
+    meta_bytes = json.dumps(meta).encode("utf-8")
+    grid_bytes = struct.pack("<25f", *vals)
+    meta_obj = media.write_object("geo", "che-tao/test/ridge.terrain.json", meta_bytes)
+    grid_obj = media.write_object("geo", "che-tao/test/ridge.grid.bin", grid_bytes)
+    sw = project_to_wgs84(min_x, min_y, "EPSG:32648")
+    ne = project_to_wgs84(max_x, max_y, "EPSG:32648")
+    footprint = json.dumps(
+        {
+            "type": "Polygon",
+            "coordinates": [[[sw[0], sw[1]], [ne[0], sw[1]], [ne[0], ne[1]], [sw[0], ne[1]], [sw[0], sw[1]]]],
+        }
+    )
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO eo_assets (
+                id, incident_id, asset_kind, sensor, acquired_at, object_uri, sha256,
+                geom_geojson, min_lon, min_lat, max_lon, max_lat
+            )
+            VALUES
+                ('eo-dem-ridge', ?, 'dem', 'test', '2026-09-12T00:00:00Z', 'che-tao/test/ridge.terrain.json', ?, ?, ?, ?, ?, ?),
+                ('eo-grid-ridge', ?, 'grid', 'test', '2026-09-12T00:00:00Z', 'che-tao/test/ridge.grid.bin', ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                inc_id,
+                meta_obj.sha256,
+                footprint,
+                sw[0],
+                sw[1],
+                ne[0],
+                ne[1],
+                inc_id,
+                grid_obj.sha256,
+                footprint,
+                sw[0],
+                sw[1],
+                ne[0],
+                ne[1],
+            ),
+        )
+
+    p_start = list(project_to_wgs84(min_x + 2.0, cy, "EPSG:32648"))
+    p_peak = list(project_to_wgs84(min_x + 20.0, cy, "EPSG:32648"))
+    p_end = list(project_to_wgs84(max_x - 2.0, cy, "EPSG:32648"))
+
+    # Unit check: validate_dispatch_option emits distinct per-leg metrics for two terrain legs
+    grid = ElevationGrid.from_files(
+        media.read_path("geo", "che-tao/test/ridge.terrain.json"),
+        media.read_path("geo", "che-tao/test/ridge.grid.bin"),
+    )
+    val = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[p_start, p_peak, p_end],
+        legs=[
+            {"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1},
+            {"sequenceNo": 1, "kind": "terrain", "roadId": None, "fromIndex": 1, "toIndex": 2},
+        ],
+        crs="EPSG:32648",
+        policy={"reportedLandslideBufferM": 55.0, "maxSafeDemSlopeDeg": 30.0},
+        road_statuses={},
+        landslide_polygons=[],
+        grid=grid,
+    )
+    assert val.ok, val.reason
+    assert val.legMetrics[0]["ascentM"] > 3.0 and val.legMetrics[0]["descentM"] == pytest.approx(0.0, abs=1e-6)
+    assert val.legMetrics[1]["descentM"] > 3.0 and val.legMetrics[1]["ascentM"] == pytest.approx(0.0, abs=1e-6)
+    assert val.legMetrics[0]["maxGrade"] == pytest.approx(0.2, rel=0.05)
+    assert val.legMetrics[0]["maxSlopeDeg"] == pytest.approx(11.31, abs=0.2)
+
+    # End-to-end API dispatch persistence: road leg stays {}, terrain leg stores exact 6 keys
+    payload = {
+        "idempotencyKey": "idem-terrain-metrics-1",
+        "expectedHazardRevision": 1,
+        "teamId": seeded_accounts["team_id"],
+        "baseId": "base-1",
+        "targetRef": "ridge-target",
+        "revisionId": "rev-che-tao-1",
+        "networkVersion": "v1",
+        "mode": "foot",
+        "routeLabel": ["Ridge", "Ridge"],
+        "options": [
+            {
+                "mode": "foot",
+                "isPrimary": True,
+                "direction": "outbound",
+                "routeGeom": {
+                    "type": "LineString",
+                    "coordinates": [[104.040, 21.740], [104.043, 21.740], p_start, p_end],
+                },
+                "legs": [
+                    {"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 1},
+                    {"sequenceNo": 1, "kind": "terrain", "roadId": None, "fromIndex": 1, "toIndex": 3},
+                ],
+            }
+        ],
+    }
+    created = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    assert created.status_code == 201, created.text
+    order_id = created.json()["id"]
+
+    listed = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h)
+    assert listed.status_code == 200
+    order = next(item for item in listed.json()["items"] if item["id"] == order_id)
+    legs = order["options"][0]["legs"]
+    assert legs[0]["kind"] == "road" and legs[0]["terrainMetrics"] == {}
+    tm = legs[1]["terrainMetrics"]
+    assert set(tm.keys()) == {"lengthM", "ascentM", "descentM", "maxGrade", "hazardLengthM", "maxSlopeDeg"}
+    assert tm["lengthM"] > 30.0
+    assert tm["ascentM"] > 3.0
+    assert tm["descentM"] > 3.0
+    assert tm["maxGrade"] == pytest.approx(0.2, rel=0.05)
+    assert tm["maxSlopeDeg"] == pytest.approx(11.31, abs=0.2)
+    assert tm["hazardLengthM"] == 0.0

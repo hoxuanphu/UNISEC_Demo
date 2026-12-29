@@ -416,3 +416,88 @@ def test_health_cors_and_domain_exception_handlers(api_client: TestClient, app: 
         "currentHazardRevision": 9,
     }
     assert api_client.get("/_test/validation").status_code == 422
+
+
+def test_login_rejects_oversized_and_non_string_password_before_scrypt(
+    api_client: TestClient,
+    storage: SqliteStorageBackend,
+    settings: ApiSettings,
+    seeded_accounts,
+    monkeypatch,
+):
+    import pytest
+
+    from services.api.auth.tokens import AuthenticationError
+    from services.api.services import auth_service
+
+    called = False
+
+    def _fail_if_called(password: str, stored_hash: str) -> bool:
+        nonlocal called
+        called = True
+        raise AssertionError("verify_password must not be called for invalid/oversized passwords")
+
+    monkeypatch.setattr(auth_service, "verify_password", _fail_if_called)
+
+    resp = api_client.post(
+        "/api/v1/auth/login",
+        json={"email": seeded_accounts["resident"]["email"], "password": "a" * 1025},
+    )
+    assert resp.status_code == 401
+    assert called is False
+
+    with pytest.raises(AuthenticationError, match="Invalid email or password"):
+        auth_service.login(
+            storage,
+            settings,
+            email=seeded_accounts["resident"]["email"],
+            password=12345,  # type: ignore[arg-type]
+        )
+    assert called is False
+
+
+def test_cors_wildcard_disables_allow_credentials(
+    tmp_path,
+    storage: SqliteStorageBackend,
+    media,
+    monkeypatch,
+):
+    from services.api.app import create_app
+    from services.api.config import load_settings
+
+    monkeypatch.setenv("DEAR_ENV", "test")
+    monkeypatch.setenv("DEAR_JWT_SECRET", "test-cors-secret-0123456789abcdef")
+    monkeypatch.setenv("DEAR_CORS_ORIGINS", "*")
+    monkeypatch.setenv("DEAR_SQLITE_PATH", str(tmp_path / "cors.sqlite"))
+    monkeypatch.setenv("DEAR_MEDIA_ROOT", str(tmp_path / "cors-media"))
+    wildcard_settings = load_settings()
+    assert wildcard_settings.cors_origins == ("*",)
+
+    wildcard_app = create_app(settings=wildcard_settings, storage=storage, media=media)
+    with TestClient(wildcard_app) as client:
+        res = client.get("/health", headers={"Origin": "http://other.example"})
+        assert res.status_code == 200
+        assert res.headers.get("access-control-allow-credentials") is None
+        preflight = client.options(
+            "/health",
+            headers={
+                "Origin": "http://other.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.headers.get("access-control-allow-credentials") is None
+
+    explicit_settings = ApiSettings(
+        env="test",
+        storage_backend="sqlite",
+        media_backend="local",
+        sqlite_path=tmp_path / "cors-explicit.sqlite",
+        media_root=tmp_path / "cors-explicit-media",
+        jwt_secret="test-cors-secret-0123456789abcdef",
+        cors_origins=("http://localhost:5173",),
+    )
+    explicit_app = create_app(settings=explicit_settings, storage=storage, media=media)
+    with TestClient(explicit_app) as client:
+        res = client.get("/health", headers={"Origin": "http://localhost:5173"})
+        assert res.status_code == 200
+        assert res.headers.get("access-control-allow-credentials") == "true"
