@@ -1752,6 +1752,7 @@ class DispatchService:
             and all(isinstance(part, str) for part in parsed_title)
         ):
             parsed_title = None
+        seq = int(r["_ord"]) if "_ord" in r.keys() and r["_ord"] is not None else None
         return {
             "id": r["id"],
             "incidentId": r["incident_id"],
@@ -1760,6 +1761,7 @@ class DispatchService:
             "note": r["note"],
             "ownerId": r["owner_id"],
             "createdAt": r["created_at"],
+            "seq": seq,
             "signature": r["signature"],
             "objectId": r["object_id"],
             "title": parsed_title,
@@ -1874,7 +1876,7 @@ class DispatchService:
             rows = tx.fetchall(
                 """
                 SELECT id, incident_id, task_key, status, note, owner_id, created_at,
-                       signature, object_id, title_i18n, owner_name
+                       signature, object_id, title_i18n, owner_name, _ord
                 FROM (
                     SELECT id, incident_id, task_key, status, note, owner_id, created_at,
                            signature, object_id, title_i18n, owner_name, rowid AS _ord,
@@ -1946,7 +1948,7 @@ class DispatchService:
 
         with self._storage.write() as tx:
             check_incident_permission(tx, user, incident_id, "work_event:write")
-            tx.execute(
+            cursor = tx.execute(
                 """
                 INSERT INTO response_work_events (
                     id, incident_id, task_key, status, note, owner_id, created_at,
@@ -1968,6 +1970,10 @@ class DispatchService:
                     clean_owner_name,
                 ),
             )
+            seq = int(cursor.lastrowid) if getattr(cursor, "lastrowid", None) is not None else None
+            if seq is None:
+                ord_row = tx.fetchone("SELECT rowid AS _ord FROM response_work_events WHERE id = ?", (event_id,))
+                seq = int(ord_row["_ord"]) if ord_row is not None else None
             item = {
                 "id": event_id,
                 "incidentId": incident_id,
@@ -1976,6 +1982,7 @@ class DispatchService:
                 "note": clean_note,
                 "ownerId": user.user_id,
                 "createdAt": now_iso,
+                "seq": seq,
                 "signature": clean_signature,
                 "objectId": clean_object_id,
                 "title": clean_title,

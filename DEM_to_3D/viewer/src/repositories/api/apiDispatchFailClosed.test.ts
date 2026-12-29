@@ -2655,4 +2655,147 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(store.snapshot().error).toBe(false);
     unsub();
   });
+
+  it('R-05: mergeLatestIntoWindow preserves microsecond order and backend seq tie-breaker within the same millisecond', () => {
+    const row0 = {
+      id: 'we-micro-0',
+      incidentId: 'inc-1',
+      taskKey: 'task-micro',
+      status: 'in-progress' as const,
+      note: 'Started',
+      ownerId: 'u1',
+      createdAt: '2026-12-29T00:00:00.000001Z'
+    };
+    const row1 = {
+      id: 'we-micro-1',
+      incidentId: 'inc-1',
+      taskKey: 'task-micro',
+      status: 'done' as const,
+      note: 'Finished',
+      ownerId: 'u1',
+      createdAt: '2026-12-29T00:00:00.000002Z'
+    };
+
+    // Merging recent=[row0, row1] with latest=[row1] previously put pinned row1 BEFORE extra row0!
+    const merged = mergeLatestIntoWindow([row0, row1], [row1], 500);
+    expect(merged.map((r) => r.id)).toEqual(['we-micro-0', 'we-micro-1']);
+
+    // Even when server/fixture returns rows newest-first in the exact same millisecond
+    const mergedFromDesc = mergeLatestIntoWindow([row1, row0], [row1], 500);
+    expect(mergedFromDesc.map((r) => r.id)).toEqual(['we-micro-0', 'we-micro-1']);
+
+    // Identical timestamps broken by monotonic backend seq
+    const sameTs0 = { ...row0, id: 'we-seq-0', createdAt: '2026-12-29T00:00:00.000000Z', seq: 10 };
+    const sameTs1 = { ...row1, id: 'we-seq-1', createdAt: '2026-12-29T00:00:00.000000Z', seq: 11 };
+    const mergedBySeq = mergeLatestIntoWindow([sameTs1, sameTs0], [sameTs1], 500);
+    expect(mergedBySeq.map((r) => r.id)).toEqual(['we-seq-0', 'we-seq-1']);
+  });
+
+  it('R-04: opsRepo separates unbounded workLatest per task from the 500-event recent history window (501+ distinct tasks)', async () => {
+    const all501 = Array.from({ length: 501 }, (_, i) => ({
+      id: `we-d-${i}`,
+      incidentId: 'inc-1',
+      taskKey: `road:R-${i}`,
+      status: 'done' as const,
+      note: `Verified road ${i}`,
+      ownerId: 'u1',
+      ownerName: 'Coord',
+      signature: `sha256:${String(i).padStart(64, '0')}`,
+      objectId: `road:R-${i}`,
+      title: [`Đường ${i}`, `Road ${i}`] as [string, string],
+      createdAt: `2026-09-12T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z`,
+      seq: i + 1
+    }));
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/work-events/latest')) {
+        return new Response(JSON.stringify({ items: all501, totalTasks: 501 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ items: all501.slice(-500), total: 501, limit: 500, offset: 0 }), {
+        status: 200
+      });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+
+    // Separate latest-by-task store MUST exist on API opsRepo and keep ALL 501 distinct tasks
+    expect(typeof ops.workLatest).toBe('function');
+    const historyStore = ops.work('v1', (t) => restoreWork(JSON.parse(t)));
+    const latestStore = ops.workLatest!('v1');
+    const unsub1 = historyStore.subscribe(() => {});
+    const unsub2 = latestStore.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(historyStore.snapshot().error).toBe(false);
+    expect(historyStore.snapshot().value).toHaveLength(500);
+    const latestMap = latestStore.snapshot().value;
+    expect(Object.keys(latestMap)).toHaveLength(501);
+    expect(latestMap['road:R-0']?.status).toBe('done');
+    expect(latestMap['road:R-500']?.status).toBe('done');
+
+    const firstTask: ResponseWork = {
+      id: 'road:R-0',
+      signature: all501[0].signature,
+      title: all501[0].title,
+      action: ['Xác minh', 'Verify'],
+      subject: ['Đường 0', 'Road 0'],
+      completion: ['Xong', 'Done'],
+      reason: ['Lý do', 'Reason'],
+      objectId: 'road:R-0',
+      priority: 1,
+      kind: 'access'
+    };
+    expect(workState(firstTask, historyStore.snapshot().value, latestMap)).toMatchObject({
+      status: 'done',
+      changed: false,
+      note: 'Verified road 0'
+    });
+
+    // useResponseWork exposes unbounded latestByTask in API mode alongside the 500-event history
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc-1',
+        subscribe: () => () => {}
+      },
+      ops,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+    let hook!: ReturnType<typeof useResponseWork>;
+    function Probe() {
+      hook = useResponseWork('v1');
+      return null;
+    }
+    renderToStaticMarkup(createElement(RepositoryProvider, { repositories: repos, children: createElement(Probe) }));
+    expect(Object.keys(hook.latestByTask)).toHaveLength(501);
+    expect(workState(firstTask, hook.entries, hook.latestByTask).status).toBe('done');
+
+    // ops.reset() clears both historyStore and latestStore cleanly
+    ops.reset?.();
+    expect(historyStore.snapshot().value).toEqual([]);
+    expect(latestStore.snapshot().value).toEqual({});
+
+    unsub1();
+    unsub2();
+  });
+
+  it('R-06: gisRepo.read forwards AbortSignal so superseded GIS loads can be cancelled cleanly', async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seenSignal = init?.signal;
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    });
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const repo = createApiGisRepo(client, () => 'inc-1');
+    const controller = new AbortController();
+    await (repo.read as (signal?: AbortSignal) => Promise<unknown>)(controller.signal);
+    expect(seenSignal).toBe(controller.signal);
+  });
 });

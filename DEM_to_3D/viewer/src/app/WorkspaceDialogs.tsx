@@ -16,7 +16,7 @@ import type { IncidentPacket } from '../data/incidentPacket';
 import type { ScenarioManifest } from '../data/scenarioManifest';
 import { IncidentJournal } from '../features/incident/IncidentJournal';
 import { ResponseWorkDialog } from '../features/incident/ResponseWorkDialog';
-import type { ResponseWork, WorkEntry, WorkStatus } from '../domain/response/responseWork';
+import type { ResponseWork, WorkEntry, WorkLatestMap, WorkStatus } from '../domain/response/responseWork';
 import type { IncidentWorkspaceSnapshot } from '../domain/response/deriveIncidentWorkspace';
 import { preparedComparisonPair } from '../features/imagery/preparedComparison';
 import { ImageCompareDialog } from '../features/comparison/ImageCompareDialog';
@@ -52,6 +52,7 @@ type Props = {
   workTasks: ResponseWork[];
   workTaskId: string | null;
   workEntries: WorkEntry[];
+  workLatest?: WorkLatestMap;
   workStorageError: boolean;
   appliedAt: string | null;
   onRecordWork: (task: ResponseWork, status: WorkStatus, note: string, owner: string) => void;
@@ -95,6 +96,7 @@ export function WorkspaceDialogs({
   workTasks,
   workTaskId,
   workEntries,
+  workLatest,
   workStorageError,
   onRecordWork,
   onVerifyRoad,
@@ -230,6 +232,7 @@ export function WorkspaceDialogs({
           tasks={workTasks}
           initialTaskId={workTaskId}
           entries={workEntries}
+          latestByTask={workLatest}
           locale={locale}
           readOnly={historical && reportApplied}
           storageError={workStorageError}

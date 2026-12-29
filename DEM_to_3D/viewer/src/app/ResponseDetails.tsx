@@ -39,6 +39,7 @@ type Props = Pick<
   | 'scenarioEdits'
   | 'workTasks'
   | 'workEntries'
+  | 'workLatest'
   | 'onOpenWork'
 > & {
   onDispatchReport?: (record: GeometryRecord) => void;
@@ -105,6 +106,7 @@ export function ResponseDetails({
   signals,
   workTasks,
   workEntries,
+  workLatest,
   onOpenWork,
   onEditScenario,
   visible,
@@ -265,7 +267,7 @@ export function ResponseDetails({
         verification={(() => {
           const task =
             objectId && /^(road|hazard):/.test(objectId) ? workTasks.find((item) => item.id === objectId) : undefined;
-          return task ? { taskId: task.id, ...workState(task, workEntries) } : undefined;
+          return task ? { taskId: task.id, ...workState(task, workEntries, workLatest) } : undefined;
         })()}
         onOpenWork={onOpenWork}
         onRevertEdit={onRevertEdit}

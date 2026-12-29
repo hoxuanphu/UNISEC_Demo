@@ -125,7 +125,7 @@ export function createApiGisRepo(
   };
 
   return {
-    async read(): Promise<PublishedGisSnapshot> {
+    async read(signal?: AbortSignal): Promise<PublishedGisSnapshot> {
       const incidentId = requireIncidentId();
       if (options.canReadGis && !options.canReadGis()) {
         return {
@@ -137,7 +137,8 @@ export function createApiGisRepo(
         };
       }
       const response = await client.json<{ items?: ApiGisLayerRow[] }>(
-        `/api/v1/incidents/${encodeURIComponent(incidentId)}/gis-layers`
+        `/api/v1/incidents/${encodeURIComponent(incidentId)}/gis-layers`,
+        signal ? { signal } : {}
       );
       const items = Array.isArray(response?.items) ? response.items : [];
       const version = items.reduce((max, row) => Math.max(max, Number(row.version) || 0), 0);

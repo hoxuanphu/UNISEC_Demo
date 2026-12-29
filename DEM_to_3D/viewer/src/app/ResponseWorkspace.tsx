@@ -1605,6 +1605,7 @@ export function ResponseWorkspace({
           updated={updated}
           workTasks={workTasks}
           workEntries={work.entries}
+          workLatest={work.latestByTask}
           reportPending={!reportApplied}
           pendingReport={pendingReport}
           onApplyReport={handleSimulateUpdate}
@@ -1776,6 +1777,7 @@ export function ResponseWorkspace({
           signals={packet.signals}
           workTasks={workTasks}
           workEntries={work.entries}
+          workLatest={work.latestByTask}
           onOpenWork={(id) => {
             setWorkTaskId(id ?? null);
             setActiveDialog('responseWork');
@@ -2038,7 +2040,7 @@ export function ResponseWorkspace({
               onClose={closeMapCase}
               workStatus={(() => {
                 const task = workTasks.find((item) => item.id === `household:${household.cluster.id}`);
-                return task ? workState(task, work.entries).status : undefined;
+                return task ? workState(task, work.entries, work.latestByTask).status : undefined;
               })()}
               onDispatch={
                 historical
@@ -2522,6 +2524,7 @@ export function ResponseWorkspace({
         workTasks={workTasks}
         workTaskId={workTaskId}
         workEntries={work.entries}
+        workLatest={work.latestByTask}
         workStorageError={work.error}
         onRecordWork={work.record}
         onVerifyRoad={verifyRoad}

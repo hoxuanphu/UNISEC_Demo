@@ -157,11 +157,23 @@ export function useCommuneResponse({
     if (historical) return [];
     const assisted = new Set(
       workTasks
-        .filter((task) => task.id.startsWith(householdPrefix) && workState(task, work.entries).status === 'done')
+        .filter(
+          (task) =>
+            task.id.startsWith(householdPrefix) && workState(task, work.entries, work.latestByTask).status === 'done'
+        )
         .map((task) => task.id.slice(householdPrefix.length))
     );
     return householdStatuses(households, imageryCoverage, householdTeamIds, assisted, dispatchedHouseholdIds);
-  }, [historical, households, imageryCoverage, householdTeamIds, dispatchedHouseholdIds, workTasks, work.entries]);
+  }, [
+    historical,
+    households,
+    imageryCoverage,
+    householdTeamIds,
+    dispatchedHouseholdIds,
+    workTasks,
+    work.entries,
+    work.latestByTask
+  ]);
   // Villages as reached from the commune's first assembly point, with the huts around each.
   const villages = useMemo(
     () => (network ? communeVillages(network, householdViews, bases[0]) : []),

@@ -300,8 +300,18 @@ export function responseWork(
   return tasks.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
 }
 
-export function workState(task: ResponseWork, entries: WorkEntry[]) {
-  const latest = [...entries].reverse().find((entry) => entry.taskId === task.id);
+export type WorkLatestMap = Readonly<Record<string, WorkEntry>>;
+
+export function latestWorkByTask(entries: readonly WorkEntry[]): Record<string, WorkEntry> {
+  const byTask: Record<string, WorkEntry> = {};
+  for (const entry of entries) {
+    byTask[entry.taskId] = entry;
+  }
+  return byTask;
+}
+
+export function workState(task: ResponseWork, entries: WorkEntry[], latestByTask?: WorkLatestMap) {
+  const latest = latestByTask?.[task.id] ?? [...entries].reverse().find((entry) => entry.taskId === task.id);
   const current = latest && workSignatureMatches(latest.signature, task.signature) ? latest : undefined;
   return {
     status: current?.status ?? ('pending' as WorkStatus),

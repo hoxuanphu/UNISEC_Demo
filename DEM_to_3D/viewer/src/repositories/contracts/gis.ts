@@ -21,7 +21,7 @@ export type GisDraftPublication = {
 };
 
 export interface GisLayerRepo {
-  read(): Promise<PublishedGisSnapshot>;
+  read(signal?: AbortSignal): Promise<PublishedGisSnapshot>;
   publishDraft(draft: GisDraftPublication): Promise<GisPublishResult>;
   saveRecords(records: GeometryRecord[], base?: GeometryRecord[]): Promise<GeometryRecord[]>;
   saveEdits(datasetVersion: string, edits: ScenarioEdit[]): Promise<ScenarioEdit[]>;

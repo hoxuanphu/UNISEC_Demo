@@ -96,6 +96,8 @@ export interface DispatchRepository extends ApiDispatchOperations {
 /** Operational records repository (`strict` fail-closed in Drill/API mode, local browser storage in Local mode). */
 export interface OpsRepo {
   work(datasetVersion: string, decode: (text: string) => WorkEntry[]): RecordStore<WorkEntry[]>;
+  /** Unbounded latest work-event per `taskId`, decoupled from the 500-event recent history window. */
+  workLatest?(datasetVersion: string): RecordStore<Record<string, WorkEntry>>;
   scenarioRevision(datasetVersion: string, decode: (text: string) => ScenarioRevision): RecordStore<ScenarioRevision>;
   dispatch: DispatchRepository;
   guidance(networkId: string, decode: (text: string) => ResidentGuidance[]): RecordStore<ResidentGuidance[]>;

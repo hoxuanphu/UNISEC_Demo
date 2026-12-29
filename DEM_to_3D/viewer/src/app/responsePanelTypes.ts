@@ -3,7 +3,7 @@ import type { ScenarioEdit } from '../domain/response/scenarioEdits';
 import type { IncidentPacket } from '../data/incidentPacket';
 import type { IncidentWorkspaceSnapshot } from '../domain/response/deriveIncidentWorkspace';
 import type { Community, Locale, ScenarioRoutePair } from '../types/dear';
-import type { ResponseWork, WorkEntry } from '../domain/response/responseWork';
+import type { ResponseWork, WorkEntry, WorkLatestMap } from '../domain/response/responseWork';
 import type { NavigationAction, WorkspaceNavigation } from './workspaceNavigation';
 
 export type ResponsePanelProps = {
@@ -15,6 +15,7 @@ export type ResponsePanelProps = {
   updated: boolean;
   workTasks: ResponseWork[];
   workEntries: WorkEntry[];
+  workLatest?: WorkLatestMap;
   reportPending: boolean;
   /** What the unapplied report says, e.g. "Landslide · Road E12", shown in the notice. */
   pendingReport?: [vi: string, en: string];

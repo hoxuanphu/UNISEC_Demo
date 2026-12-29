@@ -17,6 +17,7 @@ type Props = Pick<
   | 'updated'
   | 'workTasks'
   | 'workEntries'
+  | 'workLatest'
   | 'reportPending'
   | 'pendingReport'
   | 'onApplyReport'
@@ -55,6 +56,7 @@ export function ResponsePanel({
   aoi,
   workTasks,
   workEntries,
+  workLatest,
   reportPending,
   pendingReport,
   historical,
@@ -128,6 +130,7 @@ export function ResponsePanel({
         locale={locale}
         tasks={workTasks}
         entries={workEntries}
+        latestByTask={workLatest}
         reportPending={reportPending}
         pendingReport={pendingReport}
         historical={historical}

@@ -18,7 +18,9 @@ import { parseSpatialInput } from './parseSpatialInput';
 import {
   addGeometryRecords,
   createGeometryRecords,
+  createGisReadCoordinator,
   validateGeometryStorageBudget,
+  type GisReadCoordinator,
   type ImportRole
 } from './geometrySession';
 import { geometryHistory } from './geometryEditing';
@@ -44,12 +46,14 @@ export function useGeometrySession(
   const [ready, setReady] = useState(Boolean(options.draft || options.bootstrap));
   const synced = useRef(initial);
   const pending = useRef(0);
+  const syncCoordinator = useRef<GisReadCoordinator | null>(null);
   const write = (next: GeometryRecord[]) => {
     validateGeometryStorageBudget(next);
     if (options.draft) return;
     const base = synced.current;
     synced.current = next;
     pending.current++;
+    syncCoordinator.current?.invalidate();
     const savePromise = isApi
       ? gis
         ? gis.saveRecords(next, base)
@@ -58,6 +62,7 @@ export function useGeometrySession(
     void savePromise
       .then((committed) => {
         if (!alive.current || synced.current !== next) return;
+        syncCoordinator.current?.invalidate();
         synced.current = committed;
         if (gisValueKey(committed) !== gisValueKey(latest.current)) {
           latest.current = committed;
@@ -145,6 +150,8 @@ export function useGeometrySession(
   useEffect(() => {
     if (options.draft) return;
     let active = true;
+    const coordinator = createGisReadCoordinator();
+    syncCoordinator.current = coordinator;
     const applySnapshot = (nextRecords: GeometryRecord[]) => {
       if (!active || pending.current) return;
       if (gisValueKey(nextRecords) === gisValueKey(latest.current)) return;
@@ -164,19 +171,32 @@ export function useGeometrySession(
           if (active) setError(new GeometryError('storage'));
           return;
         }
-        void gis
-          .read()
-          .then((snapshot) => applySnapshot(snapshot.records))
-          .catch(() => {
+        void coordinator.run((signal) => gis.read(signal), {
+          onSuccess: (snapshot) => {
+            applySnapshot(snapshot.records);
+            setError(null);
+          },
+          onError: () => {
             if (active) setError(new GeometryError('storage'));
-          });
+          },
+          onSettled: () => {
+            if (active) setReady(true);
+          }
+        });
         return;
       }
-      void readPublishedGisAsync()
-        .then((snapshot) => applySnapshot(snapshot.records))
-        .catch(() => {
+      void coordinator.run(() => readPublishedGisAsync(), {
+        onSuccess: (snapshot) => {
+          applySnapshot(snapshot.records);
+          setError(null);
+        },
+        onError: () => {
           if (active) setError(new GeometryError('storage'));
-        });
+        },
+        onSettled: () => {
+          if (active) setReady(true);
+        }
+      });
     };
     if (isApi) {
       if (!gis) {
@@ -184,31 +204,38 @@ export function useGeometrySession(
         setReady(true);
         return () => {
           active = false;
+          coordinator.dispose();
+          if (syncCoordinator.current === coordinator) syncCoordinator.current = null;
         };
       }
-      void gis
-        .read()
-        .then((snapshot) => {
-          if (!active) return;
+      void coordinator.run((signal) => gis.read(signal), {
+        onSuccess: (snapshot) => {
           applySnapshot(snapshot.records);
-          setReady(true);
-        })
-        .catch(() => {
-          if (!active) return;
-          setError(new GeometryError('storage'));
-          setReady(true);
-        });
+          setError(null);
+        },
+        onError: () => {
+          if (active) setError(new GeometryError('storage'));
+        },
+        onSettled: () => {
+          if (active) setReady(true);
+        }
+      });
       const unsubscribeApi = gis.subscribe(reload);
       return () => {
         active = false;
         unsubscribeApi();
+        coordinator.dispose();
+        if (syncCoordinator.current === coordinator) syncCoordinator.current = null;
       };
     }
-    void loadGisBootstrap(options.prepared).then((loaded) => {
-      if (!active) return;
-      applySnapshot(loaded.records);
-      if (loaded.failed) setError(new GeometryError('storage'));
-      setReady(true);
+    void coordinator.run(() => loadGisBootstrap(options.prepared), {
+      onSuccess: (loaded) => {
+        applySnapshot(loaded.records);
+        if (loaded.failed) setError(new GeometryError('storage'));
+      },
+      onSettled: () => {
+        if (active) setReady(true);
+      }
     });
     const sync = (event: StorageEvent) => {
       if (event.key === publishedGisKey) reload();
@@ -219,6 +246,8 @@ export function useGeometrySession(
       active = false;
       unsubscribeBroadcast();
       window.removeEventListener('storage', sync);
+      coordinator.dispose();
+      if (syncCoordinator.current === coordinator) syncCoordinator.current = null;
     };
   }, [options.draft, options.prepared, isApi, gis]);
   const alive = useRef(true);
@@ -241,6 +270,7 @@ export function useGeometrySession(
   const writePersisted = async (base: GeometryRecord[], next: GeometryRecord[]) => {
     validateGeometryStorageBudget(next);
     pending.current++;
+    syncCoordinator.current?.invalidate();
     try {
       const committed = isApi
         ? gis
@@ -250,6 +280,7 @@ export function useGeometrySession(
             })()
         : await writePublishedRecordsAsync(next, base);
       if (!alive.current) return false;
+      syncCoordinator.current?.invalidate();
       synced.current = committed;
       commit(committed);
       return true;

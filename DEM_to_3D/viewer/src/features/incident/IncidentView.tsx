@@ -14,7 +14,7 @@ import {
   householdStatusTone,
   type HouseholdView
 } from '../presence/householdStatus';
-import { workState, type ResponseWork, type WorkEntry } from '../../domain/response/responseWork';
+import { workState, type ResponseWork, type WorkEntry, type WorkLatestMap } from '../../domain/response/responseWork';
 
 type Props = {
   incident: IncidentModel;
@@ -26,6 +26,7 @@ type Props = {
   areaName: [vi: string, en: string];
   tasks: ResponseWork[];
   entries: WorkEntry[];
+  latestByTask?: WorkLatestMap;
   reportPending: boolean;
   pendingReport?: [vi: string, en: string];
   historical: boolean;
@@ -52,6 +53,7 @@ export function IncidentView({
   areaName,
   tasks,
   entries,
+  latestByTask,
   communities,
   onSelectCommunity,
   onOpenWork,
@@ -85,8 +87,10 @@ export function IncidentView({
   const blocked = roads.filter((road) => road.status === 'blocked'),
     uncertain = roads.filter((road) => road.status === 'uncertain');
   const priority = communities.filter((community) => community.prio === 1);
-  const openTasks = tasks.filter((task) => task.kind !== 'report' && workState(task, entries).status !== 'done');
-  const activeTasks = openTasks.filter((task) => workState(task, entries).status === 'active');
+  const openTasks = tasks.filter(
+    (task) => task.kind !== 'report' && workState(task, entries, latestByTask).status !== 'done'
+  );
+  const activeTasks = openTasks.filter((task) => workState(task, entries, latestByTask).status === 'active');
   const concern = historical ? [] : householdsOfConcern(households).filter((item) => item.status !== 'rescued');
   const isolated = concern.filter(
     (item) => item.status === 'cut-off' || item.status === 'rescuing' || item.status === 'team'

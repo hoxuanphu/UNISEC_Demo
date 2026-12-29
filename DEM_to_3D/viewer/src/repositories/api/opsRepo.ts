@@ -45,6 +45,7 @@ type ApiWorkEventRow = {
   note: string | null;
   ownerId: string;
   createdAt: string;
+  seq?: number | null;
   signature?: string | null;
   objectId?: string | null;
   title?: [string, string] | string[] | null;
@@ -279,6 +280,62 @@ function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
   };
 }
 
+function extractSubMillisecondDigits(iso: string): string {
+  const match = iso.match(/[T ]\d{2}:\d{2}:\d{2}\.(\d+)/);
+  if (!match) return '000000';
+  return match[1].padEnd(9, '0').slice(3, 9);
+}
+
+function compareIsoTimestamps(a: string, b: string): number {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return 0;
+  if (ta !== tb) return ta - tb;
+  const subA = extractSubMillisecondDigits(a);
+  const subB = extractSubMillisecondDigits(b);
+  if (subA !== subB) return subA < subB ? -1 : 1;
+  return 0;
+}
+
+function compareWorkRows(a: ApiWorkEventRow, b: ApiWorkEventRow): number {
+  const tsDiff = compareIsoTimestamps(a.createdAt, b.createdAt);
+  if (tsDiff !== 0) return tsDiff;
+  if (typeof a.seq === 'number' && typeof b.seq === 'number' && a.seq !== b.seq) {
+    return a.seq - b.seq;
+  }
+  return 0;
+}
+
+/**
+ * Build an unbounded latest-per-task map from recent + `/work-events/latest` rows,
+ * using microsecond timestamp precision and backend `seq` tie-breaker so >500 distinct tasks
+ * never lose their current state.
+ */
+export function buildLatestByTask(recent: ApiWorkEventRow[], latest: ApiWorkEventRow[]): Record<string, WorkEntry> {
+  const orderedRecent = normalizeWorkRowsChronological(recent);
+  const orderedLatest = normalizeWorkRowsChronological(latest);
+  const seenIds = new Set<string>();
+  const combined: ApiWorkEventRow[] = [];
+  // Keep recent before latest so even identical timestamps without `seq` let latest rows win stably.
+  for (const row of orderedRecent) {
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    combined.push(row);
+  }
+  for (const row of orderedLatest) {
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    combined.push(row);
+  }
+  combined.sort(compareWorkRows);
+  const byTask: Record<string, WorkEntry> = {};
+  for (const row of combined) {
+    const entry = mapWorkRow(row);
+    byTask[entry.taskId] = entry;
+  }
+  return byTask;
+}
+
 /**
  * Merge latest-per-task rows into a recent work-event window without exceeding 500 entries,
  * ensuring older completed tasks evicted from the 500-event tail remain visible to `workState()`.
@@ -297,26 +354,19 @@ export function mergeLatestIntoWindow(
   // Guard `remainingSlots > 0`: in JavaScript `arr.slice(-0)` equals `arr.slice(0)` and returns the full array.
   const extraRecent =
     remainingSlots > 0 ? orderedRecent.filter((row) => !pinnedById.has(row.id)).slice(-remainingSlots) : [];
-  return normalizeWorkRowsChronological([...pinnedById.values(), ...extraRecent]).slice(-limit);
+  // Keep `extraRecent` before `pinnedById` so even identical timestamps without `seq` retain latest-after-older stability.
+  return normalizeWorkRowsChronological([...extraRecent, ...pinnedById.values()]).slice(-limit);
 }
 
 /**
- * Normalize server work-event rows into ascending chronological order so `workState()`
- * (which scans in reverse) always selects the newest status for every task, even if a
- * server or test fixture returns rows newest-first (`DESC`).
+ * Normalize server work-event rows into ascending chronological order (with microsecond precision
+ * and backend `seq` tie-breaker) so `workState()` always selects the newest status for every task,
+ * even if rows share the same millisecond or arrive newest-first (`DESC`).
  */
 function normalizeWorkRowsChronological(rows: ApiWorkEventRow[]): ApiWorkEventRow[] {
   if (rows.length <= 1) return rows;
-  const firstTs = Date.parse(rows[0].createdAt);
-  const lastTs = Date.parse(rows[rows.length - 1].createdAt);
-  const base =
-    Number.isFinite(firstTs) && Number.isFinite(lastTs) && firstTs > lastTs ? [...rows].reverse() : [...rows];
-  return base.sort((a, b) => {
-    const ta = Date.parse(a.createdAt);
-    const tb = Date.parse(b.createdAt);
-    if (!Number.isFinite(ta) || !Number.isFinite(tb)) return 0;
-    return ta - tb;
-  });
+  const base = compareWorkRows(rows[0], rows[rows.length - 1]) > 0 ? [...rows].reverse() : [...rows];
+  return base.sort(compareWorkRows);
 }
 
 function sameWorkEntry(a: WorkEntry, b: WorkEntry): boolean {
@@ -572,81 +622,164 @@ export function createApiOpsRepo(
     }
   };
 
-  const work = (_datasetVersion: string, decode: (text: string) => WorkEntry[]): RecordStore<WorkEntry[]> => {
+  type WorkChannel = {
+    hydrated: boolean;
+    historyEntries: WorkEntry[];
+    error: boolean;
+    latestSnapshot: Stored<Record<string, WorkEntry>>;
+    historySyncCallbacks: Set<() => void>;
+    historyResetCallbacks: Set<() => void>;
+    latestSubscribers: Set<() => void>;
+    activeListenerCount: number;
+    unsubEvents: (() => void) | null;
+    controller: AbortController | null;
+    reload: () => Promise<void>;
+    onListenerAdded: () => void;
+    onListenerRemoved: () => void;
+  };
+
+  const emptyWorkLatest: Record<string, WorkEntry> = {};
+  const workChannels = new Map<string, WorkChannel>();
+
+  const getWorkChannel = (datasetVersion: string): WorkChannel => {
+    const existing = workChannels.get(datasetVersion);
+    if (existing) return existing;
+    const initialLatest: Stored<Record<string, WorkEntry>> = { value: emptyWorkLatest, error: false, loading: true };
+    const channel: WorkChannel = {
+      hydrated: false,
+      historyEntries: [],
+      error: false,
+      latestSnapshot: initialLatest,
+      historySyncCallbacks: new Set(),
+      historyResetCallbacks: new Set(),
+      latestSubscribers: new Set(),
+      activeListenerCount: 0,
+      unsubEvents: null,
+      controller: null,
+      reload: async () => {
+        const incidentId = getIncidentId();
+        if (!incidentId) return;
+        const reqEpoch = epoch;
+        channel.controller?.abort();
+        const localController = new AbortController();
+        channel.controller = localController;
+        try {
+          const res = await client.json<{ items?: ApiWorkEventRow[]; total?: number }>(
+            `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events?limit=500`,
+            { signal: localController.signal }
+          );
+          if (reqEpoch !== epoch || localController.signal.aborted) return;
+          const rows = Array.isArray(res?.items) ? res.items : [];
+          let latestRows: ApiWorkEventRow[] = [];
+          if (typeof res?.total === 'number' && res.total > rows.length) {
+            try {
+              const latestRes = await client.json<{ items?: ApiWorkEventRow[] }>(
+                `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events/latest`,
+                { signal: localController.signal }
+              );
+              if (reqEpoch !== epoch || localController.signal.aborted) return;
+              latestRows = Array.isArray(latestRes?.items) ? latestRes.items : [];
+            } catch {
+              if (reqEpoch !== epoch || localController.signal.aborted) return;
+              /* Best-effort: keep recent 500 window if /latest is unavailable on older server. */
+            }
+          }
+          if (reqEpoch !== epoch || localController.signal.aborted) return;
+          const ordered = mergeLatestIntoWindow(rows, latestRows, 500);
+          channel.historyEntries = ordered.map(mapWorkRow);
+          channel.hydrated = true;
+          channel.error = false;
+          channel.latestSnapshot = { value: buildLatestByTask(rows, latestRows), error: false };
+          for (const sync of channel.historySyncCallbacks) sync();
+          for (const listener of channel.latestSubscribers) listener();
+        } catch {
+          if (reqEpoch !== epoch || localController.signal.aborted) return;
+          channel.error = true;
+          channel.latestSnapshot = { value: channel.latestSnapshot.value, error: true };
+          for (const sync of channel.historySyncCallbacks) sync();
+          for (const listener of channel.latestSubscribers) listener();
+        }
+      },
+      onListenerAdded: () => {
+        channel.activeListenerCount += 1;
+        if (channel.activeListenerCount === 1) {
+          void channel.reload();
+          if (eventStream) {
+            channel.unsubEvents = eventStream.subscribeEvents((event) => {
+              if (event.type === 'work.created') void channel.reload();
+            });
+          }
+        }
+      },
+      onListenerRemoved: () => {
+        channel.activeListenerCount = Math.max(0, channel.activeListenerCount - 1);
+        if (channel.activeListenerCount === 0) {
+          channel.controller?.abort();
+          channel.controller = null;
+          channel.unsubEvents?.();
+          channel.unsubEvents = null;
+        }
+      }
+    };
+
+    resetCallbacks.add(() => {
+      channel.controller?.abort();
+      channel.controller = null;
+      channel.hydrated = false;
+      channel.historyEntries = [];
+      channel.error = false;
+      channel.latestSnapshot = initialLatest;
+      for (const resetHistory of channel.historyResetCallbacks) resetHistory();
+      for (const listener of channel.latestSubscribers) listener();
+    });
+
+    workChannels.set(datasetVersion, channel);
+    return channel;
+  };
+
+  const work = (datasetVersion: string, decode: (text: string) => WorkEntry[]): RecordStore<WorkEntry[]> => {
+    const channel = getWorkChannel(datasetVersion);
     const initial: Stored<WorkEntry[]> = { value: [], error: false, loading: true };
-    let current: Stored<WorkEntry[]> = initial;
+    const decodeFromChannel = (prev: WorkEntry[]): Stored<WorkEntry[]> => {
+      if (channel.error) return { value: prev, error: true };
+      if (!channel.hydrated) return initial;
+      try {
+        return { value: decode(JSON.stringify(channel.historyEntries)), error: false };
+      } catch {
+        return { value: prev, error: true };
+      }
+    };
+    let current: Stored<WorkEntry[]> = decodeFromChannel([]);
     const listeners = new Set<() => void>();
-    let unsubEvents: (() => void) | null = null;
-    let controller: AbortController | null = null;
 
     const emit = (next: Stored<WorkEntry[]>) => {
       current = next;
       for (const listener of listeners) listener();
     };
 
-    resetCallbacks.add(() => {
-      controller?.abort();
-      controller = null;
-      emit(initial);
-    });
-
-    const reload = async () => {
-      const incidentId = getIncidentId();
-      if (!incidentId) return;
-      const reqEpoch = epoch;
-      controller?.abort();
-      const localController = new AbortController();
-      controller = localController;
-      try {
-        const res = await client.json<{ items?: ApiWorkEventRow[]; total?: number }>(
-          `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events?limit=500`,
-          { signal: localController.signal }
-        );
-        if (reqEpoch !== epoch || localController.signal.aborted) return;
-        const rows = Array.isArray(res?.items) ? res.items : [];
-        let latestRows: ApiWorkEventRow[] = [];
-        if (typeof res?.total === 'number' && res.total > rows.length) {
-          try {
-            const latestRes = await client.json<{ items?: ApiWorkEventRow[] }>(
-              `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events/latest`,
-              { signal: localController.signal }
-            );
-            if (reqEpoch !== epoch || localController.signal.aborted) return;
-            latestRows = Array.isArray(latestRes?.items) ? latestRes.items : [];
-          } catch {
-            if (reqEpoch !== epoch || localController.signal.aborted) return;
-            /* Best-effort: keep recent 500 window if /latest is unavailable on older server. */
-          }
-        }
-        if (reqEpoch !== epoch || localController.signal.aborted) return;
-        const ordered = mergeLatestIntoWindow(rows, latestRows, 500);
-        const mapped = ordered.map(mapWorkRow);
-        emit({ value: decode(JSON.stringify(mapped)), error: false });
-      } catch {
-        if (reqEpoch !== epoch || localController.signal.aborted) return;
-        emit({ value: current.value, error: true });
-      }
+    const syncFromChannel = () => {
+      emit(decodeFromChannel(current.value));
     };
+
+    const resetStore = () => {
+      emit(initial);
+    };
+
+    channel.historyResetCallbacks.add(resetStore);
 
     return {
       snapshot: () => current,
       subscribe(listener) {
         listeners.add(listener);
         if (listeners.size === 1) {
-          void reload();
-          if (eventStream) {
-            unsubEvents = eventStream.subscribeEvents((event) => {
-              if (event.type === 'work.created') void reload();
-            });
-          }
+          channel.historySyncCallbacks.add(syncFromChannel);
+          channel.onListenerAdded();
         }
         return () => {
           listeners.delete(listener);
           if (!listeners.size) {
-            controller?.abort();
-            controller = null;
-            unsubEvents?.();
-            unsubEvents = null;
+            channel.historySyncCallbacks.delete(syncFromChannel);
+            channel.onListenerRemoved();
           }
         };
       },
@@ -683,7 +816,7 @@ export function createApiOpsRepo(
               }
             });
           }
-          await reload();
+          await channel.reload();
           return 'saved';
         } catch (error) {
           if (error instanceof ApiHttpError && (error.status === 403 || error.status === 409 || error.status === 422)) {
@@ -692,6 +825,23 @@ export function createApiOpsRepo(
           return 'failed';
         }
       },
+      clear: async () => 'refused'
+    };
+  };
+
+  const workLatest = (datasetVersion: string): RecordStore<Record<string, WorkEntry>> => {
+    const channel = getWorkChannel(datasetVersion);
+    return {
+      snapshot: () => channel.latestSnapshot,
+      subscribe(listener) {
+        channel.latestSubscribers.add(listener);
+        channel.onListenerAdded();
+        return () => {
+          channel.latestSubscribers.delete(listener);
+          channel.onListenerRemoved();
+        };
+      },
+      update: async () => 'refused',
       clear: async () => 'refused'
     };
   };
@@ -855,6 +1005,7 @@ export function createApiOpsRepo(
 
   return {
     work,
+    workLatest,
     scenarioRevision,
     dispatch,
     guidance,

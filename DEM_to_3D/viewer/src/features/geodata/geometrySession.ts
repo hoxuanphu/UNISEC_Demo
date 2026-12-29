@@ -110,3 +110,71 @@ export function restoreGeometryRecords(raw: unknown): GeometryRecord[] {
   });
   return records;
 }
+
+export type GisReadCoordinator = {
+  /**
+   * Starts a latest-wins async read. Aborts any prior in-flight read and drops stale resolutions
+   * or rejections that settle after a newer read, a local write invalidation, or disposal.
+   */
+  run<T>(
+    loader: (signal: AbortSignal) => Promise<T>,
+    handlers: {
+      onSuccess: (value: T) => void;
+      onError?: (error: unknown) => void;
+      onSettled?: () => void;
+    }
+  ): Promise<void>;
+  /** Invalidates and aborts all currently in-flight reads (e.g. when a local write starts or commits). */
+  invalidate(): void;
+  /** Disposes the coordinator, aborting any active read and blocking all future callbacks. */
+  dispose(): void;
+};
+
+export function createGisReadCoordinator(): GisReadCoordinator {
+  let active = true;
+  let seq = 0;
+  let controller: AbortController | null = null;
+
+  const invalidate = () => {
+    seq += 1;
+    controller?.abort();
+    controller = null;
+  };
+
+  const dispose = () => {
+    active = false;
+    invalidate();
+  };
+
+  const run = async <T>(
+    loader: (signal: AbortSignal) => Promise<T>,
+    handlers: {
+      onSuccess: (value: T) => void;
+      onError?: (error: unknown) => void;
+      onSettled?: () => void;
+    }
+  ): Promise<void> => {
+    if (!active) return;
+    const reqSeq = ++seq;
+    controller?.abort();
+    const localController = new AbortController();
+    controller = localController;
+    const isCurrent = () => active && reqSeq === seq && !localController.signal.aborted;
+    try {
+      const value = await loader(localController.signal);
+      if (!isCurrent()) return;
+      handlers.onSuccess(value);
+      handlers.onSettled?.();
+    } catch (error) {
+      if (!isCurrent()) return;
+      handlers.onError?.(error);
+      handlers.onSettled?.();
+    } finally {
+      if (controller === localController) {
+        controller = null;
+      }
+    }
+  };
+
+  return { run, invalidate, dispose };
+}

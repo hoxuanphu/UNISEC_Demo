@@ -1297,3 +1297,41 @@ def test_work_events_enforce_note_length_owner_length_and_required_note_for_done
         ).status_code
         == 422
     )
+
+
+def test_work_events_expose_monotonic_seq_and_preserve_same_millisecond_order(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """R-05: work-events and /latest expose monotonic integer seq so same-millisecond events stay ordered."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    r1 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "task-micro", "status": "in-progress", "note": "Step 1", "signature": "sha256:" + ("1" * 64)},
+    )
+    assert r1.status_code == 201
+    r2 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "task-micro", "status": "done", "note": "Step 2", "signature": "sha256:" + ("1" * 64)},
+    )
+    assert r2.status_code == 201
+    b1, b2 = r1.json(), r2.json()
+    assert isinstance(b1.get("seq"), int) and isinstance(b2.get("seq"), int)
+    assert b2["seq"] > b1["seq"]
+
+    page = api_client.get(f"/api/v1/incidents/{inc_id}/work-events?limit=500", headers=coord_h)
+    assert page.status_code == 200
+    items = [item for item in page.json()["items"] if item["taskKey"] == "task-micro"]
+    assert [item["id"] for item in items] == [b1["id"], b2["id"]]
+    assert [item["seq"] for item in items] == [b1["seq"], b2["seq"]]
+
+    latest = api_client.get(f"/api/v1/incidents/{inc_id}/work-events/latest", headers=coord_h)
+    assert latest.status_code == 200
+    latest_micro = [item for item in latest.json()["items"] if item["taskKey"] == "task-micro"]
+    assert len(latest_micro) == 1
+    assert latest_micro[0]["id"] == b2["id"]
+    assert latest_micro[0]["seq"] == b2["seq"]

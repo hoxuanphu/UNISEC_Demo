@@ -9,6 +9,7 @@ import {
   workStatusText,
   type ResponseWork,
   type WorkEntry,
+  type WorkLatestMap,
   type WorkStatus
 } from '../../domain/response/responseWork';
 import './response-operations.css';
@@ -18,6 +19,7 @@ export function ResponseWorkDialog({
   tasks,
   initialTaskId,
   entries,
+  latestByTask,
   locale,
   readOnly,
   storageError,
@@ -30,6 +32,7 @@ export function ResponseWorkDialog({
 }: {
   tasks: ResponseWork[];
   entries: WorkEntry[];
+  latestByTask?: WorkLatestMap;
   locale: Locale;
   readOnly: boolean;
   storageError: boolean;
@@ -49,15 +52,15 @@ export function ResponseWorkDialog({
       () =>
         initialTaskId ??
         (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 681px)').matches
-          ? tasks.find((task) => workState(task, entries).status !== 'done')?.id
+          ? tasks.find((task) => workState(task, entries, latestByTask).status !== 'done')?.id
           : undefined)
     ),
     [filter, setFilter] = useState('open');
   const [error, setError] = useState(false);
   const submitting = useRef(false);
   const active = tasks.find((task) => task.id === selected);
-  const state = active ? workState(active, entries) : null;
-  const rows = tasks.filter((task) => filter === 'all' || workState(task, entries).status !== 'done');
+  const state = active ? workState(active, entries, latestByTask) : null;
+  const rows = tasks.filter((task) => filter === 'all' || workState(task, entries, latestByTask).status !== 'done');
   return (
     <div className="modal-overlay" onClick={onClose}>
       <section
@@ -135,8 +138,8 @@ export function ResponseWorkDialog({
                     <strong>{t(...task.action)}</strong>
                     <small>{t(...task.subject)}</small>
                   </span>
-                  <span className={`work-status work-${workState(task, entries).status}`}>
-                    {t(...workStatusText[workState(task, entries).status])}
+                  <span className={`work-status work-${workState(task, entries, latestByTask).status}`}>
+                    {t(...workStatusText[workState(task, entries, latestByTask).status])}
                   </span>
                 </button>
               </li>
