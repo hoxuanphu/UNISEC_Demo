@@ -523,3 +523,55 @@ def test_static_dist_mount_does_not_shadow_api_or_health(tmp_path: Path):
             assert js.status_code == 200 and "dear" in js.text
     finally:
         app.state.storage.close()
+
+
+def test_be_07_01_reseed_refuses_divergent_manifest_without_overwriting_disk_hash(tmp_path: Path):
+    """BE-07-01: re-seeding an existing revision with changed scenario content fails without overwriting disk files."""
+    import json
+    import shutil
+
+    repo_root = Path(__file__).resolve().parents[3]
+    src_public = repo_root / "DEM_to_3D" / "viewer" / "public"
+    scenario_copy = tmp_path / "public_copy"
+    shutil.copytree(src_public / "scenarios" / "che-tao", scenario_copy / "scenarios" / "che-tao")
+    shutil.copytree(src_public / "terrain", scenario_copy / "terrain")
+
+    dev_settings = load_settings(
+        {
+            "DEAR_ENV": "development",
+            "DEAR_JWT_SECRET": "e" * 40,
+            "DEAR_SQLITE_PATH": str(tmp_path / "seed_hash.sqlite"),
+            "DEAR_MEDIA_ROOT": str(tmp_path / "media"),
+        }
+    )
+
+    # First seed succeeds and DB manifest_hash matches disk file
+    seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy)
+    manifest_disk = tmp_path / "media" / "geo" / "che-tao" / "manifest-v1.json"
+    hash_before = hashlib.sha256(manifest_disk.read_bytes()).hexdigest()
+
+    # Re-seed with identical content remains idempotent
+    seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy)
+    assert hashlib.sha256(manifest_disk.read_bytes()).hexdigest() == hash_before
+
+    # Mutate snapshotAt in source manifest and attempt re-seed -> MUST refuse and leave disk matching DB!
+    src_manifest_path = scenario_copy / "scenarios" / "che-tao" / "v0.3" / "manifest.json"
+    src_manifest = json.loads(src_manifest_path.read_text(encoding="utf-8"))
+    src_manifest["snapshotAt"] = "2026-09-15T12:00:00Z"
+    src_manifest_path.write_text(json.dumps(src_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="hash mismatch|already exists|revision"):
+        seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy)
+
+    # Disk manifest hash MUST still equal DB manifest_hash
+    hash_after = hashlib.sha256(manifest_disk.read_bytes()).hexdigest()
+    assert hash_after == hash_before
+    storage = SqliteStorageBackend(dev_settings.sqlite_path)
+    try:
+        with storage.read() as tx:
+            db_hash = tx.fetchone(
+                "SELECT manifest_hash FROM incident_revisions WHERE id = 'rev-inc-che-tao-1'"
+            )["manifest_hash"]
+            assert db_hash == hash_after
+    finally:
+        storage.close()

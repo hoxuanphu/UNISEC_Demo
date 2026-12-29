@@ -7,7 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from services.api.auth.rbac import IncidentActor
-from services.api.auth.tokens import format_utc, utc_now
+from services.api.auth.tokens import format_utc, normalize_utc_iso, utc_now
 from services.api.geo.projection import normalize_projected_crs, project_to_crs
 from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
 from services.api.storage.base import (
@@ -442,10 +442,8 @@ def create_road_assessment(
     now_iso = format_utc(utc_now())
     if observed_at is None:
         clean_observed_at = now_iso
-    elif isinstance(observed_at, str) and observed_at.strip() and len(observed_at.strip()) <= 64:
-        clean_observed_at = observed_at.strip()
     else:
-        raise ValidationError("observedAt must be a non-empty string up to 64 characters")
+        clean_observed_at = normalize_utc_iso(observed_at, "observedAt")
 
     incident_id = incident_actor.incident_id
     actor_id = incident_actor.actor.user_id

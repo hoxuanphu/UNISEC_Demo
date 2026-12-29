@@ -625,6 +625,7 @@ def attach_submission_media(
     exif: dict[str, Any] | None = None,
     app_capture: dict[str, Any] | None = None,
     duration_s: float | None = None,
+    outbox_broker: OutboxBroker | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Idempotently attach an already-verified media object owned by the submission author."""
     clean_key = _require_non_empty_str(idempotency_key, "idempotencyKey")
@@ -651,9 +652,14 @@ def attach_submission_media(
         }
     )
 
+    emitted: list[OutboxEvent] = []
     with storage.write() as tx:
         sub = tx.fetchone(
-            "SELECT id, incident_id, author_id FROM field_submissions WHERE id = ?",
+            """
+            SELECT id, incident_id, author_id, kind, review_status, version
+            FROM field_submissions
+            WHERE id = ?
+            """,
             (submission_id,),
         )
         if sub is None:
@@ -688,7 +694,10 @@ def attach_submission_media(
             """,
             (submission_id, clean_media_id),
         )
+        current_version = int(sub["version"])
+        new_version = current_version
         if exists is None:
+            now_iso = format_utc(utc_now())
             tx.execute(
                 """
                 INSERT INTO submission_media (
@@ -710,11 +719,53 @@ def attach_submission_media(
                     duration_s,
                 ),
             )
+            new_version = current_version + 1
+            tx.execute(
+                """
+                UPDATE field_submissions
+                SET version = ?
+                WHERE id = ?
+                """,
+                (new_version, submission_id),
+            )
+            media_rows = tx.fetchall(
+                "SELECT media_object_id FROM submission_media WHERE submission_id = ? ORDER BY media_object_id ASC",
+                (submission_id,),
+            )
+            all_media_ids = [str(r["media_object_id"]) for r in media_rows]
+            tx.execute(
+                """
+                INSERT INTO audit_logs (id, incident_id, actor_id, action, resource_ref, created_at)
+                VALUES (?, ?, ?, 'submission.media_attached', ?, ?)
+                """,
+                (uuid4().hex, incident_id, actor.user_id, f"submission:{submission_id}", now_iso),
+            )
+            emitted.append(
+                append_event(
+                    tx,
+                    incident_id,
+                    "submission.updated",
+                    {
+                        "submissionId": submission_id,
+                        "incidentId": incident_id,
+                        "authorId": sub["author_id"],
+                        "kind": sub["kind"],
+                        "reviewStatus": sub["review_status"],
+                        "version": new_version,
+                        "mediaId": clean_media_id,
+                        "mediaIds": all_media_ids,
+                        "reason": "media_attached",
+                        "updatedAt": now_iso,
+                    },
+                    published_at=now_iso,
+                )
+            )
 
         response = {
             "submissionId": submission_id,
             "mediaId": clean_media_id,
             "attached": True,
+            "version": new_version,
         }
         _store_idempotency(
             tx,
@@ -725,6 +776,9 @@ def attach_submission_media(
             payload_hash=payload_hash,
             response=response,
         )
+
+    if outbox_broker is not None and emitted:
+        outbox_broker.notify_after_commit(emitted)
 
     return response, True
 

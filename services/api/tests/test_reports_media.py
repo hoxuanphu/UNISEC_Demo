@@ -913,3 +913,154 @@ def test_submission_rejects_base64_blobs_and_oversized_text_json_fields(
         ).status_code
         == 422
     )
+
+
+def test_be_04_01_attach_media_bumps_version_emits_sse_and_blocks_stale_review(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-04-01: attaching new media bumps submission version, emits submission.updated SSE, and blocks stale review."""
+    inc_id = seeded_accounts["incident_id"]
+    res_h = seeded_accounts["resident"]["headers"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    def _upload_png(tag: bytes) -> str:
+        raw = b"\x89PNG\r\n\x1a\n" + tag
+        pre = api_client.post(
+            "/api/v1/media/presign",
+            headers=res_h,
+            json={
+                "incidentId": inc_id,
+                "mediaType": "photo",
+                "mime": "image/png",
+                "byteLength": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            },
+        )
+        assert pre.status_code == 201
+        mid = pre.json()["mediaId"]
+        assert api_client.put(pre.json()["uploadUrl"], content=raw).status_code == 200
+        assert api_client.post(f"/api/v1/media/{mid}/complete", headers=res_h).status_code == 200
+        return mid
+
+    mid1 = _upload_png(b"first-photo")
+    mid2 = _upload_png(b"second-photo")
+
+    sub = api_client.post(
+        f"/api/v1/incidents/{inc_id}/submissions",
+        headers=res_h,
+        json={
+            "idempotencyKey": "be-04-01-sub",
+            "deviceId": "dev-1",
+            "kind": "help",
+            "locationSource": "device",
+            "observedAt": "2026-09-12T10:00:00Z",
+            "note": "Need rescue",
+            "geom": {"type": "Point", "coordinates": [104.04, 21.74]},
+            "mediaIds": [mid1],
+        },
+    )
+    assert sub.status_code == 201 and sub.json()["version"] == 1
+    sid = sub.json()["id"]
+
+    sse_before = api_client.get(f"/api/v1/incidents/{inc_id}/events?afterCursor=0&once=1", headers=coord_h).text
+    assert "event: submission.updated" not in sse_before
+
+    # Attach second photo -> version bumps to 2 and emits submission.updated!
+    att = api_client.post(
+        f"/api/v1/submissions/{sid}/media",
+        headers=res_h,
+        json={"idempotencyKey": "be-04-01-att-2", "mediaId": mid2},
+    )
+    assert att.status_code == 201, att.text
+    assert att.json().get("version") == 2
+
+    # Idempotent retry with same idempotencyKey AND duplicate link with new key must NOT bump version again
+    att_replay = api_client.post(
+        f"/api/v1/submissions/{sid}/media",
+        headers=res_h,
+        json={"idempotencyKey": "be-04-01-att-2", "mediaId": mid2},
+    )
+    assert att_replay.status_code == 200 and att_replay.json().get("version") == 2
+    att_dup = api_client.post(
+        f"/api/v1/submissions/{sid}/media",
+        headers=res_h,
+        json={"idempotencyKey": "be-04-01-att-2-dup", "mediaId": mid2},
+    )
+    assert att_dup.status_code == 201 and att_dup.json().get("version") == 2
+
+    sse_after = api_client.get(f"/api/v1/incidents/{inc_id}/events?afterCursor=0&once=1", headers=coord_h).text
+    assert sse_after.count("event: submission.updated") == 1
+
+    # Stale coordinator review with ifVersion=1 MUST fail 409; review with ifVersion=2 succeeds!
+    stale_rev = api_client.patch(
+        f"/api/v1/submissions/{sid}/review",
+        headers=coord_h,
+        json={"status": "checked", "note": "Reviewed v1", "ifVersion": 1},
+    )
+    assert stale_rev.status_code == 409, stale_rev.text
+
+    fresh_rev = api_client.patch(
+        f"/api/v1/submissions/{sid}/review",
+        headers=coord_h,
+        json={"status": "checked", "note": "Reviewed v2", "ifVersion": 2},
+    )
+    assert fresh_rev.status_code == 200 and fresh_rev.json()["version"] == 3
+
+
+def test_be_04_03_accepts_wav_and_x_wav_voice_uploads(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-04-03: backend voice MIME allowlist accepts audio/wav and audio/x-wav matching frontend voice.ts."""
+    inc_id = seeded_accounts["incident_id"]
+    res_h = seeded_accounts["resident"]["headers"]
+    wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00" + (b"\x00" * 20)
+    sha = hashlib.sha256(wav_bytes).hexdigest()
+
+    for mime in ("audio/wav", "audio/x-wav"):
+        pre = api_client.post(
+            "/api/v1/media/presign",
+            headers=res_h,
+            json={
+                "incidentId": inc_id,
+                "mediaType": "voice",
+                "mime": mime,
+                "byteLength": len(wav_bytes),
+                "sha256": sha,
+            },
+        )
+        assert pre.status_code == 201, f"{mime}: {pre.text}"
+        mid = pre.json()["mediaId"]
+        assert api_client.put(pre.json()["uploadUrl"], content=wav_bytes).status_code == 200
+        comp = api_client.post(f"/api/v1/media/{mid}/complete", headers=res_h)
+        assert comp.status_code == 200 and comp.json()["verificationStatus"] == "verified"
+
+
+def test_sse_outbox_drain_supports_batched_cursor_pagination(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    """Section 06 follow-up: OutboxBroker.drain_after_cursor supports bounded batch_size without skipping events."""
+    from services.api.auth.rbac import Actor
+    from services.api.services.outbox import OutboxBroker, append_event
+
+    inc_id = seeded_accounts["incident_id"]
+    coord_user = Actor(
+        user_id=seeded_accounts["coordinator"]["id"],
+        email=seeded_accounts["coordinator"]["email"],
+        full_name="Coordinator",
+        is_admin=False,
+    )
+    with storage.write() as tx:
+        for i in range(5):
+            append_event(tx, inc_id, "work.created", {"seq": i})
+
+    broker = OutboxBroker()
+    b1, c1 = broker.drain_after_cursor(storage, inc_id, 0, coord_user, batch_size=2)
+    b2, c2 = broker.drain_after_cursor(storage, inc_id, c1, coord_user, batch_size=2)
+    b3, c3 = broker.drain_after_cursor(storage, inc_id, c2, coord_user, batch_size=2)
+    assert [len(b1), len(b2), len(b3)] == [2, 2, 1]
+    assert [e.payload["seq"] for e in (b1 + b2 + b3)] == [0, 1, 2, 3, 4]
+    assert c3 > c2 > c1 > 0

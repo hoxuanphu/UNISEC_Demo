@@ -15,11 +15,16 @@ ProjectedPolygon = tuple[Ring2D, list[Ring2D], tuple[float, float, float, float]
 
 DEFAULT_LANDSLIDE_BUFFER_M = 55.0
 DEFAULT_MAX_SAFE_DEM_SLOPE_DEG = 30.0
+DEFAULT_MAX_ROAD_DEVIATION_M = 35.0
+DEFAULT_MAX_ENDPOINT_ANCHOR_M = 300.0
+_ROAD_SAMPLE_STEP_M = 25.0
 _VALID_MODES = frozenset({"foot", "vehicle"})
+_VALID_DIRECTIONS = frozenset({"outbound", "return"})
 _VALID_LEG_KINDS = frozenset({"road", "terrain"})
 _VALID_OPEN_ROAD_STATUSES = frozenset({"open", "uncertain"})
 _VEHICLE_PASSABLE_VALUES = frozenset({"4x4", "motorbike"})
 _GEOM_EPS = 1e-9
+_MIN_POLYGON_AREA_M2 = 1e-4
 
 
 @dataclass(frozen=True)
@@ -102,9 +107,112 @@ def _ring_edges(ring: Ring2D) -> list[tuple[Point2D, Point2D]]:
     for i in range(count):
         p0 = ring[i]
         p1 = ring[(i + 1) % count]
-        if p0 != p1:
+        if math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > _GEOM_EPS:
             edges.append((p0, p1))
     return edges
+
+
+def _ring_open_vertices(ring: Ring2D) -> list[Point2D]:
+    """Strip closing duplicate and collapse consecutive identical vertices."""
+    if not ring:
+        return []
+    raw = list(ring[:-1]) if len(ring) >= 2 and math.hypot(ring[0][0] - ring[-1][0], ring[0][1] - ring[-1][1]) <= 1e-6 else list(ring)
+    dedup: list[Point2D] = []
+    for pt in raw:
+        if not dedup or math.hypot(pt[0] - dedup[-1][0], pt[1] - dedup[-1][1]) > _GEOM_EPS:
+            dedup.append(pt)
+    if len(dedup) >= 2 and math.hypot(dedup[0][0] - dedup[-1][0], dedup[0][1] - dedup[-1][1]) <= _GEOM_EPS:
+        dedup.pop()
+    return dedup
+
+
+def _ring_signed_area(vertices: Sequence[Point2D]) -> float:
+    n = len(vertices)
+    if n < 3:
+        return 0.0
+    total = 0.0
+    for i in range(n):
+        x1, y1 = vertices[i]
+        x2, y2 = vertices[(i + 1) % n]
+        total += x1 * y2 - x2 * y1
+    return 0.5 * total
+
+
+def _validate_simple_ring(ring: Ring2D, label: str = "polygon ring") -> tuple[list[Point2D], float]:
+    verts = _ring_open_vertices(ring)
+    if len(verts) < 3:
+        raise ValidationError(f"{label} must contain at least 3 distinct vertices")
+    area = abs(_ring_signed_area(verts))
+    if area < _MIN_POLYGON_AREA_M2:
+        raise ValidationError(f"{label} has degenerate zero area ({area:.6f} m^2)")
+    n = len(verts)
+    # Check adjacent edges for 180-degree fold-back spikes and non-adjacent edges for self-intersections
+    for i in range(n):
+        a = verts[i]
+        b = verts[(i + 1) % n]
+        c = verts[(i + 2) % n]
+        abx, aby = b[0] - a[0], b[1] - a[1]
+        bcx, bcy = c[0] - b[0], c[1] - b[1]
+        cross = abx * bcy - aby * bcx
+        dot = abx * bcx + aby * bcy
+        if abs(cross) <= _GEOM_EPS and dot < -_GEOM_EPS:
+            raise ValidationError(f"{label} contains a zero-width fold-back spike")
+    edges = [(verts[i], verts[(i + 1) % n]) for i in range(n)]
+    for i in range(n):
+        a, b = edges[i]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            c, d = edges[j]
+            if _segments_intersect(a, b, c, d):
+                raise ValidationError(f"{label} is self-intersecting")
+    return verts, area
+
+
+def validate_polygon_topology(exterior: Ring2D, holes: Sequence[Ring2D]) -> float:
+    """Validate projected exterior + hole rings for simple OGC polygon topology; returns net area (m^2)."""
+    ext_verts, ext_area = _validate_simple_ring(exterior, "Landslide exterior ring")
+    ext_closed = [*ext_verts, ext_verts[0]]
+    ext_edges = [(ext_verts[i], ext_verts[(i + 1) % len(ext_verts)]) for i in range(len(ext_verts))]
+    hole_infos: list[tuple[list[Point2D], list[Point2D], float]] = []
+    total_hole_area = 0.0
+
+    for h_idx, hole in enumerate(holes):
+        h_verts, h_area = _validate_simple_ring(hole, f"Landslide hole ring {h_idx}")
+        h_closed = [*h_verts, h_verts[0]]
+        h_edges = [(h_verts[i], h_verts[(i + 1) % len(h_verts)]) for i in range(len(h_verts))]
+        # Every hole vertex must lie inside the exterior ring and hole edges must not intersect exterior edges
+        for hv in h_verts:
+            in_ext, on_ext = _point_in_ring(hv, ext_closed)
+            if not in_ext or on_ext:
+                raise ValidationError(f"Landslide hole ring {h_idx} must lie strictly inside exterior ring")
+        for ha, hb in h_edges:
+            for ea, eb in ext_edges:
+                if _segments_intersect(ha, hb, ea, eb):
+                    raise ValidationError(f"Landslide hole ring {h_idx} intersects exterior ring")
+        for prev_idx, (prev_verts, prev_closed, _) in enumerate(hole_infos):
+            prev_edges = [(prev_verts[i], prev_verts[(i + 1) % len(prev_verts)]) for i in range(len(prev_verts))]
+            for ha, hb in h_edges:
+                for pa, pb in prev_edges:
+                    if _segments_intersect(ha, hb, pa, pb):
+                        raise ValidationError(f"Landslide hole rings {prev_idx} and {h_idx} intersect")
+            in_prev, _ = _point_in_ring(h_verts[0], prev_closed)
+            in_cur, _ = _point_in_ring(prev_verts[0], h_closed)
+            if in_prev or in_cur:
+                raise ValidationError(f"Landslide hole rings {prev_idx} and {h_idx} overlap")
+        total_hole_area += h_area
+        hole_infos.append((h_verts, h_closed, h_area))
+
+    net_area = ext_area - total_hole_area
+    if net_area < _MIN_POLYGON_AREA_M2:
+        raise ValidationError("Landslide polygon net area after subtracting holes must be positive")
+    return net_area
+
+
+def validate_geojson_polygon_topology(geom: Mapping[str, Any], crs: str) -> None:
+    """Validate WGS84 Polygon/MultiPolygon topology in projected metric CRS."""
+    norm_crs = normalize_projected_crs(crs)
+    _extract_projected_polygons({"geom": geom}, norm_crs)
 
 
 def _point_in_ring(p: Point2D, ring: Ring2D) -> tuple[bool, bool]:
@@ -142,6 +250,9 @@ def _segment_to_polygon_distance(
     exterior: Ring2D,
     holes: list[Ring2D],
 ) -> float:
+    ext_edges = _ring_edges(exterior)
+    if not ext_edges:
+        raise ValidationError("Degenerate landslide polygon has no non-zero exterior edges")
     if _point_in_polygon(a, exterior, holes) or _point_in_polygon(b, exterior, holes):
         return 0.0
     min_dist = math.inf
@@ -208,6 +319,7 @@ def _extract_projected_polygons(entry: Any, crs: str) -> tuple[list[ProjectedPol
             raise ValidationError("Polygon must contain at least an exterior ring")
         exterior = _project_ring(raw_poly[0], crs)
         holes = [_project_ring(ring, crs) for ring in raw_poly[1:]]
+        validate_polygon_topology(exterior, holes)
         xs = [pt[0] for pt in exterior]
         ys = [pt[1] for pt in exterior]
         bbox = (min(xs), min(ys), max(xs), max(ys))
@@ -282,6 +394,48 @@ def _parse_road_status(entry: Any) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _project_linestring(raw_geom: Any, crs: str) -> list[Point2D]:
+    geom: Any = raw_geom.get("geom") if isinstance(raw_geom, Mapping) and "geom" in raw_geom else raw_geom
+    if not isinstance(geom, Mapping) or geom.get("type") != "LineString":
+        raise ValidationError("Road segment geometry must be a GeoJSON LineString")
+    coords = geom.get("coordinates")
+    if not isinstance(coords, Sequence) or isinstance(coords, (str, bytes)) or len(coords) < 2:
+        raise ValidationError("Road segment LineString must contain at least 2 coordinates")
+    pts: list[Point2D] = []
+    for pos in coords:
+        if not isinstance(pos, Sequence) or isinstance(pos, (str, bytes)) or len(pos) < 2:
+            raise ValidationError("Road segment coordinate must be [lon, lat]")
+        pts.append(project_to_crs(pos[0], pos[1], crs))
+    return pts
+
+
+def _point_to_polyline_distance(p: Point2D, poly: Sequence[Point2D]) -> float:
+    min_dist = math.inf
+    for i in range(len(poly) - 1):
+        d = _point_to_segment_distance(p, poly[i], poly[i + 1])
+        if d < min_dist:
+            min_dist = d
+            if min_dist <= _GEOM_EPS:
+                return 0.0
+    return min_dist
+
+
+def _max_leg_deviation_from_road(leg_coords: Sequence[Point2D], road_poly: Sequence[Point2D]) -> float:
+    max_dev = 0.0
+    for idx in range(len(leg_coords) - 1):
+        p0 = leg_coords[idx]
+        p1 = leg_coords[idx + 1]
+        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        steps = max(1, math.ceil(seg_len / _ROAD_SAMPLE_STEP_M))
+        for step in range(steps + 1):
+            t = step / steps
+            pt = (p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]))
+            d = _point_to_polyline_distance(pt, road_poly)
+            if d > max_dev:
+                max_dev = d
+    return max_dev
+
+
 def validate_dispatch_option(
     *,
     mode: str,
@@ -292,11 +446,18 @@ def validate_dispatch_option(
     road_statuses: Mapping[str, Any],
     landslide_polygons: Sequence[Mapping[str, Any]],
     grid: ElevationGrid | None,
+    road_geometries: Mapping[str, Any] | None = None,
+    require_road_geometry: bool = False,
+    base_point_wgs84: Sequence[float] | None = None,
+    target_point_wgs84: Sequence[float] | None = None,
+    direction: str = "outbound",
+    check_start_anchor: bool = True,
 ) -> SafetyValidationResult:
     """Validate a candidate dispatch route in projected metric CRS coordinates.
 
-    Fail-closed checks cover CRS, polyline coordinates, leg continuity, road status
-    and vehicle passability, landslide polygon/buffer clearance in metres, and DEM
+    Fail-closed checks cover CRS, polyline coordinates, leg continuity, road status,
+    road-network geometry alignment, base/target endpoint direction anchors,
+    vehicle passability, landslide polygon/buffer clearance in metres, and DEM
     NoData / slope angle limits on terrain legs.
     """
     try:
@@ -306,6 +467,9 @@ def validate_dispatch_option(
 
     if mode not in _VALID_MODES:
         return SafetyValidationResult(ok=False, reason=f"unsupported dispatch mode: {mode!r}")
+
+    if direction not in _VALID_DIRECTIONS:
+        return SafetyValidationResult(ok=False, reason=f"unsupported dispatch direction: {direction!r}")
 
     if not isinstance(policy, Mapping):
         return SafetyValidationResult(ok=False, reason="safety policy must be a mapping")
@@ -322,6 +486,16 @@ def validate_dispatch_option(
         return SafetyValidationResult(ok=False, reason="invalid policy maxSafeDemSlopeDeg")
     max_safe_slope_deg = float(raw_max_slope)
 
+    raw_max_road_dev = policy["maxRoadDeviationM"] if "maxRoadDeviationM" in policy else DEFAULT_MAX_ROAD_DEVIATION_M
+    if not _is_finite_num(raw_max_road_dev) or float(raw_max_road_dev) <= 0.0:
+        return SafetyValidationResult(ok=False, reason="invalid policy maxRoadDeviationM")
+    max_road_deviation_m = float(raw_max_road_dev)
+
+    raw_max_anchor = policy["maxEndpointAnchorM"] if "maxEndpointAnchorM" in policy else DEFAULT_MAX_ENDPOINT_ANCHOR_M
+    if not _is_finite_num(raw_max_anchor) or float(raw_max_anchor) <= 0.0:
+        return SafetyValidationResult(ok=False, reason="invalid policy maxEndpointAnchorM")
+    max_endpoint_anchor_m = float(raw_max_anchor)
+
     if len(coords_wgs84) < 2:
         return SafetyValidationResult(ok=False, reason="route polyline must have at least 2 coordinates")
 
@@ -337,6 +511,79 @@ def validate_dispatch_option(
     sorted_legs, leg_error = _normalize_legs(legs, len(projected_coords))
     if leg_error is not None or sorted_legs is None:
         return SafetyValidationResult(ok=False, reason=leg_error or "invalid route legs")
+
+    # Base & target endpoint anchor verification according to travel direction
+    if base_point_wgs84 is not None:
+        if (
+            not isinstance(base_point_wgs84, Sequence)
+            or isinstance(base_point_wgs84, (str, bytes))
+            or len(base_point_wgs84) < 2
+        ):
+            return SafetyValidationResult(ok=False, reason="response base geometry is invalid")
+        try:
+            base_pt = project_to_crs(base_point_wgs84[0], base_point_wgs84[1], norm_crs)
+        except ValidationError as exc:
+            return SafetyValidationResult(ok=False, reason=f"invalid base coordinates: {exc}")
+        if direction == "outbound" and check_start_anchor:
+            start_dist = math.hypot(projected_coords[0][0] - base_pt[0], projected_coords[0][1] - base_pt[1])
+            if start_dist > max_endpoint_anchor_m + _GEOM_EPS:
+                return SafetyValidationResult(
+                    ok=False,
+                    reason=(
+                        f"outbound route start is {start_dist:.1f} m from response base "
+                        f"(limit {max_endpoint_anchor_m:.1f} m)"
+                    ),
+                    metrics={"crs": norm_crs, "baseAnchorDistanceM": round(start_dist, 3)},
+                )
+        elif direction == "return":
+            end_dist = math.hypot(projected_coords[-1][0] - base_pt[0], projected_coords[-1][1] - base_pt[1])
+            if end_dist > max_endpoint_anchor_m + _GEOM_EPS:
+                return SafetyValidationResult(
+                    ok=False,
+                    reason=(
+                        f"return route end is {end_dist:.1f} m from response base "
+                        f"(limit {max_endpoint_anchor_m:.1f} m)"
+                    ),
+                    metrics={"crs": norm_crs, "baseAnchorDistanceM": round(end_dist, 3)},
+                )
+
+    if target_point_wgs84 is not None:
+        if (
+            not isinstance(target_point_wgs84, Sequence)
+            or isinstance(target_point_wgs84, (str, bytes))
+            or len(target_point_wgs84) < 2
+        ):
+            return SafetyValidationResult(ok=False, reason="target geometry is invalid")
+        try:
+            target_pt = project_to_crs(target_point_wgs84[0], target_point_wgs84[1], norm_crs)
+        except ValidationError as exc:
+            return SafetyValidationResult(ok=False, reason=f"invalid target coordinates: {exc}")
+        if direction == "outbound":
+            end_target_dist = math.hypot(
+                projected_coords[-1][0] - target_pt[0], projected_coords[-1][1] - target_pt[1]
+            )
+            if end_target_dist > max_endpoint_anchor_m + _GEOM_EPS:
+                return SafetyValidationResult(
+                    ok=False,
+                    reason=(
+                        f"outbound route end is {end_target_dist:.1f} m from target "
+                        f"(limit {max_endpoint_anchor_m:.1f} m)"
+                    ),
+                    metrics={"crs": norm_crs, "targetAnchorDistanceM": round(end_target_dist, 3)},
+                )
+        elif direction == "return" and check_start_anchor:
+            start_target_dist = math.hypot(
+                projected_coords[0][0] - target_pt[0], projected_coords[0][1] - target_pt[1]
+            )
+            if start_target_dist > max_endpoint_anchor_m + _GEOM_EPS:
+                return SafetyValidationResult(
+                    ok=False,
+                    reason=(
+                        f"return route start is {start_target_dist:.1f} m from target "
+                        f"(limit {max_endpoint_anchor_m:.1f} m)"
+                    ),
+                    metrics={"crs": norm_crs, "targetAnchorDistanceM": round(start_target_dist, 3)},
+                )
 
     # Leg mode & road checks
     has_terrain_leg = False
@@ -393,6 +640,46 @@ def validate_dispatch_option(
                     ),
                     metrics={"crs": norm_crs, "roadId": road_id, "vehiclePassable": passability},
                 )
+            if require_road_geometry or road_geometries is not None:
+                raw_road_geom = road_geometries.get(road_id) if road_geometries is not None else None
+                if raw_road_geom is None:
+                    return SafetyValidationResult(
+                        ok=False,
+                        reason=f"road segment {road_id!r} geometry is missing for verification",
+                        metrics={"crs": norm_crs, "roadId": road_id},
+                    )
+                try:
+                    road_poly = _project_linestring(raw_road_geom, norm_crs)
+                except ValidationError as exc:
+                    return SafetyValidationResult(
+                        ok=False,
+                        reason=f"road segment {road_id!r} geometry is invalid: {exc}",
+                        metrics={"crs": norm_crs, "roadId": road_id},
+                    )
+                leg_pts = projected_coords[leg["fromIndex"] : leg["toIndex"] + 1]
+                deviation_m = _max_leg_deviation_from_road(leg_pts, road_poly)
+                if deviation_m > max_road_deviation_m + _GEOM_EPS:
+                    return SafetyValidationResult(
+                        ok=False,
+                        reason=(
+                            f"road leg {leg['sequenceNo']} deviates {deviation_m:.1f} m from road segment "
+                            f"{road_id!r} (limit {max_road_deviation_m:.1f} m)"
+                        ),
+                        metrics={
+                            "crs": norm_crs,
+                            "roadId": road_id,
+                            "legSequenceNo": leg["sequenceNo"],
+                            "roadDeviationM": round(deviation_m, 3),
+                            "maxRoadDeviationM": max_road_deviation_m,
+                        },
+                    )
+
+    if total_distance_m <= 1e-3:
+        return SafetyValidationResult(
+            ok=False,
+            reason="route polyline must have non-zero length",
+            metrics={"crs": norm_crs},
+        )
 
     # Project landslide polygons & check segment/endpoint clearance in metres
     projected_hazards: list[tuple[ProjectedPolygon, float]] = []

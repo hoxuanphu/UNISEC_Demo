@@ -222,7 +222,7 @@ def test_full_lifecycle_return_block_suspend_and_sse_cursor_replay(
             "phase": "returning",
             "ifVersion": v,
             "expectedHazardRevision": 2,
-            "returnOptions": seeded_accounts["safe_alternate_options"],
+            "returnOptions": seeded_accounts["safe_return_options"],
         },
     )
     assert ret.status_code == 200 and ret.json()["status"] == "returning", ret.text
@@ -454,6 +454,7 @@ def test_rbac_isolation_unassessed_road_landslide_and_terrain_dem_validation(
     )
 
     # Terrain foot leg validated against real DEM asset loaded outside write transaction
+    p_base2 = list(project_to_wgs84(400020.0, 2400180.0, "EPSG:32648"))
     meta = {
         "crs": {"authority": "EPSG", "code": 32648},
         "width": 3,
@@ -467,7 +468,15 @@ def test_rbac_isolation_unassessed_road_landslide_and_terrain_dem_validation(
     grid_bytes = struct.pack("<9f", *flat_vals)
     meta_obj = media.write_object("geo", "che-tao/dem/test.terrain.json", meta_bytes)
     grid_obj = media.write_object("geo", "che-tao/dem/test.grid.bin", grid_bytes)
+    rev_id = seeded_accounts["revision_id"]
     with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO response_sites (id, incident_id, kind, name_i18n, assessment, geom_geojson, observed_at)
+            VALUES ('base-dem', ?, 'staging', '["DEM Base","DEM Base"]', 'assessed', ?, ?)
+            """,
+            (inc_id, json.dumps({"type": "Point", "coordinates": p_base2}), now),
+        )
         tx.execute(
             """
             INSERT INTO eo_assets (id, incident_id, asset_kind, sensor, acquired_at, object_uri, sha256, geom_geojson)
@@ -477,17 +486,26 @@ def test_rbac_isolation_unassessed_road_landslide_and_terrain_dem_validation(
             """,
             (inc_id, now, meta_obj.sha256, inc_id, now, grid_obj.sha256),
         )
-    safe_p0 = list(project_to_wgs84(400020.0, 2400180.0, "EPSG:32648"))
+        tx.execute(
+            """
+            INSERT INTO revision_assets (revision_id, asset_id, content_hash)
+            VALUES (?, 'eo-dem-1', ?), (?, 'eo-grid-1', ?)
+            """,
+            (rev_id, meta_obj.sha256, rev_id, grid_obj.sha256),
+        )
+    safe_p0 = p_base2
     safe_p1 = list(project_to_wgs84(400080.0, 2400180.0, "EPSG:32648"))
     nd_p1 = list(project_to_wgs84(400180.0, 2400020.0, "EPSG:32648"))
 
     # Foot leg touching NoData rejects 409
     nodata_payload = {
         **payload,
+        "baseId": "base-dem",
         "idempotencyKey": "terrain-nd-1",
         "mode": "foot",
         "options": [
             {
+                "baseId": "base-dem",
                 "mode": "foot",
                 "isPrimary": True,
                 "direction": "outbound",
@@ -532,11 +550,13 @@ def test_rbac_isolation_unassessed_road_landslide_and_terrain_dem_validation(
     # Valid terrain foot order for team2 succeeds
     terrain_ok = {
         **payload,
+        "baseId": "base-dem",
         "teamId": team2_id,
         "idempotencyKey": "terrain-ok-1",
         "mode": "foot",
         "options": [
             {
+                "baseId": "base-dem",
                 "mode": "foot",
                 "isPrimary": True,
                 "direction": "outbound",
@@ -883,7 +903,7 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
         [
             ("accepted", {"choiceId": opt_id}),
             ("en_route", {}),
-            ("returning", {"returnOptions": seeded_accounts["safe_alternate_options"]}),
+            ("returning", {"returnOptions": seeded_accounts["safe_return_options"]}),
         ],
         start=1,
     ):
@@ -904,10 +924,20 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
     assert cur["phase"] == "returning" and cur["status"] == "suspended"
 
     # Resume during phase='returning' MUST restore status='returning' (NOT 'active'!)
+    main_return_opts = [
+        {
+            **payload["options"][0],
+            "direction": "return",
+            "routeGeom": {
+                "type": "LineString",
+                "coordinates": list(reversed(payload["options"][0]["routeGeom"]["coordinates"])),
+            },
+        }
+    ]
     resumed_ret = api_client.post(
         f"/api/v1/dispatch-orders/{oid}/resume",
         headers=coord_h,
-        json={"ifVersion": cur["version"], "expectedHazardRevision": 2, "options": payload["options"]},
+        json={"ifVersion": cur["version"], "expectedHazardRevision": 2, "options": main_return_opts},
     )
     assert resumed_ret.status_code == 200, resumed_ret.text
     assert resumed_ret.json()["phase"] == "returning" and resumed_ret.json()["status"] == "returning"
@@ -920,7 +950,7 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
             "phase": "returning",
             "ifVersion": resumed_ret.json()["version"],
             "expectedHazardRevision": 2,
-            "returnOptions": payload["options"],
+            "returnOptions": main_return_opts,
         },
     )
     assert swapped.status_code == 200 and swapped.json()["status"] == "returning", swapped.text
@@ -942,7 +972,7 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
     cur2 = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=team_h).json()["items"][0]
     assert cur2["phase"] == "arrived" and cur2["status"] == "suspended"
 
-    foot_opts = [{**payload["options"][0], "mode": "foot"}]
+    foot_opts = [{**main_return_opts[0], "mode": "foot"}]
     resumed_arr = api_client.post(
         f"/api/v1/dispatch-orders/{oid}/resume",
         headers=coord_h,
@@ -1335,3 +1365,274 @@ def test_work_events_expose_monotonic_seq_and_preserve_same_millisecond_order(
     assert len(latest_micro) == 1
     assert latest_micro[0]["id"] == b2["id"]
     assert latest_micro[0]["seq"] == b2["seq"]
+
+
+def test_be_02_01_rejects_shifted_road_route_wrong_base_and_bad_return_direction(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-02-01: server verifies route geometry against authoritative road network, base anchor, and direction."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+
+    # 1. Shift coordinates ~10 km east while keeping roadId='road-main' and baseId='base-1'
+    base_payload = seeded_accounts["valid_dispatch_payload"]("be-02-01-shift-10km")
+    shifted_coords = [[lon + 0.1, lat] for lon, lat in base_payload["options"][0]["routeGeom"]["coordinates"]]
+    shifted_payload = {
+        **base_payload,
+        "options": [
+            {
+                **base_payload["options"][0],
+                "routeGeom": {"type": "LineString", "coordinates": shifted_coords},
+            }
+        ],
+    }
+    res_shift = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=shifted_payload)
+    assert res_shift.status_code == 409, res_shift.text
+    assert res_shift.json()["code"] == "unsafe_route"
+
+    # 2. Keep start on base-1 and roadId='road-main', but detour intermediate vertex 200 m north off road-main
+    detour_payload = {
+        **seeded_accounts["valid_dispatch_payload"]("be-02-01-detour-200m"),
+        "options": [
+            {
+                **base_payload["options"][0],
+                "routeGeom": {
+                    "type": "LineString",
+                    "coordinates": [[104.040, 21.740], [104.0415, 21.742], [104.043, 21.740]],
+                },
+                "legs": [
+                    {"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 2},
+                ],
+            }
+        ],
+    }
+    res_detour = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=detour_payload)
+    assert res_detour.status_code == 409, res_detour.text
+    assert res_detour.json()["code"] == "unsafe_route"
+
+    # 3. Return option that ends away from base (base -> target instead of target -> base) must be rejected
+    valid_order = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-02-01-valid-for-ret"),
+    )
+    assert valid_order.status_code == 201, valid_order.text
+    oid = valid_order.json()["id"]
+    opt_id = valid_order.json()["options"][0]["id"]
+    for idx, (ph, extra) in enumerate([("accepted", {"choiceId": opt_id}), ("en_route", {})], start=1):
+        assert (
+            api_client.patch(
+                f"/api/v1/dispatch-orders/{oid}/phase",
+                headers=team_h,
+                json={"phase": ph, "ifVersion": idx, "expectedHazardRevision": 1, **extra},
+            ).status_code
+            == 200
+        )
+    bad_return = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": 3,
+            "expectedHazardRevision": 1,
+            # road-alt ends at [104.043, 21.744] (~540m from base-1 [104.040, 21.740])
+            "returnOptions": seeded_accounts["safe_alternate_options"],
+        },
+    )
+    assert bad_return.status_code == 409, bad_return.text
+    assert bad_return.json()["code"] == "unsafe_route"
+
+
+def test_be_02_02_recall_accepted_at_base_cancels_and_frees_team_but_en_route_stays_recalling(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-02-02: recalling an accepted (not yet departed) order with atBaseConfirmed=True cancels & releases team."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+
+    # 1. Issue -> Accept (still at base, not en_route) -> Recall with atBaseConfirmed=True -> cancelled & team free
+    r1 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-02-02-accept-cancel"),
+    )
+    assert r1.status_code == 201
+    oid1 = r1.json()["id"]
+    opt1 = r1.json()["options"][0]["id"]
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid1}/phase",
+            headers=team_h,
+            json={"phase": "accepted", "choiceId": opt1, "ifVersion": 1, "expectedHazardRevision": 1},
+        ).status_code
+        == 200
+    )
+    rec1 = api_client.post(
+        f"/api/v1/dispatch-orders/{oid1}/recall",
+        headers=coord_h,
+        json={"ifVersion": 2, "atBaseConfirmed": True, "reason": "Cancel before departure"},
+    )
+    assert rec1.status_code == 200, rec1.text
+    assert rec1.json()["status"] == "cancelled"
+
+    # Team MUST be free immediately for a new dispatch
+    r2 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-02-02-next-after-cancel"),
+    )
+    assert r2.status_code == 201, r2.text
+
+    # 2. Once en_route, recall with atBaseConfirmed=True MUST NOT cancel; status stays recalling & team busy
+    oid2 = r2.json()["id"]
+    opt2 = r2.json()["options"][0]["id"]
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid2}/phase",
+            headers=team_h,
+            json={"phase": "accepted", "choiceId": opt2, "ifVersion": 1, "expectedHazardRevision": 1},
+        ).status_code
+        == 200
+    )
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid2}/phase",
+            headers=team_h,
+            json={"phase": "en_route", "ifVersion": 2, "expectedHazardRevision": 1},
+        ).status_code
+        == 200
+    )
+    rec2 = api_client.post(
+        f"/api/v1/dispatch-orders/{oid2}/recall",
+        headers=coord_h,
+        json={"ifVersion": 3, "atBaseConfirmed": True, "reason": "Already departed"},
+    )
+    assert rec2.status_code == 200 and rec2.json()["status"] == "recalling"
+    r3 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-02-02-blocked-while-recalling"),
+    )
+    assert r3.status_code == 409 and r3.json()["code"] == "team_busy"
+
+
+def test_be_02_03_rejects_return_only_dispatch_order(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-02-03: issuing a dispatch order with only direction='return' options is rejected 422 without occupying team."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    payload = seeded_accounts["valid_dispatch_payload"]("be-02-03-return-only")
+    payload["options"][0]["direction"] = "return"
+    payload["options"][0]["routeGeom"]["coordinates"] = list(
+        reversed(payload["options"][0]["routeGeom"]["coordinates"])
+    )
+
+    res = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    assert res.status_code == 422, res.text
+
+    # Team remains completely free for a valid outbound order
+    ok = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-02-03-outbound-ok"),
+    )
+    assert ok.status_code == 201, ok.text
+
+
+def test_be_08_01_rejects_unpaired_or_unbound_revision_dem_grid(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+    media: LocalDiskMediaStorage,
+):
+    """BE-08-01: DEM metadata and elevation grid must be strictly paired by dataset and bound to revision_assets."""
+    from services.api.geo.projection import project_to_crs
+    from services.api.services.dispatch import _load_incident_dem_grid
+
+    inc_id = seeded_accounts["incident_id"]
+    rev_id = seeded_accounts["revision_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    bx, by = project_to_crs(104.040, 21.740, "EPSG:32648")
+    meta = {
+        "asset_id": "siteA",
+        "crs": {"authority": "EPSG", "code": 32648},
+        "width": 3,
+        "height": 3,
+        "bounds": {"minX": bx - 50.0, "maxX": bx + 150.0, "minY": by - 50.0, "maxY": by + 150.0},
+        "noData": -9999.0,
+    }
+    meta_obj = media.write_object("geo", "che-tao/dem/siteA.terrain.json", json.dumps(meta).encode("utf-8"))
+    grid_obj = media.write_object("geo", "che-tao/dem/siteB.grid.bin", struct.pack("<9f", *([100.0] * 9)))
+    now = "2026-09-12T00:00:00Z"
+    footprint = '{"type":"Polygon","coordinates":[[[104.0,21.7],[104.1,21.7],[104.1,21.8],[104.0,21.8],[104.0,21.7]]]}'
+
+    # Case 1: siteA.terrain.json + siteB.grid.bin (even when bound to revision_assets) MUST NOT pair!
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO eo_assets (id, incident_id, asset_kind, sensor, acquired_at, object_uri, sha256, geom_geojson)
+            VALUES
+                ('eo-dem-a', ?, 'dem', 'test', ?, 'che-tao/dem/siteA.terrain.json', ?, ?),
+                ('eo-grid-b', ?, 'grid', 'test', ?, 'che-tao/dem/siteB.grid.bin', ?, ?)
+            """,
+            (inc_id, now, meta_obj.sha256, footprint, inc_id, now, grid_obj.sha256, footprint),
+        )
+        tx.execute(
+            """
+            INSERT INTO revision_assets (revision_id, asset_id, content_hash)
+            VALUES (?, 'eo-dem-a', ?), (?, 'eo-grid-b', ?)
+            """,
+            (rev_id, meta_obj.sha256, rev_id, grid_obj.sha256),
+        )
+
+    assert _load_incident_dem_grid(storage, inc_id, media, revision_id=rev_id) is None
+
+    # Terrain dispatch must fail closed (409 unsafe_route)
+    p0 = list(project_to_wgs84(bx, by, "EPSG:32648"))
+    p1 = list(project_to_wgs84(bx + 60.0, by, "EPSG:32648"))
+    terrain_payload = {
+        **seeded_accounts["valid_dispatch_payload"]("be-08-01-unpaired"),
+        "mode": "foot",
+        "options": [
+            {
+                "mode": "foot",
+                "isPrimary": True,
+                "direction": "outbound",
+                "routeGeom": {"type": "LineString", "coordinates": [p0, p1]},
+                "legs": [{"sequenceNo": 0, "kind": "terrain", "roadId": None, "fromIndex": 0, "toIndex": 1}],
+            }
+        ],
+    }
+    res_unpaired = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=terrain_payload)
+    assert res_unpaired.status_code == 409, res_unpaired.text
+
+    # Case 2: Matched siteA.grid.bin NOT linked in revision_assets MUST STILL be rejected for rev_id
+    grid_a_obj = media.write_object("geo", "che-tao/dem/siteA.grid.bin", struct.pack("<9f", *([100.0] * 9)))
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO eo_assets (id, incident_id, asset_kind, sensor, acquired_at, object_uri, sha256, geom_geojson)
+            VALUES ('eo-grid-a', ?, 'grid', 'test', ?, 'che-tao/dem/siteA.grid.bin', ?, ?)
+            """,
+            (inc_id, now, grid_a_obj.sha256, footprint),
+        )
+    assert _load_incident_dem_grid(storage, inc_id, media, revision_id=rev_id) is None
+
+    # Case 3: Once linked in revision_assets with matching checksum, DEM loads cleanly; tampering disk bytes rejects!
+    with storage.write() as tx:
+        tx.execute(
+            "INSERT INTO revision_assets (revision_id, asset_id, content_hash) VALUES (?, 'eo-grid-a', ?)",
+            (rev_id, grid_a_obj.sha256),
+        )
+    loaded = _load_incident_dem_grid(storage, inc_id, media, revision_id=rev_id)
+    assert loaded is not None and loaded.crs == "EPSG:32648"
+
+    # Tamper grid bytes on disk without updating DB checksum -> rejected!
+    media.write_object("geo", "che-tao/dem/siteA.grid.bin", struct.pack("<9f", *([200.0] * 9)))
+    assert _load_incident_dem_grid(storage, inc_id, media, revision_id=rev_id) is None

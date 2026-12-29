@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from services.api.auth.rbac import Actor, IncidentActor, check_incident_permission
 from services.api.auth.tokens import format_utc, utc_now
+from services.api.geo.safety import validate_geojson_polygon_topology
 from services.api.services.hazards import apply_confirmed_hazard_change
 from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
 from services.api.storage.base import (
@@ -199,8 +200,27 @@ def _row_bbox(row: Any) -> tuple[float, float, float, float] | None:
     )
 
 
-def validate_landslide_geom(geom: Any) -> tuple[dict[str, Any], tuple[float, float, float, float]]:
-    """Validate WGS84 Polygon/MultiPolygon and normalize Polygon to MultiPolygon."""
+def _fallback_utm_crs(bbox: tuple[float, float, float, float]) -> str:
+    center_lon = 0.5 * (bbox[0] + bbox[2])
+    center_lat = 0.5 * (bbox[1] + bbox[3])
+    zone = max(1, min(60, int(math.floor((center_lon + 180.0) / 6.0)) + 1))
+    epsg = (32600 if center_lat >= 0.0 else 32700) + zone
+    return f"EPSG:{epsg}"
+
+
+def _incident_crs(tx: DatabaseTransaction, incident_id: str) -> str:
+    row = tx.fetchone("SELECT default_crs FROM incidents WHERE id = ?", (incident_id,))
+    if row is None or not isinstance(row["default_crs"], str):
+        raise ValidationError(f"Incident {incident_id!r} has no valid default_crs")
+    return row["default_crs"]
+
+
+def validate_landslide_geom(
+    geom: Any,
+    *,
+    crs: str | None = None,
+) -> tuple[dict[str, Any], tuple[float, float, float, float]]:
+    """Validate WGS84 Polygon/MultiPolygon topology in projected CRS and normalize to MultiPolygon."""
     if not isinstance(geom, dict):
         raise ValidationError("geom must be a GeoJSON object")
     gtype = geom.get("type")
@@ -216,7 +236,10 @@ def validate_landslide_geom(geom: Any) -> tuple[dict[str, Any], tuple[float, flo
     else:
         raise ValidationError("Landslide geom must be a GeoJSON Polygon or MultiPolygon")
 
-    return {"type": "MultiPolygon", "coordinates": norm_polys}, _bbox_from_positions(positions)
+    bbox = _bbox_from_positions(positions)
+    normalized = {"type": "MultiPolygon", "coordinates": norm_polys}
+    validate_geojson_polygon_topology(normalized, crs if crs is not None else _fallback_utm_crs(bbox))
+    return normalized, bbox
 
 
 def validate_saved_route_geom(geom: Any) -> tuple[dict[str, Any], tuple[float, float, float, float]]:
@@ -624,8 +647,6 @@ def create_landslide(
     clean_image_ref = _validate_optional_text(
         image_reference, "imageReference", max_chars=MAX_SHORT_TEXT_CHARS
     )
-    norm_geom, bbox = validate_landslide_geom(geom)
-
     incident_id = incident_actor.incident_id
     actor_id = incident_actor.actor.user_id
     now_iso = format_utc(utc_now())
@@ -634,6 +655,7 @@ def create_landslide(
     landslide_id = f"ls-{uuid4().hex}"
 
     with storage.write() as tx:
+        norm_geom, bbox = validate_landslide_geom(geom, crs=_incident_crs(tx, incident_id))
         valid_sub_ids = _verify_submission_ids(
             tx, incident_id=incident_id, submission_ids=submission_ids
         )
@@ -834,13 +856,16 @@ def update_landslide(
             else row["image_reference"]
         )
 
+        incident_crs = _incident_crs(tx, incident_id)
         if "geom" in provided_fields:
-            norm_geom, new_bbox = validate_landslide_geom(updates.get("geom"))
+            norm_geom, new_bbox = validate_landslide_geom(updates.get("geom"), crs=incident_crs)
             geom_json = json.dumps(norm_geom, separators=(",", ":"))
         else:
             norm_geom = _safe_json_loads(row["geom_geojson"], {})
             new_bbox = old_bbox
             geom_json = row["geom_geojson"]
+            if review_status in CONFIRMED_LANDSLIDE_REVIEW_STATUSES:
+                validate_landslide_geom(norm_geom, crs=incident_crs)
 
         replace_subs = "submissionIds" in provided_fields
         if replace_subs:

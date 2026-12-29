@@ -17,7 +17,7 @@ from pyproj import Transformer
 
 from services.api.auth.passwords import hash_password
 from services.api.auth.rbac import VALID_ROLES, Actor, normalize_email, resolve_incident_actor
-from services.api.auth.tokens import format_utc, generate_invite_code, utc_now
+from services.api.auth.tokens import format_utc, generate_invite_code, normalize_utc_iso, utc_now
 from services.api.config import ApiSettings, load_settings
 from services.api.services import auth_service
 from services.api.storage.sqlite.store import SqliteStorageBackend
@@ -92,26 +92,43 @@ def _rewrite_manifest_urls(
     *,
     incident_id: str,
     geo_prefix_dir: Path,
+    override_digests: dict[str, tuple[str, int]] | None = None,
 ) -> Any:
     if isinstance(node, list):
         return [
-            _rewrite_manifest_urls(item, incident_id=incident_id, geo_prefix_dir=geo_prefix_dir)
+            _rewrite_manifest_urls(
+                item,
+                incident_id=incident_id,
+                geo_prefix_dir=geo_prefix_dir,
+                override_digests=override_digests,
+            )
             for item in node
         ]
     if isinstance(node, dict):
         rewritten = {
-            k: _rewrite_manifest_urls(v, incident_id=incident_id, geo_prefix_dir=geo_prefix_dir)
+            k: _rewrite_manifest_urls(
+                v,
+                incident_id=incident_id,
+                geo_prefix_dir=geo_prefix_dir,
+                override_digests=override_digests,
+            )
             for k, v in node.items()
         }
         url = rewritten.get("url")
         if isinstance(url, str) and url.startswith("/") and "sha256" in rewritten:
             rel = url.lstrip("/")
-            copied_path = geo_prefix_dir / Path(*rel.split("/"))
-            if copied_path.is_file():
-                digest, size = _sha256_and_size(copied_path)
+            if override_digests is not None and rel in override_digests:
+                digest, size = override_digests[rel]
                 rewritten["url"] = f"/api/v1/incidents/{incident_id}/assets/{rel}"
                 rewritten["byteLength"] = size
                 rewritten["sha256"] = digest
+            else:
+                copied_path = geo_prefix_dir / Path(*rel.split("/"))
+                if copied_path.is_file():
+                    digest, size = _sha256_and_size(copied_path)
+                    rewritten["url"] = f"/api/v1/incidents/{incident_id}/assets/{rel}"
+                    rewritten["byteLength"] = size
+                    rewritten["sha256"] = digest
         return rewritten
     return node
 
@@ -339,7 +356,7 @@ def seed_local_workspace(
         raise FileNotFoundError(f"Prepared che-tao scenario not found under {public_dir}")
 
     geo_prefix_dir = settings.media_root.resolve() / "geo" / storage_prefix
-    assets_copied = 0
+    source_files: list[tuple[Path, Path]] = []
     for subdir in ("terrain", "scenarios/che-tao"):
         src_root = public_dir / Path(*subdir.split("/"))
         if not src_root.is_dir():
@@ -348,9 +365,7 @@ def seed_local_workspace(
             if not src_file.is_file():
                 continue
             rel = src_file.relative_to(public_dir)
-            _, _, copied = _copy_file_atomic(src_file, geo_prefix_dir / rel)
-            if copied:
-                assets_copied += 1
+            source_files.append((src_file, rel))
 
     raw_manifest = json.loads(manifest_src.read_text(encoding="utf-8"))
     packet = json.loads(incident_src.read_text(encoding="utf-8"))
@@ -362,15 +377,21 @@ def seed_local_workspace(
         else f"{raw_manifest['datasetVersion']}-{incident_id}"
     )
 
+    scoped_packet_bytes: bytes | None = None
+    override_digests: dict[str, tuple[str, int]] = {}
+    for src_file, rel in source_files:
+        override_digests[rel.as_posix()] = _sha256_and_size(src_file)
+
     if not is_default_incident:
         scoped_packet = dict(packet)
         scoped_packet["datasetVersion"] = dataset_version
         scoped_inc_meta = dict(inc_meta)
         scoped_inc_meta["id"] = incident_code
         scoped_packet["incident"] = scoped_inc_meta
-        _write_json_atomic(
-            geo_prefix_dir / "scenarios" / "che-tao" / "v0.3" / "incident.json",
-            scoped_packet,
+        scoped_packet_bytes = json.dumps(scoped_packet, ensure_ascii=False, indent=2).encode("utf-8")
+        override_digests["scenarios/che-tao/v0.3/incident.json"] = (
+            hashlib.sha256(scoped_packet_bytes).hexdigest(),
+            len(scoped_packet_bytes),
         )
         packet = scoped_packet
         inc_meta = scoped_inc_meta
@@ -378,15 +399,62 @@ def seed_local_workspace(
     rewritten_manifest = _rewrite_manifest_urls(
         raw_manifest,
         incident_id=incident_id,
-        geo_prefix_dir=geo_prefix_dir,
+        geo_prefix_dir=public_dir,
+        override_digests=override_digests,
     )
     rewritten_manifest["incidentId"] = incident_code
     rewritten_manifest["datasetVersion"] = dataset_version
     manifest_object_key = f"{storage_prefix}/manifest-v1.json"
-    manifest_hash, _ = _write_json_atomic(
-        geo_prefix_dir / "manifest-v1.json",
-        rewritten_manifest,
-    )
+    candidate_manifest_bytes = json.dumps(rewritten_manifest, ensure_ascii=False, indent=2).encode("utf-8")
+    manifest_hash = hashlib.sha256(candidate_manifest_bytes).hexdigest()
+
+    revision_id = f"rev-{incident_id}-1"
+    storage = SqliteStorageBackend(settings.sqlite_path)
+    storage.migrate()
+
+    # BE-07-01: Never overwrite an existing revision's manifest or asset files on disk when content diverges.
+    try:
+        with storage.read() as tx:
+            existing_rev = tx.fetchone(
+                "SELECT manifest_hash, manifest_object_key FROM incident_revisions WHERE id = ? AND incident_id = ?",
+                (revision_id, incident_id),
+            )
+        if existing_rev is not None:
+            existing_manifest_hash = str(existing_rev["manifest_hash"])
+            if existing_manifest_hash != manifest_hash:
+                raise RuntimeError(
+                    f"Refusing to overwrite existing revision {revision_id!r}: manifest hash mismatch "
+                    f"(db={existing_manifest_hash}, candidate={manifest_hash}). "
+                    "Create a new revision or reset the development database."
+                )
+            for src_file, rel in source_files:
+                dest_file = geo_prefix_dir / rel
+                if dest_file.is_file():
+                    expected_hash = override_digests[rel.as_posix()][0]
+                    disk_hash, _ = _sha256_and_size(dest_file)
+                    if disk_hash != expected_hash:
+                        raise RuntimeError(
+                            f"Refusing to overwrite existing revision {revision_id!r} asset {rel.as_posix()!r}: "
+                            f"hash mismatch (disk={disk_hash}, candidate={expected_hash})."
+                        )
+    except Exception:
+        storage.close()
+        raise
+
+    assets_copied = 0
+    for src_file, rel in source_files:
+        _, _, copied = _copy_file_atomic(src_file, geo_prefix_dir / rel)
+        if copied:
+            assets_copied += 1
+
+    if scoped_packet_bytes is not None:
+        scoped_dest = geo_prefix_dir / "scenarios" / "che-tao" / "v0.3" / "incident.json"
+        if not scoped_dest.is_file() or _sha256_and_size(scoped_dest)[0] != override_digests["scenarios/che-tao/v0.3/incident.json"][0]:
+            _write_json_atomic(scoped_dest, packet)
+
+    manifest_dest = geo_prefix_dir / "manifest-v1.json"
+    if not manifest_dest.is_file() or _sha256_and_size(manifest_dest)[0] != manifest_hash:
+        manifest_hash, _ = _write_json_atomic(manifest_dest, rewritten_manifest)
 
     crs = packet["crs"]
     transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
@@ -401,7 +469,7 @@ def seed_local_workspace(
 
     triggered_at = inc_meta["triggeredAt"]
     snapshot_at = rewritten_manifest["snapshotAt"]
-    revision_id = f"rev-{incident_id}-1"
+    snapshot_at_utc = normalize_utc_iso(snapshot_at, "snapshotAt")
     team_id = "team-ch05"
     now_iso = format_utc(utc_now())
 
@@ -417,8 +485,6 @@ def seed_local_workspace(
         else None
     )
 
-    storage = SqliteStorageBackend(settings.sqlite_path)
-    storage.migrate()
     users_summary: dict[str, dict[str, Any]] = {}
     sample_invite_code: str | None = None
     eo_count = 0
@@ -579,7 +645,7 @@ def seed_local_workspace(
                         revision_id,
                         status,
                         passable,
-                        snapshot_at,
+                        snapshot_at_utc,
                         note_str,
                     ),
                 )

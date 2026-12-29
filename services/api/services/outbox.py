@@ -19,6 +19,7 @@ _RS_REVIEWER_EVENTS = frozenset(
         "gis.published",
         "hazard.updated",
         "submission.created",
+        "submission.updated",
         "submission.reviewed",
         "landslide.created",
         "landslide.updated",
@@ -31,6 +32,7 @@ _RESCUE_TEAM_PUBLIC_EVENTS = frozenset(
         "hazard.updated",
         "gis.published",
         "submission.created",
+        "submission.updated",
         "landslide.created",
         "landslide.updated",
         "landslide.deleted",
@@ -134,7 +136,7 @@ def event_visible_to_actor(event: OutboxEvent, actor: IncidentActor) -> bool:
     if actor.has_role("resident"):
         if etype in ("revision.published", "hazard.updated"):
             return True
-        if etype == "submission.reviewed":
+        if etype in ("submission.reviewed", "submission.updated"):
             return payload.get("authorId") == user_id
         if etype.startswith("guidance."):
             return payload.get("userId") == user_id or payload.get("deviceId") == user_id
@@ -291,14 +293,17 @@ class OutboxBroker:
         incident_id: str,
         after_cursor: int,
         user: Actor,
+        *,
+        batch_size: int = 500,
     ) -> tuple[list[OutboxEvent], int]:
-        """Re-verify incident:read, drain rows strictly in cursor order, and project for actor.
+        """Re-verify incident:read, drain up to `batch_size` rows strictly in cursor order, and project for actor.
 
         Returns `(visible_events, highest_seen_cursor)`. Raises `ForbiddenError` or
         `NotFoundError` if the caller's membership or `incident:read` permission was revoked.
         """
         if after_cursor < 0:
             after_cursor = 0
+        limit = max(1, min(int(batch_size), 2000))
         with storage.read() as tx:
             fresh_actor = check_incident_permission(tx, user, incident_id, "incident:read")
             rows = tx.fetchall(
@@ -307,8 +312,9 @@ class OutboxBroker:
                 FROM outbox_events
                 WHERE incident_id = ? AND cursor > ?
                 ORDER BY cursor ASC
+                LIMIT ?
                 """,
-                (incident_id, after_cursor),
+                (incident_id, after_cursor, limit),
             )
         if not rows:
             return [], after_cursor

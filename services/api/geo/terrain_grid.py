@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 import sys
@@ -15,7 +17,7 @@ _NODATA_EPS = 1e-6
 _DOMAIN_EPS = 1e-9
 _DET_EPS = 1e-15
 
-_CacheKey = tuple[str, str, int, int, int, int]
+_CacheKey = tuple[str, str, int, int, int, int, str, str]
 _grid_cache: dict[_CacheKey, ElevationGrid] = {}
 _grid_cache_lock = threading.Lock()
 
@@ -162,15 +164,51 @@ class ElevationGrid:
         self._bounds = (min(xs), min(ys), max(xs), max(ys))
 
     @classmethod
-    def from_files(cls, metadata_path: str | Path, grid_path: str | Path) -> ElevationGrid:
+    def from_files(
+        cls,
+        metadata_path: str | Path,
+        grid_path: str | Path,
+        *,
+        expected_meta_sha256: str | None = None,
+        expected_grid_sha256: str | None = None,
+    ) -> ElevationGrid:
         meta_p = Path(metadata_path)
         grid_p = Path(grid_path)
+        if meta_p.name.endswith(".terrain.json"):
+            expected_grid_name = meta_p.name[: -len(".terrain.json")] + ".grid.bin"
+            if grid_p.name != expected_grid_name:
+                raise ValidationError(
+                    f"Terrain grid filename {grid_p.name!r} does not match metadata pair {expected_grid_name!r}"
+                )
         try:
-            meta = json.loads(meta_p.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            meta_bytes = meta_p.read_bytes()
+        except OSError as exc:
             raise ValidationError(f"Failed to read terrain metadata {meta_p}: {exc}") from exc
+        if expected_meta_sha256 is not None:
+            actual_meta_sha = hashlib.sha256(meta_bytes).hexdigest()
+            if not hmac.compare_digest(actual_meta_sha, expected_meta_sha256.strip().lower()):
+                raise ValidationError("Terrain metadata SHA-256 checksum mismatch")
+        try:
+            meta = json.loads(meta_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValidationError(f"Failed to parse terrain metadata {meta_p}: {exc}") from exc
         if not isinstance(meta, dict):
             raise ValidationError("Terrain metadata must be a JSON object")
+
+        asset_id = meta.get("asset_id")
+        if isinstance(asset_id, str) and asset_id.strip():
+            clean_aid = asset_id.strip()
+            if meta_p.name != f"{clean_aid}.terrain.json" or grid_p.name != f"{clean_aid}.grid.bin":
+                raise ValidationError(
+                    f"Terrain asset_id {clean_aid!r} does not match files ({meta_p.name!r}, {grid_p.name!r})"
+                )
+        grid_info = meta.get("grid")
+        if isinstance(grid_info, dict) and isinstance(grid_info.get("file"), str) and grid_info["file"].strip():
+            declared_grid = grid_info["file"].strip()
+            if grid_p.name != declared_grid:
+                raise ValidationError(
+                    f"Terrain grid file {grid_p.name!r} does not match metadata grid.file {declared_grid!r}"
+                )
 
         crs = _parse_crs(meta)
         rows, cols, transform, no_data = _parse_geometry_and_nodata(meta)
@@ -179,6 +217,10 @@ class ElevationGrid:
             raw = grid_p.read_bytes()
         except OSError as exc:
             raise ValidationError(f"Failed to read terrain grid {grid_p}: {exc}") from exc
+        if expected_grid_sha256 is not None:
+            actual_grid_sha = hashlib.sha256(raw).hexdigest()
+            if not hmac.compare_digest(actual_grid_sha, expected_grid_sha256.strip().lower()):
+                raise ValidationError("Terrain grid SHA-256 checksum mismatch")
         if len(raw) != expected_bytes:
             raise ValidationError(
                 f"Terrain grid byte length mismatch: got {len(raw)}, expected {expected_bytes}"
@@ -302,6 +344,9 @@ class ElevationGrid:
 def load_elevation_grid_cached(
     metadata_path: str | Path,
     grid_path: str | Path,
+    *,
+    expected_meta_sha256: str | None = None,
+    expected_grid_sha256: str | None = None,
 ) -> ElevationGrid:
     """Load and cache a read-only ElevationGrid outside database write transactions."""
     meta_p = Path(metadata_path).resolve()
@@ -312,6 +357,8 @@ def load_elevation_grid_cached(
     except OSError as exc:
         raise ValidationError(f"Terrain files not accessible: {exc}") from exc
 
+    norm_meta_sha = expected_meta_sha256.strip().lower() if expected_meta_sha256 else ""
+    norm_grid_sha = expected_grid_sha256.strip().lower() if expected_grid_sha256 else ""
     key: _CacheKey = (
         str(meta_p),
         str(grid_p),
@@ -319,13 +366,20 @@ def load_elevation_grid_cached(
         meta_stat.st_size,
         grid_stat.st_mtime_ns,
         grid_stat.st_size,
+        norm_meta_sha,
+        norm_grid_sha,
     )
     with _grid_cache_lock:
         cached = _grid_cache.get(key)
         if cached is not None:
             return cached
 
-    loaded = ElevationGrid.from_files(meta_p, grid_p)
+    loaded = ElevationGrid.from_files(
+        meta_p,
+        grid_p,
+        expected_meta_sha256=expected_meta_sha256,
+        expected_grid_sha256=expected_grid_sha256,
+    )
     with _grid_cache_lock:
         # Remove older entries for the same file pair to keep cache bounded.
         stale_keys = [

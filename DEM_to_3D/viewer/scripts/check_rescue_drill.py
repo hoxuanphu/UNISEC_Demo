@@ -30,6 +30,7 @@ def run(chrome):
             expect(team.locator('.drill-team')).to_contain_text('Connected', timeout=30000)
             citizen.get_by_role('button', name='Enter app', exact=True).click()
             expect(citizen.locator('.drill-status')).to_contain_text('Connected', timeout=30000)
+            expect(citizen.get_by_role('button', name='Ask for rescue', exact=True)).to_be_visible(timeout=15000)
             citizen.context.set_offline(True)
             expect(citizen.locator('.drill-status')).to_contain_text('Disconnected',timeout=10000)
             citizen.get_by_role('button', name='Ask for rescue', exact=True).click()

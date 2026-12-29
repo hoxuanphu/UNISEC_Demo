@@ -16,7 +16,7 @@ from services.api.auth.rbac import (
     check_incident_permission,
     resolve_incident_actor,
 )
-from services.api.auth.tokens import format_utc, utc_now
+from services.api.auth.tokens import format_utc, parse_utc, utc_now
 from services.api.geo.safety import validate_dispatch_option
 from services.api.geo.terrain_grid import ElevationGrid, load_elevation_grid_cached
 from services.api.services.outbox import OutboxBroker, OutboxEvent, append_event
@@ -277,65 +277,149 @@ def _load_incident_dem_grid(
     storage: StorageBackend,
     incident_id: str,
     media: MediaStorage | None,
+    *,
+    revision_id: str,
 ) -> ElevationGrid | None:
-    """Resolve and cache the incident's DEM ElevationGrid strictly outside write transactions."""
+    """Resolve and verify a revision-bound, dataset-paired DEM ElevationGrid strictly outside write transactions."""
+    if not isinstance(revision_id, str) or not revision_id.strip():
+        return None
     asset_prefix: str | None = None
     with storage.read() as tx:
-        rows = tx.fetchall(
-            """
-            SELECT asset_kind, object_uri
-            FROM eo_assets
-            WHERE incident_id = ? AND asset_kind IN ('dem', 'grid')
-            ORDER BY acquired_at DESC, id ASC
-            """,
-            (incident_id,),
-        )
         rev_row = tx.fetchone(
             """
             SELECT manifest_object_key
             FROM incident_revisions
-            WHERE incident_id = ?
-            ORDER BY version_no ASC
-            LIMIT 1
+            WHERE id = ? AND incident_id = ?
             """,
-            (incident_id,),
+            (revision_id, incident_id),
         )
-        if rev_row is not None and isinstance(rev_row["manifest_object_key"], str) and "/" in rev_row["manifest_object_key"]:
+        if rev_row is None:
+            return None
+        if isinstance(rev_row["manifest_object_key"], str) and "/" in rev_row["manifest_object_key"]:
             asset_prefix = rev_row["manifest_object_key"].split("/", 1)[0]
+        rows = tx.fetchall(
+            """
+            SELECT ea.id, ea.asset_kind, ea.object_uri, ea.sha256, ra.content_hash
+            FROM revision_assets ra
+            JOIN eo_assets ea ON ea.id = ra.asset_id
+            WHERE ra.revision_id = ? AND ea.incident_id = ? AND ea.asset_kind IN ('dem', 'grid')
+            ORDER BY ea.acquired_at DESC, ea.id ASC
+            """,
+            (revision_id, incident_id),
+        )
     if not rows:
         return None
 
-    dem_uris = [str(r["object_uri"]) for r in rows if r["asset_kind"] == "dem"]
-    grid_uris = [str(r["object_uri"]) for r in rows if r["asset_kind"] == "grid"]
-    if not dem_uris:
+    dem_rows = [r for r in rows if r["asset_kind"] == "dem"]
+    grid_by_uri: dict[str, Any] = {}
+    for r in rows:
+        if r["asset_kind"] == "grid":
+            grid_by_uri[str(r["object_uri"])] = r
+    if not dem_rows or not grid_by_uri:
         return None
 
-    meta_uri = dem_uris[0]
-    grid_uri: str | None = None
-    if meta_uri.endswith(".terrain.json"):
-        paired_stem = meta_uri[: -len(".terrain.json")] + ".grid.bin"
-        if paired_stem in grid_uris:
-            grid_uri = paired_stem
-    if grid_uri is None and grid_uris:
-        grid_uri = grid_uris[0]
-    if grid_uri is None:
+    # Require exact dataset pairing (<stem>.terrain.json <-> <stem>.grid.bin) and checksum agreement;
+    # NEVER fall back to an arbitrary unpaired grid asset.
+    matched_pair: tuple[Any, Any] | None = None
+    for dem_row in dem_rows:
+        meta_uri = str(dem_row["object_uri"])
+        if not meta_uri.endswith(".terrain.json"):
+            continue
+        paired_grid_uri = meta_uri[: -len(".terrain.json")] + ".grid.bin"
+        grid_row = grid_by_uri.get(paired_grid_uri)
+        if grid_row is not None:
+            matched_pair = (dem_row, grid_row)
+            break
+    if matched_pair is None:
         return None
 
-    meta_path = _resolve_asset_path(meta_uri, media, incident_id=incident_id, asset_prefix=asset_prefix)
-    grid_path = _resolve_asset_path(grid_uri, media, incident_id=incident_id, asset_prefix=asset_prefix)
+    dem_row, grid_row = matched_pair
+    meta_sha = str(dem_row["sha256"] or "").strip().lower()
+    meta_rev_sha = str(dem_row["content_hash"] or "").strip().lower()
+    grid_sha = str(grid_row["sha256"] or "").strip().lower()
+    grid_rev_sha = str(grid_row["content_hash"] or "").strip().lower()
+    if not meta_sha or meta_sha != meta_rev_sha or not grid_sha or grid_sha != grid_rev_sha:
+        return None
+
+    meta_path = _resolve_asset_path(
+        str(dem_row["object_uri"]), media, incident_id=incident_id, asset_prefix=asset_prefix
+    )
+    grid_path = _resolve_asset_path(
+        str(grid_row["object_uri"]), media, incident_id=incident_id, asset_prefix=asset_prefix
+    )
     if meta_path is None or grid_path is None:
         return None
     try:
-        return load_elevation_grid_cached(meta_path, grid_path)
+        return load_elevation_grid_cached(
+            meta_path,
+            grid_path,
+            expected_meta_sha256=meta_sha,
+            expected_grid_sha256=grid_sha,
+        )
     except ValidationError:
         return None
+
+
+def _parse_point_wgs84(raw_json: Any, label: str) -> list[float]:
+    geom = _safe_json_loads(raw_json, None) if isinstance(raw_json, str) else raw_json
+    if not isinstance(geom, dict) or geom.get("type") != "Point":
+        raise ConflictError(code="unsafe_route", detail=f"{label} geometry must be a valid GeoJSON Point")
+    coords = geom.get("coordinates")
+    if (
+        not isinstance(coords, list)
+        or len(coords) < 2
+        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in coords[:2])
+    ):
+        raise ConflictError(code="unsafe_route", detail=f"{label} coordinates are invalid")
+    return [float(coords[0]), float(coords[1])]
+
+
+def _resolve_target_point(tx: DatabaseTransaction, incident_id: str, target_ref: str | None) -> list[float] | None:
+    if not isinstance(target_ref, str) or not target_ref.strip():
+        return None
+    ref = target_ref.strip()
+    if ref.startswith("community:"):
+        key = ref[len("community:") :]
+        row = tx.fetchone(
+            "SELECT geom_geojson FROM communities WHERE incident_id = ? AND (id = ? OR code = ?) LIMIT 1",
+            (incident_id, key, key),
+        )
+        return _parse_point_wgs84(row["geom_geojson"], f"Target community {key!r}") if row is not None else None
+    if ref.startswith("submission:"):
+        key = ref[len("submission:") :]
+        row = tx.fetchone(
+            "SELECT geom_geojson FROM field_submissions WHERE incident_id = ? AND id = ? LIMIT 1",
+            (incident_id, key),
+        )
+        return _parse_point_wgs84(row["geom_geojson"], f"Target submission {key!r}") if row is not None else None
+    if ref.startswith(("site:", "poi:")):
+        key = ref.split(":", 1)[1]
+        row = tx.fetchone(
+            "SELECT geom_geojson FROM response_sites WHERE incident_id = ? AND id = ? LIMIT 1",
+            (incident_id, key),
+        )
+        return _parse_point_wgs84(row["geom_geojson"], f"Target site {key!r}") if row is not None else None
+    # Direct ID match in communities or field_submissions (if present in DB)
+    row = tx.fetchone(
+        "SELECT geom_geojson FROM communities WHERE incident_id = ? AND (id = ? OR code = ?) LIMIT 1",
+        (incident_id, ref, ref),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target community {ref!r}")
+    row = tx.fetchone(
+        "SELECT geom_geojson FROM field_submissions WHERE incident_id = ? AND id = ? LIMIT 1",
+        (incident_id, ref),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target submission {ref!r}")
+    return None
 
 
 def _load_safety_context(
     tx: DatabaseTransaction,
     incident_id: str,
     network_version: str,
-) -> tuple[str, dict[str, Any], dict[str, dict[str, str]], list[dict[str, Any]]]:
+) -> tuple[str, dict[str, Any], dict[str, dict[str, str]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
     inc_row = tx.fetchone(
         "SELECT default_crs, safety_policy_json FROM incidents WHERE id = ?",
         (incident_id,),
@@ -354,30 +438,47 @@ def _load_safety_context(
     if not isinstance(parsed_policy, dict):
         raise ConflictError(code="unsafe_route", detail="Incident safety policy must be an object")
 
-    road_rows = tx.fetchall(
+    seg_rows = tx.fetchall(
         """
-        SELECT r.id, r.network_version,
-               a.status AS assess_status,
-               a.vehicle_passable AS assess_passable
-        FROM road_segments r
-        LEFT JOIN road_assessments a
-          ON a.rowid = (
-              SELECT ra.rowid
-              FROM road_assessments ra
-              WHERE ra.road_id = r.id
-              ORDER BY ra.observed_at DESC, ra.rowid DESC
-              LIMIT 1
-          )
+        SELECT id, geom_geojson
+        FROM road_segments
+        WHERE incident_id = ? AND network_version = ?
+        """,
+        (incident_id, network_version),
+    )
+    road_geometries: dict[str, dict[str, Any]] = {}
+    for row in seg_rows:
+        geom = _safe_json_loads(row["geom_geojson"], None)
+        if isinstance(geom, dict):
+            road_geometries[str(row["id"])] = geom
+
+    # Resolve latest road assessment per road using parsed UTC datetime + rowid tie-breaker
+    # so mixed timezone offsets (+07:00 vs Z) can never invert assessment precedence (BE-05-01).
+    assess_rows = tx.fetchall(
+        """
+        SELECT ra.road_id, ra.status, ra.vehicle_passable, ra.observed_at, ra.rowid AS _ord
+        FROM road_assessments ra
+        JOIN road_segments r ON r.id = ra.road_id
         WHERE r.incident_id = ? AND r.network_version = ?
         """,
         (incident_id, network_version),
     )
+    latest_assess_key: dict[str, tuple[float, int]] = {}
     road_statuses: dict[str, dict[str, str]] = {}
-    for row in road_rows:
-        if row["assess_status"] is not None:
-            road_statuses[str(row["id"])] = {
-                "status": str(row["assess_status"]),
-                "vehiclePassable": str(row["assess_passable"]),
+    for row in assess_rows:
+        rid = str(row["road_id"])
+        raw_obs = row["observed_at"]
+        try:
+            obs_ts = parse_utc(str(raw_obs)).timestamp()
+        except Exception:
+            obs_ts = float("-inf")
+        sort_key = (obs_ts, int(row["_ord"]))
+        prev_key = latest_assess_key.get(rid)
+        if prev_key is None or sort_key > prev_key:
+            latest_assess_key[rid] = sort_key
+            road_statuses[rid] = {
+                "status": str(row["status"]),
+                "vehiclePassable": str(row["vehicle_passable"]),
             }
 
     ls_rows = tx.fetchall(
@@ -399,12 +500,12 @@ def _load_safety_context(
             )
         landslide_polygons.append({"geom": geom})
 
-    return crs, parsed_policy, road_statuses, landslide_polygons
+    return crs, parsed_policy, road_statuses, road_geometries, landslide_polygons
 
 
-def _verify_site(tx: DatabaseTransaction, incident_id: str, site_id: str) -> None:
+def _verify_site(tx: DatabaseTransaction, incident_id: str, site_id: str) -> list[float]:
     row = tx.fetchone(
-        "SELECT id, assessment FROM response_sites WHERE id = ? AND incident_id = ?",
+        "SELECT id, assessment, geom_geojson FROM response_sites WHERE id = ? AND incident_id = ?",
         (site_id, incident_id),
     )
     if row is None:
@@ -414,6 +515,7 @@ def _verify_site(tx: DatabaseTransaction, incident_id: str, site_id: str) -> Non
             code="base_unavailable",
             detail=f"Response site {site_id!r} is marked unavailable",
         )
+    return _parse_point_wgs84(row["geom_geojson"], f"Response site {site_id!r}")
 
 
 def _validate_options_against_db(
@@ -425,11 +527,41 @@ def _validate_options_against_db(
     grid: ElevationGrid | None,
     current_hazard_revision: int,
     current_version: int | None = None,
+    revision_id: str | None = None,
+    target_ref: str | None = None,
+    check_start_anchor: bool = True,
 ) -> list[dict[int, dict[str, float]]]:
-    crs, policy, road_statuses, landslides = _load_safety_context(tx, incident_id, network_version)
+    if revision_id is not None:
+        rev_row = tx.fetchone(
+            "SELECT id FROM incident_revisions WHERE id = ? AND incident_id = ?",
+            (revision_id, incident_id),
+        )
+        if rev_row is None:
+            raise ConflictError(
+                code="unsafe_route",
+                detail=f"Revision {revision_id!r} not found in incident {incident_id!r}",
+                current_version=current_version,
+                current_hazard_revision=current_hazard_revision,
+            )
+        rev_nets = tx.fetchall(
+            "SELECT network_version FROM revision_networks WHERE revision_id = ?",
+            (revision_id,),
+        )
+        if rev_nets and network_version not in {str(r["network_version"]) for r in rev_nets}:
+            raise ConflictError(
+                code="unsafe_route",
+                detail=f"Network version {network_version!r} is not registered for revision {revision_id!r}",
+                current_version=current_version,
+                current_hazard_revision=current_hazard_revision,
+            )
+
+    crs, policy, road_statuses, road_geometries, landslides = _load_safety_context(
+        tx, incident_id, network_version
+    )
+    target_pt = _resolve_target_point(tx, incident_id, target_ref)
     validated_leg_metrics: list[dict[int, dict[str, float]]] = []
     for opt in options:
-        _verify_site(tx, incident_id, opt["baseId"])
+        base_pt = _verify_site(tx, incident_id, opt["baseId"])
         result = validate_dispatch_option(
             mode=opt["mode"],
             coords_wgs84=opt["routeGeom"]["coordinates"],
@@ -437,6 +569,12 @@ def _validate_options_against_db(
             crs=crs,
             policy=policy,
             road_statuses=road_statuses,
+            road_geometries=road_geometries,
+            require_road_geometry=True,
+            base_point_wgs84=base_pt,
+            target_point_wgs84=target_pt,
+            direction=str(opt.get("direction", "outbound")),
+            check_start_anchor=check_start_anchor,
             landslide_polygons=landslides,
             grid=grid,
         )
@@ -794,10 +932,17 @@ class DispatchService:
         network_version = _require_non_empty_str(payload.get("networkVersion"), "networkVersion", max_chars=128)
         route_label = _normalize_route_label(payload.get("routeLabel"))
         options = _normalize_options(payload.get("options"), default_base_id=base_id)
+        outbound_options = [opt for opt in options if opt["direction"] == "outbound"]
+        if not outbound_options:
+            raise ValidationError("At least one outbound option is required to issue a dispatch order")
+        if not any(opt["isPrimary"] for opt in outbound_options):
+            for opt in options:
+                opt["isPrimary"] = False
+            outbound_options[0]["isPrimary"] = True
 
         raw_mode = payload.get("mode")
         if raw_mode is None:
-            primary_opt = next((opt for opt in options if opt["isPrimary"]), options[0])
+            primary_opt = next((opt for opt in outbound_options if opt["isPrimary"]), outbound_options[0])
             mode = primary_opt["mode"]
         elif raw_mode in _VALID_MODES:
             mode = raw_mode
@@ -827,7 +972,9 @@ class DispatchService:
         # Load DEM strictly outside the BEGIN IMMEDIATE write transaction.
         grid: ElevationGrid | None = None
         if _options_have_terrain(options):
-            grid = _load_incident_dem_grid(self._storage, incident_id, self._media)
+            grid = _load_incident_dem_grid(
+                self._storage, incident_id, self._media, revision_id=revision_id
+            )
 
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
@@ -887,6 +1034,9 @@ class DispatchService:
                 options=options,
                 grid=grid,
                 current_hazard_revision=current_hr,
+                revision_id=revision_id,
+                target_ref=target_ref,
+                check_start_anchor=True,
             )
 
             occupied = _check_team_occupied(tx, team_id)
@@ -1016,7 +1166,7 @@ class DispatchService:
         # Pre-check authorization before parsing options or loading DEM files from disk.
         with self._storage.read() as tx:
             pre_row = tx.fetchone(
-                "SELECT incident_id, team_id, base_id, chosen_option_id FROM dispatch_orders WHERE id = ?",
+                "SELECT incident_id, team_id, base_id, revision_id, chosen_option_id FROM dispatch_orders WHERE id = ?",
                 (order_id,),
             )
             if pre_row is None:
@@ -1051,16 +1201,23 @@ class DispatchService:
                 forced_direction="return",
             )
 
+        pre_revision_id = str(pre_row["revision_id"])
         grid: ElevationGrid | None = None
         if phase == "returning" and normalized_return_opts is not None:
             if _options_have_terrain(normalized_return_opts):
-                grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
+                grid = _load_incident_dem_grid(
+                    self._storage, pre_incident_id, self._media, revision_id=pre_revision_id
+                )
         elif phase in ("accepted", "en_route", "returning"):
             opt_hint = clean_choice_id if phase == "accepted" else pre_row["chosen_option_id"]
             if self._existing_order_has_terrain(order_id, option_id=opt_hint):
-                grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
+                grid = _load_incident_dem_grid(
+                    self._storage, pre_incident_id, self._media, revision_id=pre_revision_id
+                )
             elif phase == "returning" and self._existing_order_has_terrain(order_id):
-                grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
+                grid = _load_incident_dem_grid(
+                    self._storage, pre_incident_id, self._media, revision_id=pre_revision_id
+                )
 
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
@@ -1213,6 +1370,9 @@ class DispatchService:
                     grid=grid,
                     current_hazard_revision=current_hr,
                     current_version=current_version,
+                    revision_id=str(row["revision_id"]),
+                    target_ref=str(row["target_ref"]),
+                    check_start_anchor=True,
                 )
                 new_chosen_id = clean_choice_id
                 new_mode = str(chosen["mode"])
@@ -1252,6 +1412,9 @@ class DispatchService:
                     grid=grid,
                     current_hazard_revision=current_hr,
                     current_version=current_version,
+                    revision_id=str(row["revision_id"]),
+                    target_ref=str(row["target_ref"]),
+                    check_start_anchor=True,
                 )
 
             elif cur_phase == "en_route" and phase == "contact":
@@ -1295,6 +1458,9 @@ class DispatchService:
                         grid=grid,
                         current_hazard_revision=current_hr,
                         current_version=current_version,
+                        revision_id=str(row["revision_id"]),
+                        target_ref=str(row["target_ref"]),
+                        check_start_anchor=False,
                     )
                     _, primary_ret_id = _insert_options(
                         tx,
@@ -1331,6 +1497,9 @@ class DispatchService:
                         grid=grid,
                         current_hazard_revision=current_hr,
                         current_version=current_version,
+                        revision_id=str(row["revision_id"]),
+                        target_ref=str(row["target_ref"]),
+                        check_start_anchor=selected["direction"] == "outbound",
                     )
                     new_chosen_id = selected["id"]
                     new_mode = str(selected["mode"])
@@ -1510,7 +1679,14 @@ class DispatchService:
 
             now_iso = format_utc(utc_now())
             new_version = current_version + 1
-            cancel_at_base = cur_phase == "pending" and at_base_confirmed
+            has_departed = (
+                tx.fetchone(
+                    "SELECT 1 FROM dispatch_events WHERE order_id = ? AND to_phase = 'en_route' LIMIT 1",
+                    (order_id,),
+                )
+                is not None
+            )
+            cancel_at_base = cur_phase in ("pending", "accepted") and at_base_confirmed and not has_departed
             new_status = "cancelled" if cancel_at_base else "recalling"
             event_type = "released" if cancel_at_base else "recalled"
 
@@ -1585,7 +1761,7 @@ class DispatchService:
         # Pre-check authorization before parsing options or loading DEM files from disk.
         with self._storage.read() as tx:
             pre_row = tx.fetchone(
-                "SELECT incident_id, base_id, phase FROM dispatch_orders WHERE id = ?",
+                "SELECT incident_id, base_id, revision_id, phase FROM dispatch_orders WHERE id = ?",
                 (order_id,),
             )
             if pre_row is None:
@@ -1605,7 +1781,9 @@ class DispatchService:
 
         grid: ElevationGrid | None = None
         if _options_have_terrain(norm_options):
-            grid = _load_incident_dem_grid(self._storage, pre_incident_id, self._media)
+            grid = _load_incident_dem_grid(
+                self._storage, pre_incident_id, self._media, revision_id=str(pre_row["revision_id"])
+            )
 
         emitted: list[OutboxEvent] = []
         with self._storage.write() as tx:
@@ -1629,7 +1807,7 @@ class DispatchService:
 
             row = tx.fetchone(
                 """
-                SELECT version, phase, status, network_version
+                SELECT version, phase, status, revision_id, network_version, target_ref
                 FROM dispatch_orders
                 WHERE id = ?
                 """,
@@ -1658,6 +1836,7 @@ class DispatchService:
                     current_hazard_revision=current_hr,
                 )
 
+            cur_phase_for_resume = str(row["phase"])
             metrics_list = _validate_options_against_db(
                 tx,
                 incident_id=incident_id,
@@ -1666,6 +1845,9 @@ class DispatchService:
                 grid=grid,
                 current_hazard_revision=current_hr,
                 current_version=current_version,
+                revision_id=str(row["revision_id"]),
+                target_ref=str(row["target_ref"]),
+                check_start_anchor=cur_phase_for_resume in ("pending", "accepted"),
             )
             _, primary_opt_id = _insert_options(
                 tx,

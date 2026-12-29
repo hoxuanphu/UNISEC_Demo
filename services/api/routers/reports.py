@@ -117,6 +117,7 @@ def attach_submission_media(
     body: AttachSubmissionMediaRequest,
     actor: Actor = Depends(get_current_actor),
     storage: StorageBackend = Depends(get_storage),
+    outbox_broker: OutboxBroker = Depends(get_outbox_broker),
 ) -> JSONResponse:
     result, created = reports_service.attach_submission_media(
         storage,
@@ -127,6 +128,7 @@ def attach_submission_media(
         exif=body.exif,
         app_capture=body.appCapture,
         duration_s=body.durationS,
+        outbox_broker=outbox_broker,
     )
     return JSONResponse(
         content=result,

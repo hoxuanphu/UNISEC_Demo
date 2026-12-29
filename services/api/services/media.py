@@ -30,6 +30,8 @@ ALLOWED_MIME_BY_TYPE: dict[str, dict[str, str]] = {
         "audio/ogg": ".ogg",
         "audio/mp4": ".m4a",
         "audio/mpeg": ".mp3",
+        "audio/wav": ".wav",
+        "audio/x-wav": ".wav",
     },
 }
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

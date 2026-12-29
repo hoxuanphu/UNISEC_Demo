@@ -43,6 +43,12 @@ type ApiSubmissionRow = {
 
 const RESERVED_SUBMISSION_PROPERTIES = new Set(['dearVersion', 'dearObservation', 'dearSubmission']);
 
+/** Synchronized with `services/api/services/media.py` `ALLOWED_MIME_BY_TYPE`. */
+export const SUPPORTED_API_MEDIA_MIMES: Readonly<Record<'photo' | 'voice', ReadonlySet<string>>> = {
+  photo: new Set(['image/jpeg', 'image/png', 'image/webp']),
+  voice: new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/x-wav'])
+};
+
 function submissionRowToRecord(row: ApiSubmissionRow): GeometryRecord {
   const authorId = row.authorId ?? 'redacted';
   const extra = row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra) ? row.extra : {};
@@ -171,22 +177,40 @@ export function createApiFieldReportRepo(
   const uploadLocalMediaForItems = async (
     items: ReportOutboxItem[],
     activeSessionId: string
-  ): Promise<{ verifiedLocalIds: Set<string>; transientFailedLocalIds: Set<string> }> => {
+  ): Promise<{
+    verifiedLocalIds: Set<string>;
+    transientFailedLocalIds: Set<string>;
+    permanentRejectedLocalIds: Set<string>;
+  }> => {
     const verifiedLocalIds = new Set<string>();
     const transientFailedLocalIds = new Set<string>();
-    if (!mediaRepo) return { verifiedLocalIds, transientFailedLocalIds };
+    const permanentRejectedLocalIds = new Set<string>();
+    if (!mediaRepo) return { verifiedLocalIds, transientFailedLocalIds, permanentRejectedLocalIds };
 
-    const seen = new Set<string>();
+    // Hydrate in-memory cache from durable IndexedDB serverMediaIds so reloads never re-upload (BE-04-02).
+    for (const item of items) {
+      if (item.serverMediaIds) {
+        for (const [localId, serverId] of Object.entries(item.serverMediaIds)) {
+          if (localId && serverId) uploadedServerMediaIds.set(localId, serverId);
+        }
+      }
+    }
+
+    const attempted = new Set<string>();
     for (const item of items) {
       if (item.sessionId !== activeSessionId || item.status === 'stale-session') continue;
       const alreadyAttached = new Set(item.attachedMediaIds ?? []);
       for (const localId of item.mediaIds ?? []) {
-        if (seen.has(localId)) continue;
-        seen.add(localId);
-        if (alreadyAttached.has(localId) || uploadedServerMediaIds.has(localId)) {
+        const persistedServerId = item.serverMediaIds?.[localId] ?? uploadedServerMediaIds.get(localId);
+        if (alreadyAttached.has(localId) || persistedServerId) {
+          if (persistedServerId && item.serverMediaIds?.[localId] !== persistedServerId) {
+            await outbox.recordServerMediaId(item.id, localId, persistedServerId);
+          }
           verifiedLocalIds.add(localId);
           continue;
         }
+        if (attempted.has(localId)) continue;
+        attempted.add(localId);
         try {
           const meta = await mediaRepo.getMeta(localId);
           if (!meta || meta.verificationStatus === 'preview_only') continue;
@@ -195,23 +219,28 @@ export function createApiFieldReportRepo(
           const uploaded = await mediaRepo.uploadVerified(meta, blob);
           if (uploaded.status === 'verified') {
             uploadedServerMediaIds.set(localId, uploaded.mediaId);
+            await outbox.recordServerMediaId(item.id, localId, uploaded.mediaId);
             verifiedLocalIds.add(localId);
           } else if (uploaded.status === 'pending') {
             transientFailedLocalIds.add(localId);
+          } else if (uploaded.status === 'rejected') {
+            permanentRejectedLocalIds.add(localId);
           }
         } catch (error) {
-          // Permanent client rejections (400/403/413/422) stay deferred; transient network/5xx errors
-          // are flagged so the outbox scheduler retries with exponential backoff once connectivity recovers.
+          // Permanent client rejections (400/403/413/422) surface as non-retryable failures;
+          // transient network/5xx errors retry with exponential backoff once connectivity recovers.
           const permanentRejection =
             error instanceof ApiHttpError &&
             (error.status === 400 || error.status === 403 || error.status === 413 || error.status === 422);
-          if (!permanentRejection) {
+          if (permanentRejection) {
+            permanentRejectedLocalIds.add(localId);
+          } else {
             transientFailedLocalIds.add(localId);
           }
         }
       }
     }
-    return { verifiedLocalIds, transientFailedLocalIds };
+    return { verifiedLocalIds, transientFailedLocalIds, permanentRejectedLocalIds };
   };
 
   return {
@@ -259,7 +288,11 @@ export function createApiFieldReportRepo(
             void fetchSignals();
             if (eventStream && !unsubEvents) {
               unsubEvents = eventStream.subscribeEvents((event) => {
-                if (event.type === 'submission.created' || event.type === 'submission.reviewed') {
+                if (
+                  event.type === 'submission.created' ||
+                  event.type === 'submission.updated' ||
+                  event.type === 'submission.reviewed'
+                ) {
                   void fetchSignals();
                 }
               });
@@ -281,8 +314,20 @@ export function createApiFieldReportRepo(
       };
     },
 
-    enqueueReport: (item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult> =>
-      outbox.enqueue(item),
+    async enqueueReport(item: Omit<ReportOutboxItem, 'status' | 'attempts'>): Promise<QueuedMutationResult> {
+      if (mediaRepo && item.mediaIds?.length) {
+        for (const localId of item.mediaIds) {
+          const meta = await mediaRepo.getMeta(localId);
+          if (!meta || meta.verificationStatus === 'preview_only') continue;
+          const allowed = SUPPORTED_API_MEDIA_MIMES[meta.mediaType];
+          const normalizedMime = (meta.mime || '').split(';')[0].trim().toLowerCase();
+          if (!allowed || !allowed.has(normalizedMime)) {
+            return 'refused';
+          }
+        }
+      }
+      return outbox.enqueue(item);
+    },
 
     listOutbox: (incidentVersion: string, ownerId: string): Promise<ReportOutboxItem[]> =>
       outbox.list(incidentVersion, ownerId),
@@ -294,7 +339,7 @@ export function createApiFieldReportRepo(
       if (!incidentId) return { synced: [], deferred: [], failed: [] };
 
       const pendingItems = await outbox.list(incidentVersion, ownerId);
-      const { verifiedLocalIds, transientFailedLocalIds } = await uploadLocalMediaForItems(
+      const { verifiedLocalIds, transientFailedLocalIds, permanentRejectedLocalIds } = await uploadLocalMediaForItems(
         pendingItems,
         activeSessionId
       );
@@ -302,7 +347,7 @@ export function createApiFieldReportRepo(
       const transport: FieldReportTransport = {
         async send(payload) {
           const mappedMediaIds = payload.mediaIds
-            .map((id) => uploadedServerMediaIds.get(id) ?? id)
+            .map((id) => payload.serverMediaIds?.[id] ?? uploadedServerMediaIds.get(id) ?? id)
             .filter((id) => !!id);
           try {
             const response = await client.json<{ id?: string }>(
@@ -323,8 +368,8 @@ export function createApiFieldReportRepo(
             return { status: 'failed' };
           }
         },
-        async attachMedia({ serverId, mediaId, idempotencyKey }) {
-          const serverMediaId = uploadedServerMediaIds.get(mediaId) ?? mediaId;
+        async attachMedia({ serverId, mediaId, idempotencyKey, serverMediaIds }) {
+          const serverMediaId = serverMediaIds?.[mediaId] ?? uploadedServerMediaIds.get(mediaId) ?? mediaId;
           try {
             await client.json(`/api/v1/submissions/${encodeURIComponent(serverId)}/media`, {
               method: 'POST',
@@ -347,22 +392,32 @@ export function createApiFieldReportRepo(
         ...(mediaRepo ? { verifiedMediaIds: verifiedLocalIds, waitForMedia: true } : {}),
         allowMinimalSos: true
       });
-      if (transientFailedLocalIds.size > 0 && summary.deferred.length > 0) {
+      if ((transientFailedLocalIds.size > 0 || permanentRejectedLocalIds.size > 0) && summary.deferred.length > 0) {
         const itemsById = new Map(pendingItems.map((item) => [item.id, item]));
         const stillDeferred: string[] = [];
+        const rejectedIds: string[] = [];
         for (const id of summary.deferred) {
           const item = itemsById.get(id);
           const hasTransientMediaFailure =
             !!item &&
             item.sessionId === activeSessionId &&
             (item.mediaIds ?? []).some((localId) => transientFailedLocalIds.has(localId));
-          if (hasTransientMediaFailure) {
+          const hasPermanentMediaRejection =
+            !!item &&
+            item.sessionId === activeSessionId &&
+            (item.mediaIds ?? []).some((localId) => permanentRejectedLocalIds.has(localId));
+          if (hasPermanentMediaRejection) {
+            await outbox.markRejected(id, 'media-rejected');
+            rejectedIds.push(id);
+            stillDeferred.push(id);
+          } else if (hasTransientMediaFailure) {
             if (!summary.failed.includes(id)) summary.failed.push(id);
           } else {
             stillDeferred.push(id);
           }
         }
         summary.deferred = stillDeferred;
+        if (rejectedIds.length > 0) summary.rejected = rejectedIds;
       }
       if (summary.synced.length > 0) notifySignalRefresh();
       return summary;

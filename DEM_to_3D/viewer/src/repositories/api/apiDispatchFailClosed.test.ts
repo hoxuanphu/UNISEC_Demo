@@ -2798,4 +2798,290 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     await (repo.read as (signal?: AbortSignal) => Promise<unknown>)(controller.signal);
     expect(seenSignal).toBe(controller.signal);
   });
+
+  it('BE-04-02: outbox persists local->server mediaId mapping across page reloads so SOS retry reuses original server mediaId without 409 idempotency_mismatch', async () => {
+    const db = createMemoryDearDatabase();
+    const photoBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], { type: 'image/png' });
+
+    let uploadCalls = 0;
+    let savedPayloadKey: string | null = null;
+    let savedMediaIds: string[] | null = null;
+    let dropFirstPostResponse = true;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/presign')) {
+        uploadCalls += 1;
+        return new Response(
+          JSON.stringify({
+            mediaId: `med-srv-${uploadCalls}`,
+            uploadUrl: `/api/v1/media/upload/tok-${uploadCalls}`,
+            expiresAt: '2026-09-12T09:00:00Z'
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/api/v1/media/upload/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/complete')) {
+        const mediaId = url.split('/media/')[1].split('/complete')[0];
+        return new Response(
+          JSON.stringify({
+            mediaId,
+            verificationStatus: 'verified',
+            byteLength: photoBlob.size,
+            sha256: 'a'.repeat(64)
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/submissions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { idempotencyKey: string; mediaIds: string[] };
+        if (savedPayloadKey === null) {
+          savedPayloadKey = body.idempotencyKey;
+          savedMediaIds = body.mediaIds;
+          if (dropFirstPostResponse) {
+            dropFirstPostResponse = false;
+            throw new TypeError('Network dropped after server committed');
+          }
+          return new Response(JSON.stringify({ id: 'sub-1' }), { status: 201 });
+        }
+        if (
+          body.idempotencyKey === savedPayloadKey &&
+          JSON.stringify(body.mediaIds) === JSON.stringify(savedMediaIds)
+        ) {
+          return new Response(JSON.stringify({ id: 'sub-1' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ code: 'idempotency_mismatch', detail: 'Mismatch' }), { status: 409 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo1 = createApiMediaRepo(client, () => 'inc-1', db);
+    await mediaRepo1.putBlob(
+      {
+        id: 'local-photo-1',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: photoBlob.size,
+        originalSha256: 'a'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      photoBlob
+    );
+    const reports1 = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo: mediaRepo1 });
+
+    const sosRecord: GeometryRecord = {
+      id: 'sos-1',
+      name: 'SOS',
+      role: 'reference',
+      visible: true,
+      source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+        properties: {
+          dearObservation: {
+            schema: 'field-observation/v1',
+            kind: 'help',
+            note: 'Need help',
+            observedAt: '2026-09-12T08:00:00Z'
+          },
+          dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+        }
+      }
+    };
+
+    expect(
+      await reports1.enqueueReport({
+        id: 'out-sos-1',
+        idempotencyKey: 'idem-sos-reload-1',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        sessionId: 'sess-1',
+        createdAt: '2026-09-12T08:00:00Z',
+        record: sosRecord,
+        mediaIds: ['local-photo-1']
+      })
+    ).toBe('queued');
+
+    // Attempt 1: uploads photo -> med-srv-1, POST commits on server, network drops response
+    const first = await reports1.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(first.failed).toEqual(['out-sos-1']);
+    expect(uploadCalls).toBe(1);
+
+    // Simulate full page reload: brand-new repo instances sharing only IndexedDB (`db`)
+    const mediaRepo2 = createApiMediaRepo(client, () => 'inc-1', db);
+    const reports2 = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo: mediaRepo2 });
+
+    // Attempt 2 after reload: MUST reuse persisted med-srv-1 without re-uploading and get 200 idempotent sync!
+    const second = await reports2.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(uploadCalls).toBe(1);
+    expect(second.synced).toEqual(['out-sos-1']);
+    expect(second.failed).toEqual([]);
+  });
+
+  it('BE-04-01 & BE-04-03: signalsStore refreshes on submission.updated SSE and permanent 422 media rejection surfaces as failed', async () => {
+    const eventListeners = new Set<(event: RealtimeEvent) => void>();
+    const streamStub: ApiEventStream = {
+      status: () => 'online',
+      cursor: () => 0,
+      lastSyncedAt: () => Date.now(),
+      start: () => {},
+      stop: () => {},
+      reset: () => {},
+      restart: () => {},
+      subscribeStatus: () => () => {},
+      subscribeEvents: (fn) => {
+        eventListeners.add(fn);
+        return () => {
+          eventListeners.delete(fn);
+        };
+      }
+    };
+
+    let fetchCount = 0;
+    const db = createMemoryDearDatabase();
+    const badBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/flac' });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/presign')) {
+        return new Response(JSON.stringify({ detail: 'Unsupported MIME' }), { status: 422 });
+      }
+      if (url.includes('/submissions')) {
+        fetchCount += 1;
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    await mediaRepo.putBlob(
+      {
+        id: 'bad-audio-1',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'voice',
+        mime: 'audio/flac',
+        byteLength: badBlob.size,
+        originalSha256: 'b'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      badBlob
+    );
+    const reports = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo, eventStream: streamStub });
+
+    const signals = reports.signalsStore('v1', (t) => JSON.parse(t));
+    const unsub = signals.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 15));
+    expect(fetchCount).toBe(1);
+
+    // Emit submission.updated SSE -> must trigger refresh!
+    for (const fn of eventListeners) {
+      fn({
+        id: '2',
+        cursor: 2,
+        type: 'submission.updated',
+        data: { submissionId: 'sub-1', version: 2 },
+        receivedAt: Date.now()
+      });
+    }
+    await new Promise((r) => setTimeout(r, 15));
+    expect(fetchCount).toBe(2);
+
+    // Unsupported MIME (audio/flac) is refused BEFORE entering the outbox!
+    const badMimeEnqueue = await reports.enqueueReport({
+      id: 'out-bad-audio',
+      idempotencyKey: 'idem-bad-audio',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      record: {
+        id: 'rep-bad-audio',
+        name: 'Voice note',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'survey',
+              note: 'Audio',
+              observedAt: '2026-09-12T08:00:00Z'
+            },
+            dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+          }
+        }
+      },
+      mediaIds: ['bad-audio-1']
+    });
+    expect(badMimeEnqueue).toBe('refused');
+
+    // Supported WAV MIME enters outbox; if backend still rejects 422, surfaces in rejected & marks outbox failed without infinite retry
+    const wavBlob = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46])], { type: 'audio/wav' });
+    await mediaRepo.putBlob(
+      {
+        id: 'wav-audio-1',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'voice',
+        mime: 'audio/wav',
+        byteLength: wavBlob.size,
+        originalSha256: 'c'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      wavBlob
+    );
+    expect(
+      await reports.enqueueReport({
+        id: 'out-wav-audio',
+        idempotencyKey: 'idem-wav-audio',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        sessionId: 'sess-1',
+        createdAt: '2026-09-12T08:00:00Z',
+        record: {
+          id: 'rep-wav-audio',
+          name: 'WAV note',
+          role: 'reference',
+          visible: true,
+          source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+          feature: {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+            properties: {
+              dearObservation: {
+                schema: 'field-observation/v1',
+                kind: 'survey',
+                note: 'WAV',
+                observedAt: '2026-09-12T08:00:00Z'
+              },
+              dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+            }
+          }
+        },
+        mediaIds: ['wav-audio-1']
+      })
+    ).toBe('queued');
+    const res = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(res.rejected).toContain('out-wav-audio');
+    expect(res.failed).toEqual([]);
+    expect(computeOutboxRetryDelayMs(res)).toBeNull();
+    const listed = await reports.listOutbox('v1', 'usr-res');
+    expect(listed.find((i) => i.id === 'out-wav-audio')?.lastError).toBe('media-rejected');
+    unsub();
+  });
 });

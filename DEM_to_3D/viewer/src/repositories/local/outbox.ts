@@ -18,6 +18,7 @@ export type FieldReportSendPayload = {
   sessionId: string;
   record: GeometryRecord;
   mediaIds: string[];
+  serverMediaIds?: Record<string, string>;
 };
 
 export type FieldReportSendResponse = {
@@ -27,7 +28,12 @@ export type FieldReportSendResponse = {
 
 export interface FieldReportTransport {
   send(payload: FieldReportSendPayload): Promise<FieldReportSendResponse>;
-  attachMedia?(payload: { serverId: string; mediaId: string; idempotencyKey: string }): Promise<SaveResult>;
+  attachMedia?(payload: {
+    serverId: string;
+    mediaId: string;
+    idempotencyKey: string;
+    serverMediaIds?: Record<string, string>;
+  }): Promise<SaveResult>;
 }
 
 export type LocalOutboxOptions = {
@@ -51,6 +57,8 @@ export interface LocalReportOutbox {
   discard(id: string): Promise<SaveResult>;
   discardStale(expected: ReportOutboxItem, activeSession: () => string): Promise<SaveResult>;
   reconcileStale(id: string, activeSessionId: string): Promise<SaveResult>;
+  recordServerMediaId(itemId: string, localMediaId: string, serverMediaId: string): Promise<void>;
+  markRejected(itemId: string, reason: string): Promise<void>;
   flush(
     incidentVersion: string,
     ownerId: string,
@@ -206,6 +214,35 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
       }
     },
 
+    async recordServerMediaId(itemId, localMediaId, serverMediaId) {
+      if (!itemId || !localMediaId || !serverMediaId) return;
+      await db.transaction(['outbox'], 'readwrite', async (tx) => {
+        const current = await tx.store('outbox').get<OutboxStoredRow>(itemId);
+        if (!current) return;
+        const nextMap = { ...(current.serverMediaIds ?? {}), [localMediaId]: serverMediaId };
+        await tx.store('outbox').put({
+          ...current,
+          serverMediaIds: nextMap
+        } as unknown as Record<string, unknown>);
+      });
+    },
+
+    async markRejected(itemId, reason) {
+      if (!itemId) return;
+      await db.transaction(['outbox'], 'readwrite', async (tx) => {
+        const current = await tx.store('outbox').get<OutboxStoredRow>(itemId);
+        if (!current) return;
+        await tx.store('outbox').put({
+          ...current,
+          status: 'failed',
+          lastError: reason,
+          leaseOwner: undefined,
+          leaseExpiresAt: undefined
+        } as unknown as Record<string, unknown>);
+      });
+      broadcastOutboxSync();
+    },
+
     async flush(incidentVersion, ownerId, activeSessionId, transport, flushOptions = {}) {
       const summary: OutboxFlushSummary = { synced: [], deferred: [], failed: [] };
       const resolveSession = () => (typeof activeSessionId === 'function' ? activeSessionId() : activeSessionId);
@@ -334,7 +371,8 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               const res = await transport.attachMedia({
                 serverId: claimedRow.serverId,
                 mediaId,
-                idempotencyKey: `${claimedRow.idempotencyKey}:media:${mediaId}`
+                idempotencyKey: `${claimedRow.idempotencyKey}:media:${mediaId}`,
+                serverMediaIds: claimedRow.serverMediaIds
               });
               if (res === 'saved') alreadyAttached.add(mediaId);
               else failedAttach = true;
@@ -414,6 +452,21 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           continue;
         }
 
+        // Freeze the exact mediaIds bound to this idempotencyKey in IndexedDB BEFORE the first POST
+        // so retries after dropped responses or page reloads replay the exact same payload hash (BE-04-02).
+        const submissionMediaIds =
+          claimedRow.sentMediaIds !== undefined ? [...claimedRow.sentMediaIds] : [...verifiedIds];
+        if (claimedRow.sentMediaIds === undefined) {
+          await db.transaction(['outbox'], 'readwrite', async (tx) => {
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+            if (!current || current.leaseOwner !== leaseToken) return;
+            await tx.store('outbox').put({
+              ...current,
+              sentMediaIds: submissionMediaIds
+            } as unknown as Record<string, unknown>);
+          });
+        }
+
         try {
           const response = await transport.send({
             idempotencyKey: claimedRow.idempotencyKey,
@@ -421,10 +474,11 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
             ownerId: claimedRow.ownerId,
             sessionId: claimedRow.sessionId,
             record: claimedRow.record,
-            mediaIds: verifiedIds
+            mediaIds: submissionMediaIds,
+            serverMediaIds: claimedRow.serverMediaIds
           });
           if (response.status === 'saved') {
-            const unattached = allMediaIds.filter((id) => !verifiedIds.includes(id));
+            const unattached = allMediaIds.filter((id) => !submissionMediaIds.includes(id));
             if (unattached.length > 0 && response.serverId && transport.attachMedia) {
               await db.transaction(['outbox'], 'readwrite', async (tx) => {
                 const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
@@ -433,7 +487,7 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
                   ...current,
                   status: 'media-pending',
                   serverId: response.serverId,
-                  attachedMediaIds: verifiedIds,
+                  attachedMediaIds: submissionMediaIds,
                   leaseOwner: undefined,
                   leaseExpiresAt: undefined
                 } as unknown as Record<string, unknown>);

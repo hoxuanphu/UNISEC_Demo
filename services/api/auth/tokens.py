@@ -9,6 +9,7 @@ from uuid import uuid4
 import jwt
 
 from services.api.config import ApiSettings
+from services.api.storage.base import ValidationError
 
 _JWT_ALGORITHM = "HS256"
 _REQUIRED_ACCESS_CLAIMS = ["sub", "exp", "iat", "jti", "type"]
@@ -23,7 +24,7 @@ def utc_now() -> datetime:
 
 
 def format_utc(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def parse_utc(raw: str) -> datetime:
@@ -31,6 +32,20 @@ def parse_utc(raw: str) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def normalize_utc_iso(raw: Any, field: str = "timestamp") -> str:
+    """Parse an ISO-8601 timestamp with explicit timezone offset and return fixed-precision UTC."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw.strip()) > 64:
+        raise ValidationError(f"{field} must be a non-empty ISO-8601 timestamp string up to 64 characters")
+    cleaned = raw.strip()
+    try:
+        dt = datetime.fromisoformat(cleaned[:-1] + "+00:00" if cleaned.endswith(("Z", "z")) else cleaned)
+    except ValueError as exc:
+        raise ValidationError(f"{field} must be a valid ISO-8601 timestamp: {raw!r}") from exc
+    if dt.tzinfo is None:
+        raise ValidationError(f"{field} must include an explicit timezone offset (e.g. 'Z' or '+07:00')")
+    return format_utc(dt)
 
 
 def create_access_token(

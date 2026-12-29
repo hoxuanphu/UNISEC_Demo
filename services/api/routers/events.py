@@ -52,37 +52,47 @@ async def stream_incident_events(
 
     async def _event_stream() -> AsyncIterator[str]:
         if once:
-            try:
-                missed, _ = await asyncio.to_thread(
-                    outbox_broker.drain_after_cursor,
-                    storage,
-                    incident_id,
-                    start_cursor,
-                    user,
-                )
-            except (ForbiddenError, NotFoundError):
-                return
-            for evt in missed:
-                yield evt.to_sse()
-            return
-
-        # Register wake subscription synchronously BEFORE initial DB replay so commits
-        # racing with replay are never lost, and drain strictly in DB cursor order.
-        with outbox_broker.open_subscription(incident_id) as sub:
-            last_sent_cursor = start_cursor
+            cursor = start_cursor
             while True:
                 try:
-                    batch, last_sent_cursor = await asyncio.to_thread(
+                    missed, next_cursor = await asyncio.to_thread(
                         outbox_broker.drain_after_cursor,
                         storage,
                         incident_id,
-                        last_sent_cursor,
+                        cursor,
                         user,
                     )
                 except (ForbiddenError, NotFoundError):
-                    break
-                for evt in batch:
+                    return
+                for evt in missed:
                     yield evt.to_sse()
+                if next_cursor <= cursor:
+                    return
+                cursor = next_cursor
+
+        # Register wake subscription synchronously BEFORE initial DB replay so commits
+        # racing with replay are never lost, and drain strictly in bounded DB cursor batches.
+        with outbox_broker.open_subscription(incident_id) as sub:
+            last_sent_cursor = start_cursor
+            while True:
+                while True:
+                    try:
+                        batch, next_cursor = await asyncio.to_thread(
+                            outbox_broker.drain_after_cursor,
+                            storage,
+                            incident_id,
+                            last_sent_cursor,
+                            user,
+                        )
+                    except (ForbiddenError, NotFoundError):
+                        return
+                    for evt in batch:
+                        yield evt.to_sse()
+                    if next_cursor <= last_sent_cursor:
+                        break
+                    last_sent_cursor = next_cursor
+                    if await request.is_disconnected():
+                        return
                 if await request.is_disconnected():
                     break
                 try:

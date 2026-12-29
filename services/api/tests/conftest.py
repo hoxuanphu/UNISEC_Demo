@@ -224,6 +224,26 @@ def seeded_accounts(
                 ],
             }
         ]
+        safe_return_options = [
+            {
+                "mode": "vehicle",
+                "isPrimary": True,
+                "direction": "return",
+                "routeGeom": {
+                    "type": "LineString",
+                    "coordinates": [[104.043, 21.744], [104.040, 21.744], [104.040, 21.740]],
+                },
+                "legs": [
+                    {
+                        "sequenceNo": 0,
+                        "kind": "road",
+                        "roadId": "road-alt",
+                        "fromIndex": 0,
+                        "toIndex": 2,
+                    }
+                ],
+            }
+        ]
 
         def valid_dispatch_payload(
             idempotency_key: str,
@@ -274,6 +294,7 @@ def seeded_accounts(
             "base_id": "base-1",
             "valid_dispatch_payload": valid_dispatch_payload,
             "safe_alternate_options": safe_alternate_options,
+            "safe_return_options": safe_return_options,
         }
         for key, user_id, email, full_name, is_admin, inc_id, role in accounts_spec:
             tx.execute(

@@ -941,6 +941,13 @@ def test_terrain_leg_metrics_persisted_per_leg_in_dispatch_orders(
                 ne[1],
             ),
         )
+        tx.execute(
+            """
+            INSERT INTO revision_assets (revision_id, asset_id, content_hash)
+            VALUES (?, 'eo-dem-ridge', ?), (?, 'eo-grid-ridge', ?)
+            """,
+            (seeded_accounts["revision_id"], meta_obj.sha256, seeded_accounts["revision_id"], grid_obj.sha256),
+        )
 
     p_start = list(project_to_wgs84(min_x + 2.0, cy, "EPSG:32648"))
     p_peak = list(project_to_wgs84(min_x + 20.0, cy, "EPSG:32648"))
@@ -1014,3 +1021,111 @@ def test_terrain_leg_metrics_persisted_per_leg_in_dispatch_orders(
     assert tm["maxGrade"] == pytest.approx(0.2, rel=0.05)
     assert tm["maxSlopeDeg"] == pytest.approx(11.31, abs=0.2)
     assert tm["hazardLengthM"] == 0.0
+
+
+def test_be_05_01_road_assessment_normalizes_timezone_to_utc(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-05-01: road assessments with +07:00 vs Z timestamps select the chronologically newest UTC state."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    # 10:00+07:00 == 03:00Z (older), 04:00Z == 04:00Z (newer, blocked!)
+    r_open = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={
+            "roadId": "road-main",
+            "status": "open",
+            "vehiclePassable": "4x4",
+            "observedAt": "2026-09-13T10:00:00+07:00",
+            "note": "Earlier open reported in +07:00",
+        },
+    )
+    assert r_open.status_code == 201, r_open.text
+    assert r_open.json()["observedAt"].endswith("Z")
+    assert r_open.json()["observedAt"].startswith("2026-09-13T03:00:00")
+
+    r_blocked = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={
+            "roadId": "road-main",
+            "status": "blocked",
+            "vehiclePassable": "none",
+            "observedAt": "2026-09-13T04:00:00Z",
+            "note": "Later blockage reported in UTC",
+        },
+    )
+    assert r_blocked.status_code == 201, r_blocked.text
+    hr = r_blocked.json()["hazardRevision"]
+
+    # Dispatch over road-main MUST be rejected (blocked at 04:00Z is newer than open at 03:00Z!)
+    disp = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("be-05-01-blocked-tz", expected_hazard_revision=hr),
+    )
+    assert disp.status_code == 409, disp.text
+    assert disp.json()["code"] == "unsafe_route"
+
+
+def test_be_05_02_rejects_degenerate_and_self_intersecting_landslide_polygons_fail_closed(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """BE-05-02: zero-area, duplicate-vertex, or self-intersecting landslide polygons are rejected on write and fail closed in safety validation."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    # 1. Degenerate polygon with 4 identical vertices -> HTTP 422 on API create
+    degenerate = {
+        "type": "Polygon",
+        "coordinates": [[[104.041, 21.740], [104.041, 21.740], [104.041, 21.740], [104.041, 21.740]]],
+    }
+    res_deg = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={
+            "name": "Degenerate slide",
+            "state": "occurred",
+            "part": "source",
+            "reviewStatus": "reviewed",
+            "geom": degenerate,
+        },
+    )
+    assert res_deg.status_code == 422, res_deg.text
+
+    # 2. Self-intersecting bow-tie polygon -> HTTP 422 on API create
+    bowtie = {
+        "type": "Polygon",
+        "coordinates": [
+            [[104.041, 21.740], [104.042, 21.741], [104.042, 21.740], [104.041, 21.741], [104.041, 21.740]]
+        ],
+    }
+    res_bow = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={
+            "name": "Bowtie slide",
+            "state": "occurred",
+            "part": "source",
+            "reviewStatus": "reviewed",
+            "geom": bowtie,
+        },
+    )
+    assert res_bow.status_code == 422, res_bow.text
+
+    # 3. Even if a degenerate polygon already exists in stored data, validate_dispatch_option MUST fail closed!
+    val = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[[104.040, 21.740], [104.043, 21.740]],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy={"reportedLandslideBufferM": 55.0, "maxSafeDemSlopeDeg": 30.0},
+        road_statuses={"road-main": {"status": "open", "vehiclePassable": "4x4"}},
+        landslide_polygons=[{"geom": degenerate}],
+        grid=None,
+    )
+    assert val.ok is False, val
