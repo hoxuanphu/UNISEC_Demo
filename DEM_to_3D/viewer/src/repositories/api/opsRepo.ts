@@ -248,7 +248,9 @@ export function mapGuidanceRow(row: ApiGuidanceRow, crs: string = dataCrs): Resi
 
 function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
   const status = WORK_STATUS_FROM_API[row.status] ?? 'pending';
-  const note = row.note?.trim() ?? '';
+  // Clamp note/owner defensively so legacy rows stored before the 1000/100-char API limit
+  // never cause `restoreWork()` to reject the entire incident history.
+  const rawNote = (row.note?.trim() ?? '').slice(0, 1000);
   const signature = row.signature?.trim() || row.taskKey;
   const objectId = row.objectId?.trim() || row.taskKey;
   const title: [string, string] =
@@ -260,7 +262,10 @@ function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
     row.title[1].trim()
       ? [row.title[0], row.title[1]]
       : [row.taskKey, row.taskKey];
-  const owner = row.ownerName?.trim() || row.ownerId?.trim() || (status !== 'pending' ? 'coordinator' : '');
+  const owner = (row.ownerName?.trim() || row.ownerId?.trim() || (status !== 'pending' ? 'coordinator' : '')).slice(
+    0,
+    100
+  );
   return {
     id: row.id,
     taskId: row.taskKey,
@@ -268,10 +273,25 @@ function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
     title,
     objectId,
     status,
-    note: note || (status === 'done' || status === 'blocked' ? '-' : ''),
+    note: rawNote || (status === 'done' || status === 'blocked' ? '-' : ''),
     owner,
     at: row.createdAt
   };
+}
+
+/**
+ * Merge latest-per-task rows into a recent work-event window without exceeding 500 entries,
+ * ensuring older completed tasks evicted from the 500-event tail remain visible to `workState()`.
+ */
+function mergeLatestIntoWindow(recent: ApiWorkEventRow[], latest: ApiWorkEventRow[], limit = 500): ApiWorkEventRow[] {
+  const orderedRecent = normalizeWorkRowsChronological(recent);
+  if (!latest.length) return orderedRecent.slice(-limit);
+  const orderedLatest = normalizeWorkRowsChronological(latest);
+  const pinnedById = new Map<string, ApiWorkEventRow>();
+  for (const row of orderedLatest.slice(-limit)) pinnedById.set(row.id, row);
+  const remainingSlots = Math.max(0, limit - pinnedById.size);
+  const extraRecent = orderedRecent.filter((row) => !pinnedById.has(row.id)).slice(-remainingSlots);
+  return normalizeWorkRowsChronological([...pinnedById.values(), ...extraRecent]).slice(-limit);
 }
 
 /**
@@ -572,13 +592,26 @@ export function createApiOpsRepo(
       const localController = new AbortController();
       controller = localController;
       try {
-        const res = await client.json<{ items?: ApiWorkEventRow[] }>(
+        const res = await client.json<{ items?: ApiWorkEventRow[]; total?: number }>(
           `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events?limit=500`,
           { signal: localController.signal }
         );
         if (reqEpoch !== epoch || localController.signal.aborted) return;
         const rows = Array.isArray(res?.items) ? res.items : [];
-        const ordered = normalizeWorkRowsChronological(rows).slice(-500);
+        let latestRows: ApiWorkEventRow[] = [];
+        if (typeof res?.total === 'number' && res.total > rows.length) {
+          try {
+            const latestRes = await client.json<{ items?: ApiWorkEventRow[] }>(
+              `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events/latest`,
+              { signal: localController.signal }
+            );
+            if (reqEpoch !== epoch || localController.signal.aborted) return;
+            latestRows = Array.isArray(latestRes?.items) ? latestRes.items : [];
+          } catch {
+            /* Best-effort: keep recent 500 window if /latest is unavailable on older server. */
+          }
+        }
+        const ordered = mergeLatestIntoWindow(rows, latestRows, 500);
         const mapped = ordered.map(mapWorkRow);
         emit({ value: decode(JSON.stringify(mapped)), error: false });
       } catch {

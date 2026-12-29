@@ -1189,3 +1189,84 @@ def test_work_events_persist_signature_chronological_order_and_pagination(
     assert len(sub.json()["items"]) == 10
     assert sub.json()["total"] == 506
     assert sub.json()["limit"] == 10 and sub.json()["offset"] == 5
+
+    # BE-02: keyset cursor pagination walks backwards without duplicates and /latest keeps task #1 ('hazard:H1')
+    p1 = api_client.get(f"/api/v1/incidents/{inc_id}/work-events?limit=20", headers=coord_h).json()
+    assert len(p1["items"]) == 20 and p1["nextCursor"] is not None
+    p2 = api_client.get(
+        f"/api/v1/incidents/{inc_id}/work-events?limit=20&beforeCursor={p1['nextCursor']}",
+        headers=coord_h,
+    ).json()
+    assert len(p2["items"]) == 20
+    assert {r["id"] for r in p1["items"]}.isdisjoint({r["id"] for r in p2["items"]})
+
+    latest_resp = api_client.get(f"/api/v1/incidents/{inc_id}/work-events/latest", headers=coord_h)
+    assert latest_resp.status_code == 200
+    latest_by_task = {r["taskKey"]: r for r in latest_resp.json()["items"]}
+    assert latest_by_task["hazard:H1"]["status"] == "done"
+    assert latest_by_task["hazard:H1"]["signature"] == sig
+    assert latest_by_task["bulk:final"]["status"] == "done"
+    assert api_client.get(f"/api/v1/incidents/{inc_id}/work-events/latest", headers=seeded_accounts["resident"]["headers"]).status_code == 403
+
+
+def test_work_events_enforce_note_length_owner_length_and_required_note_for_done_or_deferred(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    # BE-03: note > 1000 chars rejected (422); exactly 1000 chars accepted (201)
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={"taskKey": "task-len", "status": "open", "note": "x" * 1001},
+        ).status_code
+        == 422
+    )
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={"taskKey": "task-len", "status": "open", "note": "x" * 1000, "ownerName": "o" * 100},
+        ).status_code
+        == 201
+    )
+    # ownerName > 100 chars rejected (422)
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={"taskKey": "task-len", "status": "open", "note": "ok", "ownerName": "o" * 101},
+        ).status_code
+        == 422
+    )
+
+    # BE-04: done and deferred require non-empty note (missing or whitespace -> 422)
+    for bad_status in ("done", "deferred"):
+        assert (
+            api_client.post(
+                f"/api/v1/incidents/{inc_id}/work-events",
+                headers=coord_h,
+                json={"taskKey": "task-req", "status": bad_status},
+            ).status_code
+            == 422
+        )
+        assert (
+            api_client.post(
+                f"/api/v1/incidents/{inc_id}/work-events",
+                headers=coord_h,
+                json={"taskKey": "task-req", "status": bad_status, "note": "   "},
+            ).status_code
+            == 422
+        )
+    # open and in-progress still allow omitted note
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={"taskKey": "task-open", "status": "open"},
+        ).status_code
+        == 201
+    )

@@ -2514,4 +2514,69 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(permRes.deferred).toContain('rep-bad-1');
     expect(computeOutboxRetryDelayMs(permRes)).toBeNull();
   });
+
+  it('BE-02 & BE-03: opsRepo.work clamps legacy >1000-char notes and preserves older task completion via /work-events/latest when total > 500', async () => {
+    const oldTask: ResponseWork = {
+      id: 'task:old-done',
+      signature: 'sig:old-done',
+      title: ['Nhiệm vụ cũ', 'Old task'],
+      action: ['Kiểm tra', 'Check'],
+      subject: ['Điểm cũ', 'Old site'],
+      completion: ['Xong', 'Done'],
+      reason: ['Cũ', 'Old'],
+      objectId: 'task:old-done',
+      priority: 1,
+      kind: 'access'
+    };
+    const recent500 = Array.from({ length: 500 }, (_, i) => ({
+      id: `we-recent-${i}`,
+      incidentId: 'inc-1',
+      taskKey: `other:${i % 20}`,
+      status: 'done',
+      note: i === 0 ? 'n'.repeat(1500) : `note-${i}`,
+      ownerId: 'u1',
+      ownerName: i === 0 ? 'o'.repeat(140) : 'Coord',
+      signature: `sig:${i % 20}`,
+      objectId: `other:${i % 20}`,
+      title: ['T', 'T'],
+      createdAt: `2026-09-12T01:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`
+    }));
+    const oldDoneRow = {
+      id: 'we-old-1',
+      incidentId: 'inc-1',
+      taskKey: oldTask.id,
+      status: 'done',
+      note: 'Completed long ago',
+      ownerId: 'u1',
+      ownerName: 'Coord Old',
+      signature: oldTask.signature,
+      objectId: oldTask.objectId,
+      title: oldTask.title,
+      createdAt: '2026-09-12T00:00:01Z'
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/work-events/latest')) {
+        return new Response(JSON.stringify({ items: [oldDoneRow, recent500[499]], totalTasks: 2 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ items: recent500, total: 505, limit: 500, offset: 0 }), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const store = ops.work('v1', (t) => restoreWork(JSON.parse(t)));
+    const unsub = store.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 25));
+
+    // Legacy 1500-char note & 140-char owner did not crash restoreWork (error === false)
+    expect(store.snapshot().error).toBe(false);
+    expect(store.snapshot().value.length).toBeLessThanOrEqual(500);
+    // Older completed task evicted from latest-500 window is preserved via /work-events/latest merge!
+    const st = workState(oldTask, store.snapshot().value);
+    expect(st.status).toBe('done');
+    expect(st.changed).toBe(false);
+    expect(st.owner).toBe('Coord Old');
+    unsub();
+  });
 });

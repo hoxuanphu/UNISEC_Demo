@@ -199,6 +199,7 @@ def list_work_events(
     incident_id: str,
     limit: int = Query(default=500, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    beforeCursor: int | None = Query(default=None, ge=1),
     actor: Actor = Depends(get_current_actor),
     service: DispatchService = Depends(_service),
 ) -> dict[str, Any]:
@@ -207,7 +208,17 @@ def list_work_events(
         actor=actor,
         limit=limit,
         offset=offset,
+        before_cursor=beforeCursor,
     )
+
+
+@router.get("/incidents/{incident_id}/work-events/latest")
+def list_latest_work_events(
+    incident_id: str,
+    actor: Actor = Depends(get_current_actor),
+    service: DispatchService = Depends(_service),
+) -> dict[str, Any]:
+    return service.list_latest_work_events(incident_id=incident_id, actor=actor)
 
 
 @router.post("/incidents/{incident_id}/work-events", status_code=status.HTTP_201_CREATED)

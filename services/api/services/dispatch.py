@@ -40,6 +40,9 @@ _VALID_PHASES = frozenset(
 _OCCUPYING_STATUSES = ("active", "suspended", "returning", "recalling")
 _CLOSED_STATUSES = frozenset({"completed", "declined", "cancelled"})
 _VALID_WORK_STATUSES = frozenset({"open", "in-progress", "done", "deferred"})
+_WORK_STATUSES_REQUIRING_NOTE = frozenset({"done", "deferred"})
+_MAX_WORK_NOTE_CHARS = 1000
+_MAX_WORK_OWNER_NAME_CHARS = 100
 _DATA_BASE64_RE = re.compile(r"data:[^,\s]*;base64,", re.IGNORECASE)
 _MAX_TEXT_CHARS = 2000
 
@@ -1739,6 +1742,29 @@ class DispatchService:
         self._notify(emitted)
         return updated
 
+    @staticmethod
+    def _serialize_work_row(r: Any) -> dict[str, Any]:
+        parsed_title = _safe_json_loads(r["title_i18n"], None) if r["title_i18n"] else None
+        if not (
+            isinstance(parsed_title, list)
+            and len(parsed_title) == 2
+            and all(isinstance(part, str) for part in parsed_title)
+        ):
+            parsed_title = None
+        return {
+            "id": r["id"],
+            "incidentId": r["incident_id"],
+            "taskKey": r["task_key"],
+            "status": r["status"],
+            "note": r["note"],
+            "ownerId": r["owner_id"],
+            "createdAt": r["created_at"],
+            "signature": r["signature"],
+            "objectId": r["object_id"],
+            "title": parsed_title,
+            "ownerName": r["owner_name"],
+        }
+
     def list_work_events_page(
         self,
         *,
@@ -1746,11 +1772,16 @@ class DispatchService:
         actor: Actor | IncidentActor,
         limit: int = 500,
         offset: int = 0,
+        before_cursor: int | None = None,
     ) -> dict[str, Any]:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 500:
             raise ValidationError("limit must be an integer between 1 and 500")
         if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise ValidationError("offset must be a non-negative integer")
+        if before_cursor is not None and (
+            isinstance(before_cursor, bool) or not isinstance(before_cursor, int) or before_cursor < 1
+        ):
+            raise ValidationError("beforeCursor must be a positive integer")
         user = _unwrap_actor(actor)
         with self._storage.read() as tx:
             inc_actor = resolve_incident_actor(tx, user, incident_id)
@@ -1765,49 +1796,101 @@ class DispatchService:
                 (incident_id,),
             )
             total = int(total_row["cnt"]) if total_row is not None else 0
-            # Select the latest `limit` rows (offset from newest), then order ascending chronologically
-            # so consumers iterating in chronological order or reversing for latest always see the newest state last.
-            rows = tx.fetchall(
-                """
-                SELECT id, incident_id, task_key, status, note, owner_id, created_at,
-                       signature, object_id, title_i18n, owner_name
-                FROM (
+            # Fetch limit + 1 rows newest-first using composite (created_at, rowid) keyset
+            # matching ORDER BY created_at DESC, rowid DESC so out-of-order timestamps never overlap across pages.
+            if before_cursor is not None:
+                cursor_row = tx.fetchone(
+                    "SELECT created_at, rowid AS _ord FROM response_work_events WHERE incident_id = ? AND rowid = ?",
+                    (incident_id, before_cursor),
+                )
+                if cursor_row is not None:
+                    c_at = cursor_row["created_at"]
+                    c_ord = int(cursor_row["_ord"])
+                    desc_rows = tx.fetchall(
+                        """
+                        SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                               signature, object_id, title_i18n, owner_name, rowid AS _ord
+                        FROM response_work_events
+                        WHERE incident_id = ?
+                          AND (created_at < ? OR (created_at = ? AND rowid < ?))
+                        ORDER BY created_at DESC, rowid DESC
+                        LIMIT ? OFFSET ?
+                        """,
+                        (incident_id, c_at, c_at, c_ord, limit + 1, offset),
+                    )
+                else:
+                    desc_rows = tx.fetchall(
+                        """
+                        SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                               signature, object_id, title_i18n, owner_name, rowid AS _ord
+                        FROM response_work_events
+                        WHERE incident_id = ? AND rowid < ?
+                        ORDER BY created_at DESC, rowid DESC
+                        LIMIT ? OFFSET ?
+                        """,
+                        (incident_id, before_cursor, limit + 1, offset),
+                    )
+            else:
+                desc_rows = tx.fetchall(
+                    """
                     SELECT id, incident_id, task_key, status, note, owner_id, created_at,
                            signature, object_id, title_i18n, owner_name, rowid AS _ord
                     FROM response_work_events
                     WHERE incident_id = ?
                     ORDER BY created_at DESC, rowid DESC
                     LIMIT ? OFFSET ?
+                    """,
+                    (incident_id, limit + 1, offset),
                 )
+        has_more = len(desc_rows) > limit
+        page_desc = desc_rows[:limit]
+        next_cursor = int(page_desc[-1]["_ord"]) if (has_more and page_desc) else None
+        rows = list(reversed(page_desc))
+        items = [self._serialize_work_row(r) for r in rows]
+        return {
+            "items": items,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "nextCursor": next_cursor,
+        }
+
+    def list_latest_work_events(
+        self,
+        *,
+        incident_id: str,
+        actor: Actor | IncidentActor,
+    ) -> dict[str, Any]:
+        user = _unwrap_actor(actor)
+        with self._storage.read() as tx:
+            inc_actor = resolve_incident_actor(tx, user, incident_id)
+            if not (
+                inc_actor.has_permission("work_event:read")
+                or inc_actor.has_permission("work_event:write")
+                or inc_actor.has_permission("dispatch:read")
+            ):
+                raise ForbiddenError("Missing required permission: work_event:read")
+            rows = tx.fetchall(
+                """
+                SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                       signature, object_id, title_i18n, owner_name
+                FROM (
+                    SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                           signature, object_id, title_i18n, owner_name, rowid AS _ord,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY task_key
+                               ORDER BY created_at DESC, rowid DESC
+                           ) AS _rn
+                    FROM response_work_events
+                    WHERE incident_id = ?
+                )
+                WHERE _rn = 1
                 ORDER BY created_at ASC, _ord ASC
                 """,
-                (incident_id, limit, offset),
+                (incident_id,),
             )
-        items = []
-        for r in rows:
-            parsed_title = _safe_json_loads(r["title_i18n"], None) if r["title_i18n"] else None
-            if not (
-                isinstance(parsed_title, list)
-                and len(parsed_title) == 2
-                and all(isinstance(part, str) for part in parsed_title)
-            ):
-                parsed_title = None
-            items.append(
-                {
-                    "id": r["id"],
-                    "incidentId": r["incident_id"],
-                    "taskKey": r["task_key"],
-                    "status": r["status"],
-                    "note": r["note"],
-                    "ownerId": r["owner_id"],
-                    "createdAt": r["created_at"],
-                    "signature": r["signature"],
-                    "objectId": r["object_id"],
-                    "title": parsed_title,
-                    "ownerName": r["owner_name"],
-                }
-            )
-        return {"items": items, "total": total, "limit": limit, "offset": offset}
+        items = [self._serialize_work_row(r) for r in rows]
+        return {"items": items, "totalTasks": len(items)}
 
     def list_work_events(
         self,
@@ -1840,10 +1923,12 @@ class DispatchService:
         clean_task_key = _require_non_empty_str(task_key, "taskKey", max_chars=256)
         if status not in _VALID_WORK_STATUSES:
             raise ValidationError(f"Invalid work event status: {status!r}")
-        clean_note = _optional_str(note, "note")
+        clean_note = _optional_str(note, "note", max_chars=_MAX_WORK_NOTE_CHARS)
+        if status in _WORK_STATUSES_REQUIRING_NOTE and (clean_note is None or not clean_note.strip()):
+            raise ValidationError(f"note is required when work event status is {status!r}")
         clean_signature = _optional_str(signature, "signature", max_chars=512)
         clean_object_id = _optional_str(object_id, "objectId", max_chars=256)
-        clean_owner_name = _optional_str(owner_name, "ownerName", max_chars=160)
+        clean_owner_name = _optional_str(owner_name, "ownerName", max_chars=_MAX_WORK_OWNER_NAME_CHARS)
         clean_title: list[str] | None = None
         if title is not None:
             if not isinstance(title, list) or len(title) != 2:
