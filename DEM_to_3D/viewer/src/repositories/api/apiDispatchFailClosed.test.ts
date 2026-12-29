@@ -44,7 +44,7 @@ import { createApiClient } from './apiClient';
 import { createApiEventStream, type ApiEventStream, type RealtimeEvent } from './eventStream';
 import { createApiFieldReportRepo } from './fieldReportRepo';
 import { createApiRepositories } from './index';
-import { createApiOpsRepo, mapGuidanceRow, mapOrderV2ToCompat } from './opsRepo';
+import { createApiOpsRepo, mapGuidanceRow, mapOrderV2ToCompat, mergeLatestIntoWindow } from './opsRepo';
 import { apiAssetHeaders } from '../RepositoryContext';
 
 afterEach(() => {
@@ -2577,6 +2577,82 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(st.status).toBe('done');
     expect(st.changed).toBe(false);
     expect(st.owner).toBe('Coord Old');
+    unsub();
+  });
+
+  it('R-02: mergeLatestIntoWindow preserves all 500 distinct tasks when remainingSlots === 0 (no .slice(-0) eviction)', () => {
+    const all501 = Array.from({ length: 501 }, (_, i) => {
+      const taskIdx = i === 500 ? 0 : i; // 500 distinct tasks (0..499), task 0 updated again at index 500
+      return {
+        id: `we-${i}`,
+        incidentId: 'inc-1',
+        taskKey: `task-${taskIdx}`,
+        status: 'done' as const,
+        note: `done-${i}`,
+        ownerId: 'u1',
+        createdAt: `2026-09-12T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z`
+      };
+    });
+    const recent500 = all501.slice(-500);
+    // Latest per distinct task: task-1..task-499 from indices 1..499 plus task-0 from index 500 = 500 rows
+    const latest500 = all501.slice(1);
+    const merged = mergeLatestIntoWindow(recent500, latest500, 500);
+    expect(merged).toHaveLength(500);
+    const uniqueTasks = new Set(merged.map((r) => r.taskKey));
+    expect(uniqueTasks.size).toBe(500);
+    expect(uniqueTasks.has('task-0')).toBe(true);
+    expect(uniqueTasks.has('task-1')).toBe(true);
+    expect(uniqueTasks.has('task-499')).toBe(true);
+  });
+
+  it('R-03: opsRepo.work().reload() does not emit stale Incident A rows when /latest is aborted on incident switch', async () => {
+    let activeIncident: string | null = 'inc-A';
+    let rejectLatest!: (err: unknown) => void;
+    let resolveLatestStart!: () => void;
+    const latestStarted = new Promise<void>((resolve) => {
+      resolveLatestStart = resolve;
+    });
+
+    const rowsA = Array.from({ length: 500 }, (_, i) => ({
+      id: `we-a-${i}`,
+      incidentId: 'inc-A',
+      taskKey: `task-a-${i}`,
+      status: 'done',
+      note: 'Incident A',
+      ownerId: 'u1',
+      createdAt: `2026-09-12T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`
+    }));
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/inc-A/work-events/latest')) {
+        resolveLatestStart();
+        return await new Promise<Response>((_resolve, reject) => {
+          rejectLatest = reject;
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      }
+      if (url.includes('/inc-A/work-events')) {
+        return new Response(JSON.stringify({ items: rowsA, total: 505, limit: 500, offset: 0 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 500, offset: 0 }), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => activeIncident);
+    const store = ops.work('v1', (t) => restoreWork(JSON.parse(t)));
+    const unsub = store.subscribe(() => {});
+
+    await latestStarted;
+    // Switch incident and reset while /inc-A/work-events/latest is in flight (aborting it)
+    activeIncident = 'inc-B';
+    ops.reset?.();
+    rejectLatest(new DOMException('Aborted', 'AbortError'));
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Store MUST remain empty (reset state), NEVER populated with Incident A rows!
+    expect(store.snapshot().value).toEqual([]);
+    expect(store.snapshot().error).toBe(false);
     unsub();
   });
 });

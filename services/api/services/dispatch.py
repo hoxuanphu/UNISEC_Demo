@@ -43,6 +43,7 @@ _VALID_WORK_STATUSES = frozenset({"open", "in-progress", "done", "deferred"})
 _WORK_STATUSES_REQUIRING_NOTE = frozenset({"done", "deferred"})
 _MAX_WORK_NOTE_CHARS = 1000
 _MAX_WORK_OWNER_NAME_CHARS = 100
+_MAX_WORK_SIGNATURE_CHARS = 4096
 _DATA_BASE64_RE = re.compile(r"data:[^,\s]*;base64,", re.IGNORECASE)
 _MAX_TEXT_CHARS = 2000
 
@@ -1926,7 +1927,7 @@ class DispatchService:
         clean_note = _optional_str(note, "note", max_chars=_MAX_WORK_NOTE_CHARS)
         if status in _WORK_STATUSES_REQUIRING_NOTE and (clean_note is None or not clean_note.strip()):
             raise ValidationError(f"note is required when work event status is {status!r}")
-        clean_signature = _optional_str(signature, "signature", max_chars=512)
+        clean_signature = _optional_str(signature, "signature", max_chars=_MAX_WORK_SIGNATURE_CHARS)
         clean_object_id = _optional_str(object_id, "objectId", max_chars=256)
         clean_owner_name = _optional_str(owner_name, "ownerName", max_chars=_MAX_WORK_OWNER_NAME_CHARS)
         clean_title: list[str] | None = None

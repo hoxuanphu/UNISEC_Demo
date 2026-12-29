@@ -1270,3 +1270,30 @@ def test_work_events_enforce_note_length_owner_length_and_required_note_for_done
         ).status_code
         == 201
     )
+
+    # R-01: accept both fixed 71-char sha256 signatures and moderate legacy raw signatures (>512 chars),
+    # while still capping abusive signatures (>4096 chars) at 422
+    sig_535 = "s" * 535
+    r_sig535 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "task-sig535", "status": "done", "note": "Verified", "signature": sig_535},
+    )
+    assert r_sig535.status_code == 201 and r_sig535.json()["signature"] == sig_535
+
+    sig_sha = "sha256:" + ("a" * 64)
+    r_sha = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "task-sha", "status": "done", "note": "Verified", "signature": sig_sha},
+    )
+    assert r_sha.status_code == 201 and r_sha.json()["signature"] == sig_sha
+
+    assert (
+        api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={"taskKey": "task-sig-huge", "status": "open", "signature": "s" * 4097},
+        ).status_code
+        == 422
+    )

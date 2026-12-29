@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../../public/scenarios/che-tao/v0.3/incident.json';
 import { validateIncidentPacket } from '../../data/incidentPacket';
+import { roadHazardIds } from '../roads/roadHazards';
 import { deriveIncidentWorkspace } from './deriveIncidentWorkspace';
-import { responseWork, restoreWork, workEntry, workState } from './responseWork';
+import { responseWork, restoreWork, workEntry, workSignatureDigest, workState } from './responseWork';
 import { journalRecords } from '../../features/incident/journalRecords';
 import { scenarioProperties } from './scenarioProperties';
 import type { ScenarioEdit } from './scenarioEdits';
@@ -97,5 +98,73 @@ describe('verification work follows the evidence', () => {
       (item) => item.id === `road:${road.id}`
     );
     expect(task?.reason[0]).toContain('Vùng A');
+  });
+
+  it('R-01: produces a fixed-length deterministic SHA-256 signature even with 15+ evidence records and matches legacy raw JSON signatures', () => {
+    // Verify NIST FIPS 180-4 SHA-256 vectors + multi-byte UTF-8/surrogate-pair parity
+    expect(workSignatureDigest('')).toBe('sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(workSignatureDigest('abc')).toBe('sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(workSignatureDigest('Bản ghi thực địa Chế Tạo — sạt lở 🚧 2026')).toBe(
+      'sha256:6b910b5dd7237439f6597b7dfc2d908bb6a6bf8bc02760dd32d3353436c88587'
+    );
+
+    const baseSnapshot = deriveIncidentWorkspace(packet, false);
+    const road = baseSnapshot.roads.find((item) => item.status === 'uncertain') ?? baseSnapshot.roads[0];
+    const hazardId = roadHazardIds(road)[0] ?? 'H-01';
+    const manyEvidence = Array.from({ length: 15 }, (_, i) => ({
+      id: `EV-${i}`,
+      hazardId,
+      type: 'field-report' as const,
+      observedAt: `2026-09-12T08:${String(i).padStart(2, '0')}:00+07:00`,
+      receivedAt: `2026-09-12T08:${String(i).padStart(2, '0')}:30+07:00`,
+      source: ['Tổ thực địa', 'Field team'] as [string, string],
+      finding: [
+        `Bản ghi bằng chứng thực địa số ${i} tại đoạn đường sạt lở nghiêm trọng`,
+        `Field evidence record #${i} describing severe landslide displacement along corridor`
+      ] as [string, string],
+      limitation: ['Cần xác minh bổ sung', 'Needs further check'] as [string, string]
+    }));
+    const richSnapshot = {
+      ...baseSnapshot,
+      roads: baseSnapshot.roads.map((r) =>
+        r.id === road.id ? { ...r, status: 'uncertain' as const, hazardIds: [hazardId], hz: hazardId } : r
+      ),
+      evidence: [...baseSnapshot.evidence, ...manyEvidence]
+    };
+
+    const task = responseWork(packet, richSnapshot, false).find((item) => item.id === `road:${road.id}`)!;
+    expect(task).toBeDefined();
+    expect(task.signature).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(task.signature.length).toBe(71);
+
+    // Same evidence produces identical signature; changing one finding invalidates it
+    const taskSame = responseWork(packet, richSnapshot, false).find((item) => item.id === `road:${road.id}`)!;
+    expect(taskSame.signature).toBe(task.signature);
+    const mutatedSnapshot = {
+      ...richSnapshot,
+      evidence: richSnapshot.evidence.map((e) =>
+        e.id === 'EV-14' ? { ...e, finding: ['Đã thay đổi', 'Changed'] as [string, string] } : e
+      )
+    };
+    const taskMutated = responseWork(packet, mutatedSnapshot, false).find((item) => item.id === `road:${road.id}`)!;
+    expect(taskMutated.signature).not.toBe(task.signature);
+
+    // Backwards compatibility: legacy raw JSON signature stored before SHA-256 hashing still matches!
+    const records = richSnapshot.evidence.filter((item) => [hazardId].includes(item.hazardId));
+    const legacyRawSignature = JSON.stringify([
+      'uncertain',
+      [hazardId],
+      records.map((r) => [r.id, r.observedAt, r.finding])
+    ]);
+    expect(legacyRawSignature.length).toBeGreaterThan(512);
+    const legacyEntry = workEntry(
+      { ...task, signature: legacyRawSignature },
+      'done',
+      'Completed before upgrade',
+      'Officer',
+      '2026-09-12T09:00:00Z'
+    );
+    expect(workState(task, [legacyEntry])).toMatchObject({ status: 'done', changed: false });
+    expect(workState(taskMutated, [legacyEntry])).toMatchObject({ status: 'pending', changed: true });
   });
 });

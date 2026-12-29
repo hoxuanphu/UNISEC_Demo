@@ -7,7 +7,7 @@ import type {
   DispatchTerrainLeg,
   ResidentGuidance
 } from '../../contracts/dispatch';
-import type { WorkEntry, WorkStatus } from '../../domain/response/responseWork';
+import { workSignatureDigest, type WorkEntry, type WorkStatus } from '../../domain/response/responseWork';
 import { createProjector, dataCrs } from '../../geo/projection';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type {
@@ -283,14 +283,20 @@ function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
  * Merge latest-per-task rows into a recent work-event window without exceeding 500 entries,
  * ensuring older completed tasks evicted from the 500-event tail remain visible to `workState()`.
  */
-function mergeLatestIntoWindow(recent: ApiWorkEventRow[], latest: ApiWorkEventRow[], limit = 500): ApiWorkEventRow[] {
+export function mergeLatestIntoWindow(
+  recent: ApiWorkEventRow[],
+  latest: ApiWorkEventRow[],
+  limit = 500
+): ApiWorkEventRow[] {
   const orderedRecent = normalizeWorkRowsChronological(recent);
   if (!latest.length) return orderedRecent.slice(-limit);
   const orderedLatest = normalizeWorkRowsChronological(latest);
   const pinnedById = new Map<string, ApiWorkEventRow>();
   for (const row of orderedLatest.slice(-limit)) pinnedById.set(row.id, row);
   const remainingSlots = Math.max(0, limit - pinnedById.size);
-  const extraRecent = orderedRecent.filter((row) => !pinnedById.has(row.id)).slice(-remainingSlots);
+  // Guard `remainingSlots > 0`: in JavaScript `arr.slice(-0)` equals `arr.slice(0)` and returns the full array.
+  const extraRecent =
+    remainingSlots > 0 ? orderedRecent.filter((row) => !pinnedById.has(row.id)).slice(-remainingSlots) : [];
   return normalizeWorkRowsChronological([...pinnedById.values(), ...extraRecent]).slice(-limit);
 }
 
@@ -608,9 +614,11 @@ export function createApiOpsRepo(
             if (reqEpoch !== epoch || localController.signal.aborted) return;
             latestRows = Array.isArray(latestRes?.items) ? latestRes.items : [];
           } catch {
+            if (reqEpoch !== epoch || localController.signal.aborted) return;
             /* Best-effort: keep recent 500 window if /latest is unavailable on older server. */
           }
         }
+        if (reqEpoch !== epoch || localController.signal.aborted) return;
         const ordered = mergeLatestIntoWindow(rows, latestRows, 500);
         const mapped = ordered.map(mapWorkRow);
         emit({ value: decode(JSON.stringify(mapped)), error: false });
@@ -661,13 +669,14 @@ export function createApiOpsRepo(
         if (!additions.length) return 'saved';
         try {
           for (const entry of additions) {
+            const safeSignature = entry.signature.length > 512 ? workSignatureDigest(entry.signature) : entry.signature;
             await client.json(`/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events`, {
               method: 'POST',
               json: {
                 taskKey: entry.taskId,
                 status: WORK_STATUS_TO_API[entry.status],
                 note: entry.note || null,
-                signature: entry.signature,
+                signature: safeSignature,
                 objectId: entry.objectId,
                 title: entry.title,
                 ownerName: entry.owner || null
