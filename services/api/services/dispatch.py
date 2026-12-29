@@ -1739,7 +1739,18 @@ class DispatchService:
         self._notify(emitted)
         return updated
 
-    def list_work_events(self, *, incident_id: str, actor: Actor | IncidentActor) -> list[dict[str, Any]]:
+    def list_work_events_page(
+        self,
+        *,
+        incident_id: str,
+        actor: Actor | IncidentActor,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 500:
+            raise ValidationError("limit must be an integer between 1 and 500")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValidationError("offset must be a non-negative integer")
         user = _unwrap_actor(actor)
         with self._storage.read() as tx:
             inc_actor = resolve_incident_actor(tx, user, incident_id)
@@ -1749,27 +1760,69 @@ class DispatchService:
                 or inc_actor.has_permission("dispatch:read")
             ):
                 raise ForbiddenError("Missing required permission: work_event:read")
-            rows = tx.fetchall(
-                """
-                SELECT id, incident_id, task_key, status, note, owner_id, created_at
-                FROM response_work_events
-                WHERE incident_id = ?
-                ORDER BY created_at DESC, id ASC
-                """,
+            total_row = tx.fetchone(
+                "SELECT COUNT(*) AS cnt FROM response_work_events WHERE incident_id = ?",
                 (incident_id,),
             )
-        return [
-            {
-                "id": r["id"],
-                "incidentId": r["incident_id"],
-                "taskKey": r["task_key"],
-                "status": r["status"],
-                "note": r["note"],
-                "ownerId": r["owner_id"],
-                "createdAt": r["created_at"],
-            }
-            for r in rows
-        ]
+            total = int(total_row["cnt"]) if total_row is not None else 0
+            # Select the latest `limit` rows (offset from newest), then order ascending chronologically
+            # so consumers iterating in chronological order or reversing for latest always see the newest state last.
+            rows = tx.fetchall(
+                """
+                SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                       signature, object_id, title_i18n, owner_name
+                FROM (
+                    SELECT id, incident_id, task_key, status, note, owner_id, created_at,
+                           signature, object_id, title_i18n, owner_name, rowid AS _ord
+                    FROM response_work_events
+                    WHERE incident_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ? OFFSET ?
+                )
+                ORDER BY created_at ASC, _ord ASC
+                """,
+                (incident_id, limit, offset),
+            )
+        items = []
+        for r in rows:
+            parsed_title = _safe_json_loads(r["title_i18n"], None) if r["title_i18n"] else None
+            if not (
+                isinstance(parsed_title, list)
+                and len(parsed_title) == 2
+                and all(isinstance(part, str) for part in parsed_title)
+            ):
+                parsed_title = None
+            items.append(
+                {
+                    "id": r["id"],
+                    "incidentId": r["incident_id"],
+                    "taskKey": r["task_key"],
+                    "status": r["status"],
+                    "note": r["note"],
+                    "ownerId": r["owner_id"],
+                    "createdAt": r["created_at"],
+                    "signature": r["signature"],
+                    "objectId": r["object_id"],
+                    "title": parsed_title,
+                    "ownerName": r["owner_name"],
+                }
+            )
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def list_work_events(
+        self,
+        *,
+        incident_id: str,
+        actor: Actor | IncidentActor,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        return self.list_work_events_page(
+            incident_id=incident_id,
+            actor=actor,
+            limit=limit,
+            offset=offset,
+        )["items"]
 
     def create_work_event(
         self,
@@ -1779,11 +1832,27 @@ class DispatchService:
         task_key: str,
         status: str,
         note: str | None = None,
+        signature: str | None = None,
+        object_id: str | None = None,
+        title: list[str] | None = None,
+        owner_name: str | None = None,
     ) -> dict[str, Any]:
         clean_task_key = _require_non_empty_str(task_key, "taskKey", max_chars=256)
         if status not in _VALID_WORK_STATUSES:
             raise ValidationError(f"Invalid work event status: {status!r}")
         clean_note = _optional_str(note, "note")
+        clean_signature = _optional_str(signature, "signature", max_chars=512)
+        clean_object_id = _optional_str(object_id, "objectId", max_chars=256)
+        clean_owner_name = _optional_str(owner_name, "ownerName", max_chars=160)
+        clean_title: list[str] | None = None
+        if title is not None:
+            if not isinstance(title, list) or len(title) != 2:
+                raise ValidationError("title must be a 2-element [vi, en] array")
+            clean_title = [
+                _require_non_empty_str(title[0], "title[0]", max_chars=256),
+                _require_non_empty_str(title[1], "title[1]", max_chars=256),
+            ]
+        title_json = json.dumps(clean_title, ensure_ascii=False) if clean_title is not None else None
         user = _unwrap_actor(actor)
         now_iso = format_utc(utc_now())
         event_id = f"we-{uuid4().hex}"
@@ -1794,11 +1863,24 @@ class DispatchService:
             tx.execute(
                 """
                 INSERT INTO response_work_events (
-                    id, incident_id, task_key, status, note, owner_id, created_at
+                    id, incident_id, task_key, status, note, owner_id, created_at,
+                    signature, object_id, title_i18n, owner_name
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (event_id, incident_id, clean_task_key, status, clean_note, user.user_id, now_iso),
+                (
+                    event_id,
+                    incident_id,
+                    clean_task_key,
+                    status,
+                    clean_note,
+                    user.user_id,
+                    now_iso,
+                    clean_signature,
+                    clean_object_id,
+                    title_json,
+                    clean_owner_name,
+                ),
             )
             item = {
                 "id": event_id,
@@ -1808,6 +1890,10 @@ class DispatchService:
                 "note": clean_note,
                 "ownerId": user.user_id,
                 "createdAt": now_iso,
+                "signature": clean_signature,
+                "objectId": clean_object_id,
+                "title": clean_title,
+                "ownerName": clean_owner_name,
             }
             emitted.append(append_event(tx, incident_id, "work.created", item, published_at=now_iso))
             _append_audit_log(

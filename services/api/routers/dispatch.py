@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictInt
 
@@ -79,6 +79,10 @@ class CreateWorkEventRequest(BaseModel):
     taskKey: str
     status: str
     note: str | None = None
+    signature: str | None = None
+    objectId: str | None = None
+    title: list[str] | None = None
+    ownerName: str | None = None
 
 
 class CreateGuidanceRequest(BaseModel):
@@ -193,10 +197,17 @@ def resume_dispatch_order(
 @router.get("/incidents/{incident_id}/work-events")
 def list_work_events(
     incident_id: str,
+    limit: int = Query(default=500, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     actor: Actor = Depends(get_current_actor),
     service: DispatchService = Depends(_service),
 ) -> dict[str, Any]:
-    return {"items": service.list_work_events(incident_id=incident_id, actor=actor)}
+    return service.list_work_events_page(
+        incident_id=incident_id,
+        actor=actor,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("/incidents/{incident_id}/work-events", status_code=status.HTTP_201_CREATED)
@@ -212,6 +223,10 @@ def create_work_event(
         task_key=body.taskKey,
         status=body.status,
         note=body.note,
+        signature=body.signature,
+        object_id=body.objectId,
+        title=body.title,
+        owner_name=body.ownerName,
     )
 
 

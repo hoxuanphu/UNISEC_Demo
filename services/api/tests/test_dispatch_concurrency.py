@@ -1088,3 +1088,104 @@ def test_unauthorized_malformed_options_return_403_before_validation_or_dem_load
         json={"ifVersion": 1, "expectedHazardRevision": 1, "options": malformed_opts},
     )
     assert r_resume.status_code == 403
+
+
+def test_work_events_persist_signature_chronological_order_and_pagination(
+    api_client: TestClient,
+    seeded_accounts,
+    storage,
+):
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    coord_id = seeded_accounts["coordinator"]["id"]
+
+    # FE-01 & FE-03: persist signature/metadata and return transitions in ascending chronological order
+    sig = "hazard:H1:blocked:evidence-v1"
+    for status_val, note_val in [
+        ("open", "Initial triage"),
+        ("in-progress", "Team dispatched"),
+        ("done", "Cleared and verified"),
+    ]:
+        resp = api_client.post(
+            f"/api/v1/incidents/{inc_id}/work-events",
+            headers=coord_h,
+            json={
+                "taskKey": "hazard:H1",
+                "status": status_val,
+                "note": note_val,
+                "signature": sig,
+                "objectId": "hazard:H1",
+                "title": ["Kiểm tra điểm sạt H1", "Verify hazard H1"],
+                "ownerName": "Điều phối A",
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        created = resp.json()
+        assert created["signature"] == sig
+        assert created["objectId"] == "hazard:H1"
+        assert created["title"] == ["Kiểm tra điểm sạt H1", "Verify hazard H1"]
+        assert created["ownerName"] == "Điều phối A"
+
+    listed = api_client.get(f"/api/v1/incidents/{inc_id}/work-events", headers=coord_h)
+    assert listed.status_code == 200
+    body = listed.json()
+    items = body["items"]
+    assert [row["status"] for row in items] == ["open", "in-progress", "done"]
+    assert items[-1]["signature"] == sig
+    assert items[-1]["ownerName"] == "Điều phối A"
+    assert body["total"] == 3
+
+    # Reject inline Base64 blobs in new metadata fields
+    bad_b64 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "hazard:H1", "status": "open", "signature": "data:image/png;base64,AAAA"},
+    )
+    assert bad_b64.status_code == 422
+
+    # FE-02: >500 work events — default window returns latest 500 in chronological ascending order + total count
+    with storage.write() as tx:
+        for idx in range(502):
+            tx.execute(
+                """
+                INSERT INTO response_work_events (
+                    id, incident_id, task_key, status, note, owner_id, created_at, signature, object_id, title_i18n, owner_name
+                )
+                VALUES (?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"we-bulk-{idx:04d}",
+                    inc_id,
+                    f"bulk:{idx:04d}",
+                    f"note-{idx}",
+                    coord_id,
+                    f"2026-09-12T12:{idx // 60:02d}:{idx % 60:02d}.000000Z",
+                    f"sig-{idx:04d}",
+                    f"bulk:{idx:04d}",
+                    '["T","T"]',
+                    "Coord",
+                ),
+            )
+
+    # 506th write via API still succeeds and lands at the end of the latest-500 window
+    r_506 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/work-events",
+        headers=coord_h,
+        json={"taskKey": "bulk:final", "status": "done", "note": "506th event", "signature": "sig-final"},
+    )
+    assert r_506.status_code == 201
+
+    page = api_client.get(f"/api/v1/incidents/{inc_id}/work-events", headers=coord_h)
+    assert page.status_code == 200
+    page_body = page.json()
+    assert page_body["total"] == 506
+    assert len(page_body["items"]) == 500
+    assert page_body["items"][-1]["taskKey"] == "bulk:final"
+    assert page_body["items"][-1]["signature"] == "sig-final"
+
+    # Explicit limit & offset pagination works
+    sub = api_client.get(f"/api/v1/incidents/{inc_id}/work-events?limit=10&offset=5", headers=coord_h)
+    assert sub.status_code == 200
+    assert len(sub.json()["items"]) == 10
+    assert sub.json()["total"] == 506
+    assert sub.json()["limit"] == 10 and sub.json()["offset"] == 5
