@@ -6,6 +6,7 @@ vi.mock('../../map-engine/leaflet', () => ({
   mountMissionMap: () => ({ dispose: () => {} })
 }));
 
+import { ApiAuthGate, resolveBootFallback } from '../../app/ApiAuthGate';
 import { RepositoryProvider, resolveRepositoryMode } from '../../app/RepositoryProvider';
 import { resolveWorkspaceSurface } from '../../app/shells/resolveWorkspaceSurface';
 import type { DispatchOrder, DispatchOrderV2 } from '../../contracts/dispatch';
@@ -13,9 +14,15 @@ import { ApiSignIn } from '../../features/access/ApiSignIn';
 import { useScenarioEdits } from '../../features/access/useScenarioEdits';
 import {
   apiSubmitStatusMessage,
+  computeOutboxRetryDelayMs,
   drillSubmitStatusMessage,
   useDrillSignals
 } from '../../features/field-reports/useDrillSignals';
+import { restoreWork, workState, type ResponseWork, type WorkEntry } from '../../domain/response/responseWork';
+import { useResponseWork } from '../../features/incident/useResponseWork';
+import { createApiGisRepo } from './gisRepo';
+import { createApiMediaRepo } from './mediaRepo';
+import { createMemoryDearDatabase } from '../local/database';
 import { DrillMission, isOrderActionable, resolveChoiceOptionId } from '../../features/tracking/DrillMission';
 import { validGuidance } from '../../features/tracking/residentGuidance';
 import { orderToOptionInput, useRescueDispatch } from '../../features/tracking/useRescueDispatch';
@@ -1501,10 +1508,9 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(resolveWorkspaceSurface({ mode: 'api', search: '?workspace=geodata', role: null })).toBe('gis');
 
     vi.stubGlobal('window', { location: { search: '?workspace=geodata' } });
-    const { ApiAuthGate } = await import('../../App');
     const anonHtml = renderToStaticMarkup(
       createElement(ApiAuthGate, {
-        preferences: { locale: 'en', theme: 'light', setLocale: () => {}, setTheme: () => {} } as never,
+        preferences: { locale: 'en', setLocale: () => {} },
         apiBaseUrl: '',
         auth: makeAuthStub({ status: 'anonymous', session: null })
       })
@@ -1516,7 +1522,7 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     const terrainHookSrc = await import('../../features/terrain/useTerrainWorkspace.ts?raw');
     expect(terrainHookSrc.default).toContain('authHeadersRef.current?.()');
     expect(terrainHookSrc.default).toContain('}, [attempt, apiBaseUrl, manifestUrl]);');
-  }, 20_000);
+  });
 
   it('apiAssetHeaders only attaches Bearer token to configured API origin and never foreign origins', () => {
     vi.stubGlobal('window', { location: { origin: 'https://dear.local:8443' } });
@@ -1902,8 +1908,7 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     unsub();
   });
 
-  it('keeps api mode on config load failure when VITE_DEAR_API_BASE is set', async () => {
-    const { resolveBootFallback } = await import('../../App');
+  it('keeps api mode on config load failure when VITE_DEAR_API_BASE is set', () => {
     expect(resolveBootFallback('https://api.example.test')).toEqual({
       mode: 'api',
       apiBaseUrl: 'https://api.example.test'
@@ -2045,5 +2050,468 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(coordSnap.records).toHaveLength(1);
     expect(coordSnap.records[0].id).toBe('layer-1');
     repos.eventStream.stop();
+  });
+
+  it('FE-01 & FE-03: opsRepo.work preserves evidence signature and normalizes DESC server history into chronological order', async () => {
+    const task: ResponseWork = {
+      id: 'hazard:H1',
+      signature: 'hazard:H1:blocked:evidence-v1',
+      title: ['Kiểm tra H1', 'Verify H1'],
+      action: ['Khảo sát', 'Survey'],
+      subject: ['Điểm sạt H1', 'Hazard H1'],
+      completion: ['Đã xác minh', 'Verified'],
+      reason: ['Sạt lở', 'Landslide'],
+      objectId: 'hazard:H1',
+      priority: 1,
+      kind: 'access'
+    };
+
+    const postedBodies: Array<Record<string, unknown>> = [];
+    // Simulate a server returning rows in DESC (newest first) order to prove FE-03 adapter normalization too.
+    const serverRows: Array<Record<string, unknown>> = [
+      {
+        id: 'we-3',
+        incidentId: 'inc-1',
+        taskKey: 'hazard:H1',
+        status: 'done',
+        note: 'Verified clear',
+        ownerId: 'usr-coord',
+        ownerName: 'Coord A',
+        signature: task.signature,
+        objectId: task.objectId,
+        title: task.title,
+        createdAt: '2026-09-12T08:30:00Z'
+      },
+      {
+        id: 'we-2',
+        incidentId: 'inc-1',
+        taskKey: 'hazard:H1',
+        status: 'in-progress',
+        note: 'Team moving',
+        ownerId: 'usr-coord',
+        ownerName: 'Coord A',
+        signature: task.signature,
+        objectId: task.objectId,
+        title: task.title,
+        createdAt: '2026-09-12T08:15:00Z'
+      },
+      {
+        id: 'we-1',
+        incidentId: 'inc-1',
+        taskKey: 'hazard:H1',
+        status: 'open',
+        note: 'Opened',
+        ownerId: 'usr-coord',
+        ownerName: 'Coord A',
+        signature: task.signature,
+        objectId: task.objectId,
+        title: task.title,
+        createdAt: '2026-09-12T08:00:00Z'
+      }
+    ];
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        postedBodies.push(body);
+        serverRows.unshift({
+          id: 'we-4',
+          incidentId: 'inc-1',
+          taskKey: body.taskKey,
+          status: body.status,
+          note: body.note ?? null,
+          ownerId: 'usr-coord',
+          ownerName: body.ownerName ?? 'Coord A',
+          signature: body.signature ?? null,
+          objectId: body.objectId ?? null,
+          title: body.title ?? null,
+          createdAt: '2026-09-12T08:45:00Z'
+        });
+        return new Response(JSON.stringify(serverRows[0]), { status: 201 });
+      }
+      return new Response(JSON.stringify({ items: serverRows, total: serverRows.length }), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const store = ops.work('v1', (text) => restoreWork(JSON.parse(text)));
+
+    const unsub = store.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 15));
+
+    // FE-03: workState must pick the 08:30 'done' entry, NOT 08:00 'pending'
+    const state1 = workState(task, store.snapshot().value);
+    expect(state1.status).toBe('done');
+    expect(state1.changed).toBe(false);
+    expect(state1.note).toBe('Verified clear');
+
+    // FE-01: posting a new work entry sends signature/objectId/title/ownerName and stays valid after reload
+    const nextEntry: WorkEntry = {
+      id: 'local-4',
+      taskId: task.id,
+      signature: task.signature,
+      title: task.title,
+      objectId: task.objectId,
+      status: 'blocked',
+      note: 'Aftershock blocked road',
+      owner: 'Coord B',
+      at: '2026-09-12T08:45:00Z'
+    };
+    const saveRes = await store.update((curr) => [...curr, nextEntry]);
+    expect(saveRes).toBe('saved');
+    expect(postedBodies[0]).toMatchObject({
+      taskKey: task.id,
+      signature: task.signature,
+      objectId: task.objectId,
+      title: task.title,
+      ownerName: 'Coord B'
+    });
+    const state2 = workState(task, store.snapshot().value);
+    expect(state2.status).toBe('blocked');
+    expect(state2.changed).toBe(false);
+    expect(state2.owner).toBe('Coord B');
+    unsub();
+  });
+
+  it('FE-02: useResponseWork appends 501st event in API mode without slicing off existing history and surfaces save failures', async () => {
+    const task: ResponseWork = {
+      id: 'task:501',
+      signature: 'sig:501',
+      title: ['Nhiệm vụ 501', 'Task 501'],
+      action: ['Xử lý', 'Handle'],
+      subject: ['Điểm 501', 'Target 501'],
+      completion: ['Hoàn thành', 'Done'],
+      reason: ['Lý do', 'Reason'],
+      objectId: 'task:501',
+      priority: 1,
+      kind: 'access'
+    };
+
+    const existing500: Array<Record<string, unknown>> = Array.from({ length: 500 }, (_, i) => ({
+      id: `we-${i}`,
+      incidentId: 'inc-1',
+      taskKey: `t-${i}`,
+      status: 'done',
+      note: `note-${i}`,
+      ownerId: 'u1',
+      ownerName: 'Coord',
+      signature: `sig-${i}`,
+      objectId: `t-${i}`,
+      title: ['T', 'T'],
+      createdAt: `2026-09-12T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`
+    }));
+
+    let failNextPost = false;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        if (failNextPost) {
+          return new Response(JSON.stringify({ detail: 'Forbidden' }), { status: 403 });
+        }
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const row = {
+          id: `we-${existing500.length}`,
+          incidentId: 'inc-1',
+          taskKey: body.taskKey,
+          status: body.status,
+          note: body.note ?? null,
+          ownerId: 'u1',
+          ownerName: body.ownerName ?? 'Coord',
+          signature: body.signature ?? null,
+          objectId: body.objectId ?? null,
+          title: body.title ?? null,
+          createdAt: '2026-09-12T10:00:00Z'
+        };
+        existing500.push(row);
+        return new Response(JSON.stringify(row), { status: 201 });
+      }
+      // Return newest 500 in chronological order
+      return new Response(JSON.stringify({ items: existing500.slice(-500), total: existing500.length }), {
+        status: 200
+      });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const ops = createApiOpsRepo(client, () => 'inc-1');
+    const repos: WorkspaceRepositories = {
+      connection: {
+        mode: 'api',
+        status: () => 'online',
+        sessionId: () => 'u1:inc-1',
+        subscribe: () => () => {}
+      },
+      ops,
+      publicAlerts: {
+        snapshot: () => ({ summary: null, online: true }),
+        subscribe: () => () => {},
+        refresh: async () => null
+      }
+    };
+
+    // Hydrate the 500 existing items into the ops work store first
+    const workStore = ops.work('v1', (t) => restoreWork(JSON.parse(t)));
+    const unsub = workStore.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(workStore.snapshot().value).toHaveLength(500);
+
+    // Override ops.work to return the hydrated store instance inside useResponseWork
+    const hydratedRepos: WorkspaceRepositories = {
+      ...repos,
+      ops: { ...ops, work: () => workStore }
+    };
+
+    let hook!: ReturnType<typeof useResponseWork>;
+    function Probe() {
+      hook = useResponseWork('v1');
+      return null;
+    }
+
+    renderToStaticMarkup(
+      createElement(RepositoryProvider, { repositories: hydratedRepos, children: createElement(Probe) })
+    );
+
+    // 501st write must succeed (NOT refused due to slice(-500) dropping item 0!)
+    const res501 = await hook.record(task, 'done', 'Completed 501st event', 'Coord');
+    expect(res501).toBe('saved');
+    expect(workStore.snapshot().value).toHaveLength(500);
+    expect(workState(task, workStore.snapshot().value).status).toBe('done');
+
+    // Failed/refused write returns 'refused' (never silently dropped)
+    failNextPost = true;
+    const resFail = await hook.record(task, 'blocked', 'Denied write', 'Coord');
+    expect(resFail).toBe('refused');
+    unsub();
+  });
+
+  it('FE-04: gisRepo subscribes to gis.published SSE events and cleans up listeners without leaks', () => {
+    const eventListeners = new Set<(event: RealtimeEvent) => void>();
+    const streamStub: ApiEventStream = {
+      status: () => 'online',
+      cursor: () => 0,
+      lastSyncedAt: () => Date.now(),
+      start: () => {},
+      stop: () => {},
+      reset: () => {},
+      restart: () => {},
+      subscribeStatus: () => () => {},
+      subscribeEvents: (fn) => {
+        eventListeners.add(fn);
+        return () => {
+          eventListeners.delete(fn);
+        };
+      }
+    };
+
+    const client = createApiClient({
+      baseUrl: '',
+      fetchImpl: vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 })) as typeof fetch,
+      getToken: () => 'tok'
+    });
+    const gis = createApiGisRepo(client, () => 'inc-1', { eventStream: streamStub });
+
+    let countA = 0;
+    let countB = 0;
+    const unsubA = gis.subscribe(() => {
+      countA += 1;
+    });
+    const unsubB = gis.subscribe(() => {
+      countB += 1;
+    });
+    expect(eventListeners.size).toBe(1);
+
+    // Unrelated event does not trigger reload
+    for (const fn of eventListeners) {
+      fn({ id: '1', cursor: 1, type: 'work.created', data: {}, receivedAt: Date.now() });
+    }
+    expect(countA).toBe(0);
+    expect(countB).toBe(0);
+
+    // gis.published notifies all subscribed coordinator sessions
+    for (const fn of eventListeners) {
+      fn({ id: '2', cursor: 2, type: 'gis.published', data: {}, receivedAt: Date.now() });
+    }
+    expect(countA).toBe(1);
+    expect(countB).toBe(1);
+
+    // A-then-B unmount leaves 0 leaked SSE listeners
+    unsubA();
+    expect(eventListeners.size).toBe(1);
+    unsubB();
+    expect(eventListeners.size).toBe(0);
+  });
+
+  it('FE-05: transient media upload failure reports failed for backoff retry and self-heals when upload recovers', async () => {
+    const db = createMemoryDearDatabase();
+    let presignAttempts = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/presign')) {
+        presignAttempts += 1;
+        if (presignAttempts === 1) {
+          return new Response(JSON.stringify({ detail: 'Service Unavailable' }), { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            mediaId: 'srv-med-1',
+            uploadUrl: '/api/v1/media/upload/tok-1',
+            expiresAt: '2026-12-30T00:00:00Z'
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/api/v1/media/upload/tok-1') && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/api/v1/media/srv-med-1/complete')) {
+        return new Response(
+          JSON.stringify({
+            mediaId: 'srv-med-1',
+            verificationStatus: 'verified',
+            byteLength: 4,
+            sha256: 'a'.repeat(64)
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/submissions') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 'srv-sub-1', version: 1 }), { status: 201 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    const fieldRepo = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo });
+
+    await mediaRepo.putBlob(
+      {
+        id: 'local-photo-1',
+        incidentVersion: 'v1',
+        ownerId: 'u1',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: 4,
+        originalSha256: 'a'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' })
+    );
+
+    const enq = await fieldRepo.enqueueReport({
+      id: 'rep-photo-1',
+      idempotencyKey: 'idem-photo-1',
+      incidentVersion: 'v1',
+      ownerId: 'u1',
+      sessionId: 'u1:inc-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      mediaIds: ['local-photo-1'],
+      record: {
+        id: 'rep-photo-1',
+        name: 'Landslide photo',
+        role: 'reference',
+        visible: true,
+        source: { name: 'App', format: 'GeoJSON', importedAt: '2026-09-12T08:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'suspected-landslide',
+              observedAt: '2026-09-12T08:00:00Z',
+              note: 'Crack on slope',
+              photos: []
+            },
+            dearSubmission: {
+              schema: 'field-submission/v1',
+              authorId: 'u1',
+              authorName: 'Resident',
+              role: 'resident',
+              locationSource: 'device',
+              submittedAt: '2026-09-12T08:00:00Z'
+            }
+          }
+        }
+      }
+    });
+    expect(enq).toBe('queued');
+
+    // Attempt 1: 503 on media presign must mark rep-photo-1 as failed (triggering retry backoff), NOT stalled in deferred!
+    const first = await fieldRepo.flushOutbox('v1', 'u1', 'u1:inc-1');
+    expect(first.synced).toEqual([]);
+    expect(first.failed).toContain('rep-photo-1');
+    expect(first.deferred).not.toContain('rep-photo-1');
+    expect(computeOutboxRetryDelayMs(first, Date.now(), 0)).toBe(3000);
+    expect(computeOutboxRetryDelayMs(first, Date.now(), 1)).toBe(6000);
+    expect(computeOutboxRetryDelayMs(first, Date.now(), 5)).toBe(30_000);
+
+    // Attempt 2: server recovers -> photo uploads and report syncs cleanly
+    const second = await fieldRepo.flushOutbox('v1', 'u1', 'u1:inc-1');
+    expect(second.synced).toEqual(['rep-photo-1']);
+    expect(second.failed).toEqual([]);
+
+    // Also verify permanent 422 rejection stays deferred (no infinite backoff loop)
+    const dbPerm = createMemoryDearDatabase();
+    const fetch422 = vi.fn(async () => new Response(JSON.stringify({ detail: 'Invalid MIME' }), { status: 422 }));
+    const client422 = createApiClient({ baseUrl: '', fetchImpl: fetch422 as typeof fetch, getToken: () => 'tok' });
+    const media422 = createApiMediaRepo(client422, () => 'inc-1', dbPerm);
+    const field422 = createApiFieldReportRepo(client422, () => 'inc-1', { db: dbPerm, mediaRepo: media422 });
+    await media422.putBlob(
+      {
+        id: 'bad-media-1',
+        incidentVersion: 'v1',
+        ownerId: 'u1',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: 4,
+        originalSha256: 'a'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' })
+    );
+    expect(
+      await field422.enqueueReport({
+        id: 'rep-bad-1',
+        idempotencyKey: 'idem-bad-1',
+        incidentVersion: 'v1',
+        ownerId: 'u1',
+        sessionId: 'u1:inc-1',
+        createdAt: '2026-09-12T08:00:00Z',
+        mediaIds: ['bad-media-1'],
+        record: {
+          id: 'rep-bad-1',
+          name: 'Bad photo',
+          role: 'reference',
+          visible: true,
+          source: { name: 'App', format: 'GeoJSON', importedAt: '2026-09-12T08:00:00Z' },
+          feature: {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+            properties: {
+              dearObservation: {
+                schema: 'field-observation/v1',
+                kind: 'road-damage',
+                observedAt: '2026-09-12T08:00:00Z',
+                note: 'Bad photo',
+                photos: []
+              },
+              dearSubmission: {
+                schema: 'field-submission/v1',
+                authorId: 'u1',
+                authorName: 'Resident',
+                role: 'resident',
+                locationSource: 'device',
+                submittedAt: '2026-09-12T08:00:00Z'
+              }
+            }
+          }
+        }
+      })
+    ).toBe('queued');
+    const permRes = await field422.flushOutbox('v1', 'u1', 'u1:inc-1');
+    expect(permRes.failed).toEqual([]);
+    expect(permRes.deferred).toContain('rep-bad-1');
+    expect(computeOutboxRetryDelayMs(permRes)).toBeNull();
   });
 });

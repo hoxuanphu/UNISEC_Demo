@@ -85,7 +85,7 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
     if (session.user.isAdmin) return true;
     return [...getActiveRoles()].some((role) => gisReadRoles.has(role));
   };
-  const gis = createApiGisRepo(auth.client, getIncidentId, { canReadGis });
+  const gis = createApiGisRepo(auth.client, getIncidentId, { canReadGis, eventStream });
   const landslides = createApiLandslideRepo(auth.client, getIncidentId);
   const privilegedRoles = new Set(['coordinator', 'rescue_team', 'rs_reviewer', 'admin']);
   const isResidentOnly = () => {
@@ -119,6 +119,7 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
         lastIncidentId = '';
         lastAccessToken = '';
         ops.reset?.();
+        gis.reset();
         eventStream.reset();
       }
       return;
@@ -129,6 +130,7 @@ export function createApiRepositories(options: ApiRepositoriesOptions): ApiWorks
       lastIncidentId = incidentId;
       lastAccessToken = session.accessToken;
       ops.reset?.();
+      gis.reset();
       eventStream.reset();
       eventStream.start();
     } else if (session.accessToken !== lastAccessToken) {

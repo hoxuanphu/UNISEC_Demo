@@ -2,6 +2,7 @@ import type { ScenarioEdit } from '../../domain/response/scenarioEdits';
 import type { GeometryRecord } from '../../geo/vector/types';
 import type { GisDraftPublication, GisLayerRepo, GisPublishResult, PublishedGisSnapshot } from '../contracts';
 import { ApiHttpError, type ApiClient } from './apiClient';
+import type { ApiEventStream } from './eventStream';
 
 type ApiGisLayerRow = {
   id: string;
@@ -84,7 +85,12 @@ function editToPayload(datasetVersion: string, edit: ScenarioEdit): Record<strin
 
 export type ApiGisRepoOptions = {
   canReadGis?: () => boolean;
+  eventStream?: ApiEventStream;
 };
+
+export interface ApiGisLayerRepo extends GisLayerRepo {
+  reset(): void;
+}
 
 /**
  * Fail-closed authoritative GIS layer & publication repository.
@@ -94,9 +100,11 @@ export function createApiGisRepo(
   client: ApiClient,
   getIncidentId: () => string | null,
   options: ApiGisRepoOptions = {}
-): GisLayerRepo {
+): ApiGisLayerRepo {
+  const eventStream = options.eventStream;
   const listeners = new Set<() => void>();
   const publishedEditIdsByVersion = new Map<string, Set<string>>();
+  let unsubEvents: (() => void) | null = null;
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -226,9 +234,25 @@ export function createApiGisRepo(
 
     subscribe(listener) {
       listeners.add(listener);
+      if (listeners.size === 1 && eventStream && !unsubEvents) {
+        unsubEvents = eventStream.subscribeEvents((event) => {
+          if (event.type === 'gis.published' || event.type === 'revision.published') {
+            notify();
+          }
+        });
+      }
       return () => {
         listeners.delete(listener);
+        if (!listeners.size) {
+          unsubEvents?.();
+          unsubEvents = null;
+        }
       };
+    },
+
+    reset() {
+      publishedEditIdsByVersion.clear();
+      notify();
     }
   };
 }

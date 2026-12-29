@@ -168,9 +168,13 @@ export function createApiFieldReportRepo(
     for (const refresher of signalRefreshers) refresher();
   };
 
-  const uploadLocalMediaForItems = async (items: ReportOutboxItem[], activeSessionId: string): Promise<Set<string>> => {
+  const uploadLocalMediaForItems = async (
+    items: ReportOutboxItem[],
+    activeSessionId: string
+  ): Promise<{ verifiedLocalIds: Set<string>; transientFailedLocalIds: Set<string> }> => {
     const verifiedLocalIds = new Set<string>();
-    if (!mediaRepo) return verifiedLocalIds;
+    const transientFailedLocalIds = new Set<string>();
+    if (!mediaRepo) return { verifiedLocalIds, transientFailedLocalIds };
 
     const seen = new Set<string>();
     for (const item of items) {
@@ -192,13 +196,22 @@ export function createApiFieldReportRepo(
           if (uploaded.status === 'verified') {
             uploadedServerMediaIds.set(localId, uploaded.mediaId);
             verifiedLocalIds.add(localId);
+          } else if (uploaded.status === 'pending') {
+            transientFailedLocalIds.add(localId);
           }
-        } catch {
-          /* Leave media unverified so SOS may send minimally or report stays deferred. */
+        } catch (error) {
+          // Permanent client rejections (400/403/413/422) stay deferred; transient network/5xx errors
+          // are flagged so the outbox scheduler retries with exponential backoff once connectivity recovers.
+          const permanentRejection =
+            error instanceof ApiHttpError &&
+            (error.status === 400 || error.status === 403 || error.status === 413 || error.status === 422);
+          if (!permanentRejection) {
+            transientFailedLocalIds.add(localId);
+          }
         }
       }
     }
-    return verifiedLocalIds;
+    return { verifiedLocalIds, transientFailedLocalIds };
   };
 
   return {
@@ -281,7 +294,10 @@ export function createApiFieldReportRepo(
       if (!incidentId) return { synced: [], deferred: [], failed: [] };
 
       const pendingItems = await outbox.list(incidentVersion, ownerId);
-      const verifiedLocalIds = await uploadLocalMediaForItems(pendingItems, activeSessionId);
+      const { verifiedLocalIds, transientFailedLocalIds } = await uploadLocalMediaForItems(
+        pendingItems,
+        activeSessionId
+      );
 
       const transport: FieldReportTransport = {
         async send(payload) {
@@ -331,6 +347,23 @@ export function createApiFieldReportRepo(
         ...(mediaRepo ? { verifiedMediaIds: verifiedLocalIds, waitForMedia: true } : {}),
         allowMinimalSos: true
       });
+      if (transientFailedLocalIds.size > 0 && summary.deferred.length > 0) {
+        const itemsById = new Map(pendingItems.map((item) => [item.id, item]));
+        const stillDeferred: string[] = [];
+        for (const id of summary.deferred) {
+          const item = itemsById.get(id);
+          const hasTransientMediaFailure =
+            !!item &&
+            item.sessionId === activeSessionId &&
+            (item.mediaIds ?? []).some((localId) => transientFailedLocalIds.has(localId));
+          if (hasTransientMediaFailure) {
+            if (!summary.failed.includes(id)) summary.failed.push(id);
+          } else {
+            stillDeferred.push(id);
+          }
+        }
+        summary.deferred = stillDeferred;
+      }
       if (summary.synced.length > 0) notifySignalRefresh();
       return summary;
     },

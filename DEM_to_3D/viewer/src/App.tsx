@@ -4,7 +4,7 @@ import { scenarioProperties } from './domain/response/scenarioProperties';
 import type { ScenarioTargetType } from './domain/response/scenarioEdits';
 import { useScenarioEdits } from './features/access/useScenarioEdits';
 import { useDemoSession, type DemoIdentity } from './features/access/demoSession';
-import { ApiSignIn } from './features/access/ApiSignIn';
+import { ApiAuthGate, resolveActiveAuthRole, resolveBootFallback, type BootConfig } from './app/ApiAuthGate';
 import { DemoSignIn } from './features/access/DemoSignIn';
 import { RepositoryProvider, resolveRepositoryMode } from './app/RepositoryProvider';
 import { WorkspaceStartup } from './app/WorkspaceStartup';
@@ -14,8 +14,8 @@ import { useWorkspacePreferences } from './app/useWorkspacePreferences';
 import { useTerrainWorkspace } from './features/terrain/useTerrainWorkspace';
 import { workspaceConfiguration } from './data/workspaceConfiguration';
 import { useRepositories } from './repositories/RepositoryContext';
-import type { AuthRole, AuthSession, RepositoryMode } from './repositories/contracts';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { AuthSession, RepositoryMode } from './repositories/contracts';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   CitizenShell,
   CoordinatorShell,
@@ -29,34 +29,12 @@ const RouteFilmWorkspace = lazy(() =>
   import('./features/route-film/RouteFilmWorkspace').then((module) => ({ default: module.RouteFilmWorkspace }))
 );
 
-export type BootConfig = {
-  mode: RepositoryMode;
-  apiBaseUrl: string;
-  incidentId?: string;
-};
-
-/**
- * Determine fallback boot config when `/workspace-config.json` fails to load.
- * Stay in `api` mode when `VITE_DEAR_API_BASE` is set instead of failing open to demo `local` mode.
- */
-export function resolveBootFallback(envApiBase: string): BootConfig {
-  const trimmed = envApiBase.trim();
-  if (trimmed) return { mode: 'api', apiBaseUrl: trimmed };
-  return { mode: 'local', apiBaseUrl: '' };
-}
+export { ApiAuthGate, resolveBootFallback, type BootConfig };
 
 function incidentIdFromManifestUrl(manifestUrl: string | undefined): string | undefined {
   if (!manifestUrl) return undefined;
   const match = /^\/api\/v1\/incidents\/([a-zA-Z0-9._-]+)\/manifest$/.exec(manifestUrl);
   return match?.[1];
-}
-
-function resolveActiveAuthRole(session: AuthSession, incidentId: string): AuthRole {
-  const membership = session.user.memberships.find((item) => item.incidentId === incidentId);
-  if (membership) return membership.role;
-  const incident = session.incidents.find((item) => item.id === incidentId);
-  if (incident && incident.roles.length > 0) return incident.roles[0];
-  return session.user.isAdmin ? 'admin' : 'resident';
 }
 
 export default function App(): JSX.Element {
@@ -140,44 +118,22 @@ function ApiResponseEntry({
       </p>
     );
   }
-  return <ApiAuthGate preferences={preferences} apiBaseUrl={apiBaseUrl} auth={auth} />;
-}
-
-export function ApiAuthGate({
-  preferences,
-  apiBaseUrl,
-  auth
-}: {
-  preferences: ReturnType<typeof useWorkspacePreferences>;
-  apiBaseUrl: string;
-  auth: NonNullable<ReturnType<typeof useRepositories>['auth']>;
-}): JSX.Element {
-  const authState = useSyncExternalStore(auth.subscribe, auth.snapshot, auth.snapshot);
-  const session = authState.session;
-  if (!session || !session.activeIncidentId) {
-    return <ApiSignIn locale={preferences.locale} onChangeLocale={preferences.setLocale} auth={auth} />;
-  }
-  const authRole = resolveActiveAuthRole(session, session.activeIncidentId);
-  const topAuthSurface = resolveWorkspaceSurface({
-    mode: 'api',
-    search: window.location.search,
-    role: authRole
-  });
-  if (topAuthSurface === 'gis') {
-    return <GisShell locale={preferences.locale} />;
-  }
-  const signOut = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    void auth.logout();
-  };
   return (
-    <ApiAuthenticatedWorkspace
-      key={session.activeIncidentId}
+    <ApiAuthGate
       preferences={preferences}
       apiBaseUrl={apiBaseUrl}
-      session={session}
-      incidentId={session.activeIncidentId}
-      onSignOut={signOut}
+      auth={auth}
+      renderGis={() => <GisShell locale={preferences.locale} />}
+      renderAuthenticated={({ session, incidentId, onSignOut }) => (
+        <ApiAuthenticatedWorkspace
+          key={`${session.user.id}:${incidentId}`}
+          preferences={preferences}
+          apiBaseUrl={apiBaseUrl}
+          session={session}
+          incidentId={incidentId}
+          onSignOut={onSignOut}
+        />
+      )}
     />
   );
 }

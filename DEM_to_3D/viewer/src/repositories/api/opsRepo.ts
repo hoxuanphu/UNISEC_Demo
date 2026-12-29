@@ -45,6 +45,10 @@ type ApiWorkEventRow = {
   note: string | null;
   ownerId: string;
   createdAt: string;
+  signature?: string | null;
+  objectId?: string | null;
+  title?: [string, string] | string[] | null;
+  ownerName?: string | null;
 };
 
 type ApiGuidanceRow = {
@@ -245,17 +249,48 @@ export function mapGuidanceRow(row: ApiGuidanceRow, crs: string = dataCrs): Resi
 function mapWorkRow(row: ApiWorkEventRow): WorkEntry {
   const status = WORK_STATUS_FROM_API[row.status] ?? 'pending';
   const note = row.note?.trim() ?? '';
+  const signature = row.signature?.trim() || row.taskKey;
+  const objectId = row.objectId?.trim() || row.taskKey;
+  const title: [string, string] =
+    Array.isArray(row.title) &&
+    row.title.length === 2 &&
+    typeof row.title[0] === 'string' &&
+    typeof row.title[1] === 'string' &&
+    row.title[0].trim() &&
+    row.title[1].trim()
+      ? [row.title[0], row.title[1]]
+      : [row.taskKey, row.taskKey];
+  const owner = row.ownerName?.trim() || row.ownerId?.trim() || (status !== 'pending' ? 'coordinator' : '');
   return {
     id: row.id,
     taskId: row.taskKey,
-    signature: row.taskKey,
-    title: [row.taskKey, row.taskKey],
-    objectId: row.taskKey,
+    signature,
+    title,
+    objectId,
     status,
     note: note || (status === 'done' || status === 'blocked' ? '-' : ''),
-    owner: row.ownerId?.trim() || (status !== 'pending' ? 'coordinator' : ''),
+    owner,
     at: row.createdAt
   };
+}
+
+/**
+ * Normalize server work-event rows into ascending chronological order so `workState()`
+ * (which scans in reverse) always selects the newest status for every task, even if a
+ * server or test fixture returns rows newest-first (`DESC`).
+ */
+function normalizeWorkRowsChronological(rows: ApiWorkEventRow[]): ApiWorkEventRow[] {
+  if (rows.length <= 1) return rows;
+  const firstTs = Date.parse(rows[0].createdAt);
+  const lastTs = Date.parse(rows[rows.length - 1].createdAt);
+  const base =
+    Number.isFinite(firstTs) && Number.isFinite(lastTs) && firstTs > lastTs ? [...rows].reverse() : [...rows];
+  return base.sort((a, b) => {
+    const ta = Date.parse(a.createdAt);
+    const tb = Date.parse(b.createdAt);
+    if (!Number.isFinite(ta) || !Number.isFinite(tb)) return 0;
+    return ta - tb;
+  });
 }
 
 function sameWorkEntry(a: WorkEntry, b: WorkEntry): boolean {
@@ -538,11 +573,13 @@ export function createApiOpsRepo(
       controller = localController;
       try {
         const res = await client.json<{ items?: ApiWorkEventRow[] }>(
-          `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events`,
+          `/api/v1/incidents/${encodeURIComponent(incidentId)}/work-events?limit=500`,
           { signal: localController.signal }
         );
         if (reqEpoch !== epoch || localController.signal.aborted) return;
-        const mapped = (Array.isArray(res?.items) ? res.items : []).map(mapWorkRow);
+        const rows = Array.isArray(res?.items) ? res.items : [];
+        const ordered = normalizeWorkRowsChronological(rows).slice(-500);
+        const mapped = ordered.map(mapWorkRow);
         emit({ value: decode(JSON.stringify(mapped)), error: false });
       } catch {
         if (reqEpoch !== epoch || localController.signal.aborted) return;
@@ -596,7 +633,11 @@ export function createApiOpsRepo(
               json: {
                 taskKey: entry.taskId,
                 status: WORK_STATUS_TO_API[entry.status],
-                note: entry.note || null
+                note: entry.note || null,
+                signature: entry.signature,
+                objectId: entry.objectId,
+                title: entry.title,
+                ownerName: entry.owner || null
               }
             });
           }

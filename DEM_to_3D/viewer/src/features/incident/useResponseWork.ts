@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   restoreWork,
   workEntry,
@@ -6,9 +6,9 @@ import {
   type WorkEntry,
   type WorkStatus
 } from '../../domain/response/responseWork';
-import { useRepositories } from '../../repositories/RepositoryContext';
+import { useRepositories, useRepositoryConnection } from '../../repositories/RepositoryContext';
 import { useRecord } from '../../shared/hooks/useRecord';
-import { browserRecordStore } from '../../shared/storage/recordStore';
+import { browserRecordStore, type SaveResult } from '../../shared/storage/recordStore';
 import { storageKeys } from '../../shared/storage/storageKeys';
 
 const none: WorkEntry[] = [];
@@ -27,15 +27,21 @@ export const responseWorkStore = (datasetVersion: string) =>
 
 export function useResponseWork(datasetVersion: string) {
   const { ops } = useRepositories();
+  const { isApi } = useRepositoryConnection();
   const store = useMemo(() => ops.work(datasetVersion, decodeWork), [ops, datasetVersion]);
   const { value: entries, error } = useRecord(store);
-  const record = (task: ResponseWork, status: WorkStatus, note: string, owner: string) => {
+  const [saveError, setSaveError] = useState(false);
+  const record = async (task: ResponseWork, status: WorkStatus, note: string, owner: string): Promise<SaveResult> => {
     const entry = workEntry(task, status, note, owner, new Date().toISOString());
-    void store.update((current) => [...current, entry].slice(-500));
+    // In API mode, never slice off the oldest entry client-side: the backend stores full history
+    // and returns the latest 500-event window, while opsRepo.work().update() enforces append-only integrity.
+    const result = await store.update((current) => (isApi ? [...current, entry] : [...current, entry].slice(-500)));
+    setSaveError(result !== 'saved');
+    return result;
   };
   return {
     entries,
-    error,
+    error: error || saveError,
     record,
     reset: () => {
       void store.clear();

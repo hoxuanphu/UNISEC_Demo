@@ -33,12 +33,17 @@ export function stripMediaForDrill(record: GeometryRecord): GeometryRecord | nul
 
 /**
  * Compute when the outbox scheduler should run the next retry attempt:
- * - Immediate fixed backoff (3 s) if any send failed;
+ * - Bounded exponential backoff (3 s -> 6 s -> 12 s -> 24 s -> max 30 s) if any send or transient media upload failed;
  * - Just after the earliest active lease expires if an item was blocked by a closed/sibling tab's lease;
  * - `null` when no automatic retry is needed.
  */
-export function computeOutboxRetryDelayMs(summary: OutboxFlushSummary, nowMs: number = Date.now()): number | null {
-  let delay: number | null = summary.failed.length > 0 ? 3000 : null;
+export function computeOutboxRetryDelayMs(
+  summary: OutboxFlushSummary,
+  nowMs: number = Date.now(),
+  retryAttempt: number = 0
+): number | null {
+  let delay: number | null =
+    summary.failed.length > 0 ? Math.min(30_000, 3000 * 2 ** Math.max(0, Math.floor(retryAttempt))) : null;
   if (summary.nextLeaseExpiryMs !== undefined) {
     const leaseWait = Math.max(250, summary.nextLeaseExpiryMs - nowMs + 200);
     delay = delay === null ? leaseWait : Math.min(delay, leaseWait);
@@ -316,6 +321,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
     if (!isLive || !online || !owner || !session || !activePending.length) return;
     let stopped = false;
     let timer: number | undefined;
+    let retryAttempt = 0;
     const retry = async () => {
       if (stopped || connection.sessionId() !== session) return;
       const summary =
@@ -339,7 +345,13 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
             );
       if (stopped) return;
       await refreshOutbox();
-      const nextDelay = computeOutboxRetryDelayMs(summary, Date.now());
+      if (summary.synced.length > 0) {
+        retryAttempt = 0;
+      }
+      const nextDelay = computeOutboxRetryDelayMs(summary, Date.now(), retryAttempt);
+      if (summary.failed.length > 0 && summary.synced.length === 0) {
+        retryAttempt = Math.min(retryAttempt + 1, 6);
+      }
       if (nextDelay !== null) {
         timer = window.setTimeout(() => void retry(), nextDelay);
       }
