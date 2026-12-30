@@ -106,6 +106,17 @@ def _split_sql_statements(sql: str) -> list[str]:
     return statements
 
 
+_COMPATIBLE_REWRITTEN_CHECKSUMS: dict[str, frozenset[str]] = {
+    # Pre-release dev revisions of idempotent 003 (1cbae98 ms-truncated, d4eb3f0 pre-strip rounding).
+    "003_normalize_road_assessment_utc.sql": frozenset(
+        {
+            "c9735a87006857ec196b7a5eed03dfdd1bc5a7a71227857d5650df8473f9396a",
+            "b128e11cf25e984e8359345145989855239f5520f85be143de45482fa08c92d3",
+        }
+    ),
+}
+
+
 def apply_sqlite_migrations(store: StorageBackend, migrations_dir: Path) -> list[str]:
     """Apply pending SQLite migrations atomically in sorted filename order."""
     if not migrations_dir.is_dir():
@@ -126,12 +137,22 @@ def apply_sqlite_migrations(store: StorageBackend, migrations_dir: Path) -> list
 
             existing_checksum = applied_map.get(version)
             if existing_checksum is not None:
-                if existing_checksum != checksum:
-                    raise StorageError(
-                        f"Migration checksum mismatch for {version}: "
-                        f"recorded={existing_checksum}, file={checksum}"
+                if existing_checksum == checksum:
+                    continue
+                if existing_checksum in _COMPATIBLE_REWRITTEN_CHECKSUMS.get(version, frozenset()):
+                    for statement in _split_sql_statements(sql):
+                        tx.execute(statement)
+                    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                    tx.execute(
+                        "UPDATE schema_migrations SET checksum = ?, applied_at = ? WHERE version = ?",
+                        (checksum, now_iso, version),
                     )
-                continue
+                    applied_now.append(version)
+                    continue
+                raise StorageError(
+                    f"Migration checksum mismatch for {version}: "
+                    f"recorded={existing_checksum}, file={checksum}"
+                )
 
             for statement in _split_sql_statements(sql):
                 tx.execute(statement)

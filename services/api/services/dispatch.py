@@ -360,17 +360,33 @@ def _load_incident_dem_grid(
         return None
 
 
-def _parse_point_wgs84(raw_json: Any, label: str) -> list[float]:
+def _parse_point_wgs84(
+    raw_json: Any,
+    label: str,
+    *,
+    current_version: int | None = None,
+    current_hazard_revision: int | None = None,
+) -> list[float]:
     geom = _safe_json_loads(raw_json, None) if isinstance(raw_json, str) else raw_json
     if not isinstance(geom, dict) or geom.get("type") != "Point":
-        raise ConflictError(code="unsafe_route", detail=f"{label} geometry must be a valid GeoJSON Point")
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"{label} geometry must be a valid GeoJSON Point",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
     coords = geom.get("coordinates")
     if (
         not isinstance(coords, list)
         or len(coords) < 2
         or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in coords[:2])
     ):
-        raise ConflictError(code="unsafe_route", detail=f"{label} coordinates are invalid")
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"{label} coordinates are invalid",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
     return [float(coords[0]), float(coords[1])]
 
 
@@ -391,6 +407,10 @@ def _resolve_target_point(
             current_hazard_revision=current_hazard_revision,
         )
     ref = target_ref.strip()
+    err_ctx = {
+        "current_version": current_version,
+        "current_hazard_revision": current_hazard_revision,
+    }
     if ref.startswith("community:"):
         key = ref[len("community:") :]
         row = tx.fetchone(
@@ -398,26 +418,37 @@ def _resolve_target_point(
             (incident_id, key, key),
         )
         if row is not None:
-            return _parse_point_wgs84(row["geom_geojson"], f"Target community {key!r}")
+            return _parse_point_wgs84(row["geom_geojson"], f"Target community {key!r}", **err_ctx)
         raise ConflictError(
             code="unsafe_route",
             detail=f"Target community {ref!r} not found in incident {incident_id!r}",
-            current_version=current_version,
-            current_hazard_revision=current_hazard_revision,
+            **err_ctx,
         )
-    if ref.startswith("submission:"):
-        key = ref[len("submission:") :]
+    if ref.startswith("household:"):
+        key = ref[len("household:") :]
+        row = tx.fetchone(
+            "SELECT geom_geojson FROM presence_clusters WHERE incident_id = ? AND (id = ? OR id = ?) LIMIT 1",
+            (incident_id, key, f"{incident_id}-{key}"),
+        )
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target household {key!r}", **err_ctx)
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Target household {ref!r} not found in incident {incident_id!r}",
+            **err_ctx,
+        )
+    if ref.startswith(("submission:", "report:")):
+        key = ref.split(":", 1)[1]
         row = tx.fetchone(
             "SELECT geom_geojson FROM field_submissions WHERE incident_id = ? AND id = ? LIMIT 1",
             (incident_id, key),
         )
         if row is not None:
-            return _parse_point_wgs84(row["geom_geojson"], f"Target submission {key!r}")
+            return _parse_point_wgs84(row["geom_geojson"], f"Target submission {key!r}", **err_ctx)
         raise ConflictError(
             code="unsafe_route",
             detail=f"Target submission {ref!r} not found in incident {incident_id!r}",
-            current_version=current_version,
-            current_hazard_revision=current_hazard_revision,
+            **err_ctx,
         )
     if ref.startswith(("site:", "poi:")):
         key = ref.split(":", 1)[1]
@@ -426,37 +457,92 @@ def _resolve_target_point(
             (incident_id, key),
         )
         if row is not None:
-            return _parse_point_wgs84(row["geom_geojson"], f"Target site {key!r}")
+            return _parse_point_wgs84(row["geom_geojson"], f"Target site {key!r}", **err_ctx)
         raise ConflictError(
             code="unsafe_route",
             detail=f"Target site {ref!r} not found in incident {incident_id!r}",
-            current_version=current_version,
-            current_hazard_revision=current_hazard_revision,
+            **err_ctx,
         )
-    # Direct ID/code match in communities, field_submissions, or response_sites (fail closed if missing)
+    if ref.startswith("device:"):
+        key = ref[len("device:") :]
+        row = tx.fetchone(
+            """
+            SELECT geom_geojson FROM device_positions
+            WHERE incident_id = ? AND device_id = ?
+            ORDER BY recorded_at DESC
+            LIMIT 1
+            """,
+            (incident_id, key),
+        )
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target device {key!r}", **err_ctx)
+        row = tx.fetchone(
+            """
+            SELECT geom_geojson FROM field_submissions
+            WHERE incident_id = ? AND device_id = ?
+            ORDER BY submitted_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            (incident_id, key),
+        )
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target device submission {key!r}", **err_ctx)
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Target device {ref!r} not found in incident {incident_id!r}",
+            **err_ctx,
+        )
+    # Direct ID/code match in communities, field_submissions, presence_clusters, device_positions, or response_sites
     row = tx.fetchone(
         "SELECT geom_geojson FROM communities WHERE incident_id = ? AND (id = ? OR code = ?) LIMIT 1",
         (incident_id, ref, ref),
     )
     if row is not None:
-        return _parse_point_wgs84(row["geom_geojson"], f"Target community {ref!r}")
+        return _parse_point_wgs84(row["geom_geojson"], f"Target community {ref!r}", **err_ctx)
     row = tx.fetchone(
         "SELECT geom_geojson FROM field_submissions WHERE incident_id = ? AND id = ? LIMIT 1",
         (incident_id, ref),
     )
     if row is not None:
-        return _parse_point_wgs84(row["geom_geojson"], f"Target submission {ref!r}")
+        return _parse_point_wgs84(row["geom_geojson"], f"Target submission {ref!r}", **err_ctx)
+    row = tx.fetchone(
+        "SELECT geom_geojson FROM presence_clusters WHERE incident_id = ? AND (id = ? OR id = ?) LIMIT 1",
+        (incident_id, ref, f"{incident_id}-{ref}"),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target household {ref!r}", **err_ctx)
+    row = tx.fetchone(
+        """
+        SELECT geom_geojson FROM device_positions
+        WHERE incident_id = ? AND device_id = ?
+        ORDER BY recorded_at DESC
+        LIMIT 1
+        """,
+        (incident_id, ref),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target device {ref!r}", **err_ctx)
+    row = tx.fetchone(
+        """
+        SELECT geom_geojson FROM field_submissions
+        WHERE incident_id = ? AND device_id = ?
+        ORDER BY submitted_at DESC, rowid DESC
+        LIMIT 1
+        """,
+        (incident_id, ref),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target device submission {ref!r}", **err_ctx)
     row = tx.fetchone(
         "SELECT geom_geojson FROM response_sites WHERE incident_id = ? AND id = ? LIMIT 1",
         (incident_id, ref),
     )
     if row is not None:
-        return _parse_point_wgs84(row["geom_geojson"], f"Target site {ref!r}")
+        return _parse_point_wgs84(row["geom_geojson"], f"Target site {ref!r}", **err_ctx)
     raise ConflictError(
         code="unsafe_route",
         detail=f"Target {ref!r} could not be resolved to a verified coordinate in incident {incident_id!r}",
-        current_version=current_version,
-        current_hazard_revision=current_hazard_revision,
+        **err_ctx,
     )
 
 
@@ -1919,6 +2005,17 @@ class DispatchService:
                 )
 
             cur_phase_for_resume = str(row["phase"])
+            expected_resume_dir = "return" if cur_phase_for_resume in ("returning", "arrived") else "outbound"
+            if any(opt["direction"] != expected_resume_dir for opt in norm_options):
+                raise ConflictError(
+                    code="unsafe_route",
+                    detail=(
+                        f"Resumed options in phase {cur_phase_for_resume!r} must all have "
+                        f"direction {expected_resume_dir!r}"
+                    ),
+                    current_version=current_version,
+                    current_hazard_revision=current_hr,
+                )
             resume_active_coords: Sequence[Sequence[float]] | None = None
             if cur_phase_for_resume in ("returning", "arrived"):
                 existing_resume_opts = _fetch_options_with_legs(tx, [order_id]).get(order_id, [])
@@ -1928,6 +2025,13 @@ class DispatchService:
                 )
                 if chosen_resume_opt is not None and isinstance(chosen_resume_opt.get("routeGeom"), dict):
                     resume_active_coords = chosen_resume_opt["routeGeom"]["coordinates"]
+                if resume_active_coords is None:
+                    raise ConflictError(
+                        code="unsafe_route",
+                        detail="Cannot verify resumed return route start without an active assigned route",
+                        current_version=current_version,
+                        current_hazard_revision=current_hr,
+                    )
             metrics_list = _validate_options_against_db(
                 tx,
                 incident_id=incident_id,

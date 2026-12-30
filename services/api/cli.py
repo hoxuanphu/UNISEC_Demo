@@ -473,6 +473,14 @@ def seed_local_workspace(
                             f"Refusing to overwrite existing revision {revision_id!r} asset {rel.as_posix()!r}: "
                             f"hash mismatch (disk={disk_hash}, candidate={expected_hash})."
                         )
+            manifest_disk_check = geo_prefix_dir / "manifest-v1.json"
+            if manifest_disk_check.is_file():
+                disk_manifest_hash, _ = _sha256_and_size(manifest_disk_check)
+                if disk_manifest_hash != manifest_hash:
+                    raise RuntimeError(
+                        f"Refusing to overwrite existing revision {revision_id!r} manifest on disk: "
+                        f"hash mismatch (disk={disk_manifest_hash}, db={manifest_hash})."
+                    )
 
         crs = packet["crs"]
         transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
@@ -500,6 +508,13 @@ def seed_local_workspace(
         local_network_meta = (
             json.loads(local_network_path.read_text(encoding="utf-8"))
             if local_network_path.is_file()
+            else None
+        )
+
+        presence_path = staging_dir / "scenarios" / "che-tao" / "resident-presence.json"
+        presence_meta = (
+            json.loads(presence_path.read_text(encoding="utf-8"))
+            if presence_path.is_file()
             else None
         )
 
@@ -589,6 +604,37 @@ def seed_local_workspace(
                         json.dumps({"type": "Point", "coordinates": [lon, lat]}),
                     ),
                 )
+
+            if isinstance(presence_meta, dict):
+                for cluster in presence_meta.get("clusters", []):
+                    if not isinstance(cluster, dict) or not cluster.get("id"):
+                        continue
+                    lon_val = cluster.get("longitude")
+                    lat_val = cluster.get("latitude")
+                    if not isinstance(lon_val, (int, float)) or not isinstance(lat_val, (int, float)):
+                        continue
+                    need_val = cluster.get("need")
+                    need_json = json.dumps(need_val, ensure_ascii=False) if isinstance(need_val, list) else "[]"
+                    tx.execute(
+                        """
+                        INSERT OR IGNORE INTO presence_clusters (
+                            id, incident_id, name_i18n, households, people, devices,
+                            need_i18n, geom_geojson, last_seen_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            f"{id_prefix}{cluster['id']}",
+                            incident_id,
+                            json.dumps(cluster.get("name", [cluster["id"], cluster["id"]]), ensure_ascii=False),
+                            int(cluster.get("households", 0)),
+                            int(cluster.get("people", 0)),
+                            int(cluster.get("devices", 0)),
+                            need_json,
+                            json.dumps({"type": "Point", "coordinates": [float(lon_val), float(lat_val)]}),
+                            str(cluster.get("lastSeenAt") or snapshot_at_utc),
+                        ),
+                    )
 
             for site in packet.get("responseSites", []):
                 lon, lat = _to_lon_lat(site["projected"])
@@ -832,9 +878,21 @@ def seed_local_workspace(
                 )
 
         # Atomically publish the verified staged directory only after the DB transaction commits (R2-11).
-        if not geo_prefix_dir.exists():
-            os.replace(staging_dir, geo_prefix_dir)
-            assets_copied = len(staged_files)
+        if existing_rev is None:
+            orphan_backup: Path | None = None
+            if geo_prefix_dir.exists():
+                orphan_backup = geo_root / f".orphan-{storage_prefix}-{uuid4().hex[:8]}"
+                os.replace(geo_prefix_dir, orphan_backup)
+            try:
+                os.replace(staging_dir, geo_prefix_dir)
+                assets_copied = len(staged_files)
+            except Exception:
+                if orphan_backup is not None and orphan_backup.exists() and not geo_prefix_dir.exists():
+                    os.replace(orphan_backup, geo_prefix_dir)
+                raise
+            finally:
+                if orphan_backup is not None and orphan_backup.exists():
+                    shutil.rmtree(orphan_backup, ignore_errors=True)
         else:
             for staged_file, rel in staged_files:
                 _, _, copied = _copy_file_atomic(staged_file, geo_prefix_dir / rel)

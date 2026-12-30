@@ -641,3 +641,49 @@ def test_r2_11_and_r2_12_seed_is_atomic_on_interruption_and_resists_source_mutat
         grid_disk = (geo_race / "terrain" / "che_tao_v2_tex.grid.bin").read_bytes()
         assert len(grid_disk) == manifest["terrain"]["grid"]["byteLength"]
         assert hashlib.sha256(grid_disk).hexdigest() == manifest["terrain"]["grid"]["sha256"]
+
+
+def test_r2_review_seed_presence_clusters_and_orphaned_dir_and_manifest_tamper(tmp_path: Path):
+    """Self-review fixes: seed populates presence_clusters, refuses tampered manifest-v1.json on re-seed, and atomically replaces orphaned geo dirs."""
+    import shutil
+
+    repo_root = Path(__file__).resolve().parents[3]
+    src_public = repo_root / "DEM_to_3D" / "viewer" / "public"
+    scenario_copy = tmp_path / "public_copy"
+    shutil.copytree(src_public / "scenarios" / "che-tao", scenario_copy / "scenarios" / "che-tao")
+    shutil.copytree(src_public / "terrain", scenario_copy / "terrain")
+
+    dev_settings = load_settings(
+        {
+            "DEAR_ENV": "development",
+            "DEAR_JWT_SECRET": "g" * 40,
+            "DEAR_SQLITE_PATH": str(tmp_path / "seed_rev.sqlite"),
+            "DEAR_MEDIA_ROOT": str(tmp_path / "media"),
+        }
+    )
+
+    # Pre-create an orphaned geo dir with a stale junk file before DB exists
+    orphan_dir = tmp_path / "media" / "geo" / "che-tao"
+    orphan_dir.mkdir(parents=True, exist_ok=True)
+    stale_junk = orphan_dir / "stale-orphan.txt"
+    stale_junk.write_text("stale", encoding="utf-8")
+
+    seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy)
+
+    # Orphan junk file must be gone (directory replaced atomically)
+    assert not stale_junk.exists()
+
+    # presence_clusters seeded from resident-presence.json (HH-01 present)
+    storage = SqliteStorageBackend(dev_settings.sqlite_path)
+    try:
+        with storage.read() as tx:
+            hh = tx.fetchone("SELECT id FROM presence_clusters WHERE incident_id = 'inc-che-tao' AND id = 'HH-01'")
+            assert hh is not None
+    finally:
+        storage.close()
+
+    # Tampering manifest-v1.json on disk must be caught and refused on re-seed
+    manifest_disk = orphan_dir / "manifest-v1.json"
+    manifest_disk.write_text('{"tampered": true}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="manifest|hash mismatch"):
+        seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy)

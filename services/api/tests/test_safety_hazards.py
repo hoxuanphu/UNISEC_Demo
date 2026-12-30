@@ -1295,3 +1295,97 @@ def test_r2_10_migration_003_preserves_full_6_digit_microseconds(tmp_path: Path)
         assert rows["ra-blocked"] > rows["ra-open"]
     finally:
         conn.close()
+
+
+def test_r2_review_migration_003_no_second_rounding_and_corridor_convexity_and_scalloped_multipolygon(
+    tmp_path: Path,
+):
+    """Self-review fixes: migration 003 never rounds .999999 up by +1s, 50km parallel leg prunes in O(1), and scalloped MultiPolygon containment is rejected."""
+    import sqlite3
+    import time
+    from services.api.geo.safety import (
+        _max_leg_deviation_from_road,
+        _validate_multipolygon_pairwise,
+    )
+    from services.api.storage.base import ValidationError
+
+    # 1. Migration 003 must NEVER round .999500-.999999 up by +1.000000s on non-zero timezone offsets
+    migrations_dir = Path(__file__).resolve().parents[1] / "migrations" / "sqlite"
+    db_path = tmp_path / "mig003_round.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript((migrations_dir / "001_initial.sql").read_text(encoding="utf-8"))
+        conn.executescript((migrations_dir / "002_work_event_metadata.sql").read_text(encoding="utf-8"))
+        conn.execute(
+            """
+            INSERT INTO incidents (id, code, title_i18n, data_kind, default_crs, hazard_revision, aoi_geojson, triggered_at, created_at)
+            VALUES ('inc-1', 'C1', '["T","T"]', 'synthetic', 'EPSG:32648', 1, '{}', '2026-09-12T00:00:00Z', '2026-09-12T00:00:00Z')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO incident_revisions (id, incident_id, version_no, dataset_version, review_status, snapshot_at, manifest_hash, manifest_object_key, hazard_revision)
+            VALUES ('rev-1', 'inc-1', 1, 'v1', 'draft', '2026-09-12T00:00:00Z', 'h', 'm.json', 1)
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO road_segments (id, incident_id, network_version, code, name_i18n, road_class, length_m, geom_geojson)
+            VALUES ('r1', 'inc-1', 'v1', 'R1', '["R1","R1"]', 'primary', 100.0, '{"type":"LineString","coordinates":[[104.04,21.74],[104.041,21.74]]}')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO road_assessments (id, road_id, revision_id, status, vehicle_passable, source_kind, observed_at)
+            VALUES
+                ('ra-pos-tz', 'r1', 'rev-1', 'open', '4x4', 'field', '2026-09-12T17:00:00.999999+07:00'),
+                ('ra-neg-tz', 'r1', 'rev-1', 'blocked', 'none', 'field', '2026-09-12T10:00:00.999500-05:00')
+            """
+        )
+        conn.commit()
+        conn.executescript((migrations_dir / "003_normalize_road_assessment_utc.sql").read_text(encoding="utf-8"))
+        rows = dict(conn.execute("SELECT id, observed_at FROM road_assessments").fetchall())
+        assert rows["ra-pos-tz"] == "2026-09-12T10:00:00.999999Z"
+        assert rows["ra-neg-tz"] == "2026-09-12T15:00:00.999500Z"
+    finally:
+        conn.close()
+
+    # 2. Convexity pruning: 50 km straight leg parallel at 34.99 m from a 2-vertex road finishes in < 0.05 s
+    t0 = time.perf_counter()
+    dev = _max_leg_deviation_from_road(
+        [(0.0, 34.99), (50_000.0, 34.99)],
+        [(0.0, 0.0), (50_000.0, 0.0)],
+        max_allowed_m=35.0,
+    )
+    elapsed = time.perf_counter() - t0
+    assert dev <= 35.0
+    assert elapsed < 0.05, f"Expected O(1) convexity pruning (<0.05s), took {elapsed:.3f}s"
+
+    # 3. Scalloped MultiPolygon where all 4 corners + 4 midpoints of inner square lie on outer boundary MUST raise ValidationError
+    inner = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 0.0)]
+    outer = [
+        (0.0, 0.0),
+        (2.5, -2.0),
+        (5.0, 0.0),
+        (7.5, -2.0),
+        (10.0, 0.0),
+        (12.0, 2.5),
+        (10.0, 5.0),
+        (12.0, 7.5),
+        (10.0, 10.0),
+        (7.5, 12.0),
+        (5.0, 10.0),
+        (2.5, 12.0),
+        (0.0, 10.0),
+        (-2.0, 7.5),
+        (0.0, 5.0),
+        (-2.0, 2.5),
+        (0.0, 0.0),
+    ]
+    with pytest.raises(ValidationError, match="overlap|intersect"):
+        _validate_multipolygon_pairwise(
+            [
+                (inner, [], (0.0, 0.0, 10.0, 10.0)),
+                (outer, [], (-2.0, -2.0, 12.0, 12.0)),
+            ]
+        )

@@ -175,7 +175,8 @@ export function createApiFieldReportRepo(
   };
 
   const uploadLocalMediaForItem = async (
-    item: ReportOutboxItem
+    item: ReportOutboxItem,
+    leaseToken: string
   ): Promise<{
     verifiedLocalIds: Set<string>;
     transientFailedLocalIds: Set<string>;
@@ -204,8 +205,13 @@ export function createApiFieldReportRepo(
       const persistedServerId = item.serverMediaIds?.[localId] ?? uploadedServerMediaIds.get(localId);
       if (alreadyAttached.has(localId) || persistedServerId) {
         if (persistedServerId && item.serverMediaIds?.[localId] !== persistedServerId) {
-          const canonical = await outbox.recordServerMediaId(item.id, localId, persistedServerId);
-          if (canonical) uploadedServerMediaIds.set(localId, canonical);
+          try {
+            const canonical = await outbox.recordServerMediaId(item.id, localId, persistedServerId);
+            if (canonical) uploadedServerMediaIds.set(localId, canonical);
+          } catch {
+            transientFailedLocalIds.add(localId);
+            continue;
+          }
         }
         verifiedLocalIds.add(localId);
         continue;
@@ -223,7 +229,7 @@ export function createApiFieldReportRepo(
         } else if (uploaded.status === 'pending') {
           transientFailedLocalIds.add(localId);
         } else if (uploaded.status === 'rejected') {
-          await outbox.recordRejectedMediaId(item.id, localId, 'media-rejected');
+          await outbox.recordRejectedMediaId(item.id, localId, 'media-rejected', leaseToken);
           permanentRejectedLocalIds.add(localId);
         }
       } catch (error) {
@@ -233,7 +239,7 @@ export function createApiFieldReportRepo(
           error instanceof ApiHttpError &&
           (error.status === 400 || error.status === 403 || error.status === 413 || error.status === 422);
         if (permanentRejection) {
-          await outbox.recordRejectedMediaId(item.id, localId, 'media-rejected');
+          await outbox.recordRejectedMediaId(item.id, localId, 'media-rejected', leaseToken);
           permanentRejectedLocalIds.add(localId);
         } else {
           transientFailedLocalIds.add(localId);

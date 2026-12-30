@@ -529,7 +529,9 @@ def run(chrome: str | None) -> None:
                     if st == 200 and len(subs) >= 2:
                         break
                     time.sleep(0.25)
-                assert len(subs) == 2, f"Expected 2 submissions (hazard + SOS), got {subs}"
+                assert len(subs) == 2, (
+                    f"Expected 2 submissions (hazard + SOS), got {subs}; sub_steps={sub_steps}; media_steps={media_steps}"
+                )
                 hazard_sub = next(s for s in subs if s["kind"] == "suspected-landslide")
                 sos_sub = next(s for s in subs if s["kind"] == "help")
                 assert len(hazard_sub["mediaIds"]) == 1, hazard_sub

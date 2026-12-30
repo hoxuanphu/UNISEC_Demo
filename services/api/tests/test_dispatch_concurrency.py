@@ -1857,3 +1857,136 @@ def test_r2_03_return_from_handover_requires_start_at_target_and_midroute_anchor
         },
     )
     assert good_mid_ret.status_code == 200 and good_mid_ret.json()["status"] == "returning", good_mid_ret.text
+
+
+def test_r2_review_frontend_target_refs_and_resume_direction_guards(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    """Self-review fixes: resolve household:/report:/device_id targetRefs from Coordinator UI and block resume_order direction/anchor bypasses."""
+    from services.api.geo.safety import validate_dispatch_option
+
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+    coord_id = seeded_accounts["coordinator"]["id"]
+    now = "2026-09-12T01:00:00Z"
+
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO presence_clusters (id, incident_id, name_i18n, households, people, devices, geom_geojson, last_seen_at)
+            VALUES ('HH-01', ?, '["HH-01","HH-01"]', 3, 9, 2, '{"type":"Point","coordinates":[104.043,21.740]}', ?)
+            """,
+            (inc_id, now),
+        )
+        tx.execute(
+            """
+            INSERT INTO field_submissions (
+                id, incident_id, author_id, device_id, role, kind, location_source,
+                submitted_at, geom_geojson, review_status, version
+            )
+            VALUES (
+                'sub-ui-1', ?, ?, 'GPS-UI-01', 'resident', 'help', 'device',
+                ?, '{"type":"Point","coordinates":[104.043,21.740]}', 'pending', 1
+            )
+            """,
+            (inc_id, coord_id, now),
+        )
+        tx.execute(
+            """
+            INSERT INTO device_positions (device_id, recorded_at, incident_id, role, geom_geojson)
+            VALUES ('DEV-TRACK-01', ?, ?, 'resident', '{"type":"Point","coordinates":[104.043,21.740]}')
+            """,
+            (now, inc_id),
+        )
+
+    # All real Coordinator UI targetRef formats must resolve cleanly when anchored at [104.043, 21.740]
+    for idx, tref in enumerate(("household:HH-01", "report:sub-ui-1", "GPS-UI-01", "DEV-TRACK-01")):
+        p = seeded_accounts["valid_dispatch_payload"](f"ui-tref-{idx}", target_ref=tref)
+        r = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=p)
+        assert r.status_code == 201, f"{tref}: {r.status_code} {r.text}"
+        oid = r.json()["id"]
+        # Release team via at-base recall before testing next targetRef
+        rec = api_client.post(
+            f"/api/v1/dispatch-orders/{oid}/recall",
+            headers=coord_h,
+            json={"ifVersion": 1, "atBaseConfirmed": True, "reason": "Next test"},
+        )
+        assert rec.status_code == 200 and rec.json()["status"] == "cancelled", rec.text
+
+    # Unknown household/report/device refs still fail closed 409
+    for idx, bad_ref in enumerate(("household:missing", "report:missing", "device:missing")):
+        p = seeded_accounts["valid_dispatch_payload"](f"ui-bad-{idx}", target_ref=bad_ref)
+        r = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=p)
+        assert r.status_code == 409 and r.json()["code"] == "unsafe_route", f"{bad_ref}: {r.status_code} {r.text}"
+
+    # Safety unit check: return option with check_start_anchor=False and active_route_coords_wgs84=None MUST fail closed
+    unanchored = validate_dispatch_option(
+        mode="vehicle",
+        coords_wgs84=[[104.043, 21.740], [104.040, 21.740]],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy={"reportedLandslideBufferM": 55.0, "maxSafeDemSlopeDeg": 30.0},
+        road_statuses={"road-main": {"status": "open", "vehiclePassable": "4x4"}},
+        road_geometries={"road-main": {"type": "LineString", "coordinates": [[104.040, 21.740], [104.043, 21.740]]}},
+        require_road_geometry=True,
+        base_point_wgs84=[104.040, 21.740],
+        target_point_wgs84=[104.043, 21.740],
+        direction="return",
+        check_start_anchor=False,
+        active_route_coords_wgs84=None,
+        landslide_polygons=[],
+        grid=None,
+    )
+    assert not unanchored.ok
+
+    # resume_order() on a suspended outbound order MUST reject a bogus direction="return" stub
+    r_ord = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("r2-rev-resume-dir"),
+    )
+    assert r_ord.status_code == 201
+    oid = r_ord.json()["id"]
+    opt_id = r_ord.json()["options"][0]["id"]
+    assert api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "accepted", "choiceId": opt_id, "ifVersion": 1, "expectedHazardRevision": 1},
+    ).status_code == 200
+    assert api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={"phase": "en_route", "ifVersion": 2, "expectedHazardRevision": 1},
+    ).status_code == 200
+    assert api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-main", "status": "blocked", "vehiclePassable": "none"},
+    ).status_code == 201
+    cur = api_client.get(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h).json()["items"][0]
+    assert cur["status"] == "suspended"
+
+    bogus_return_resume = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=coord_h,
+        json={
+            "ifVersion": cur["version"],
+            "expectedHazardRevision": 2,
+            "options": [
+                {
+                    "mode": "vehicle",
+                    "isPrimary": True,
+                    "direction": "return",
+                    "routeGeom": {
+                        "type": "LineString",
+                        "coordinates": [[104.040, 21.744], [104.040, 21.740]],
+                    },
+                    "legs": [{"sequenceNo": 0, "kind": "road", "roadId": "road-alt", "fromIndex": 0, "toIndex": 1}],
+                }
+            ],
+        },
+    )
+    assert bogus_return_resume.status_code in (409, 422), bogus_return_resume.text

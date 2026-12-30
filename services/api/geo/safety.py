@@ -18,6 +18,7 @@ DEFAULT_MAX_SAFE_DEM_SLOPE_DEG = 30.0
 DEFAULT_MAX_ROAD_DEVIATION_M = 35.0
 DEFAULT_MAX_ENDPOINT_ANCHOR_M = 300.0
 _ROAD_CORRIDOR_TOLERANCE_M = 0.05
+_MAX_CORRIDOR_BISECTIONS = 10_000
 _VALID_MODES = frozenset({"foot", "vehicle"})
 _VALID_DIRECTIONS = frozenset({"outbound", "return"})
 _VALID_LEG_KINDS = frozenset({"road", "terrain"})
@@ -315,6 +316,30 @@ def _point_strictly_inside_polygon(p: Point2D, exterior: Ring2D, holes: Sequence
     return True
 
 
+def _polygon_interior_point(exterior: Ring2D, holes: Sequence[Ring2D]) -> Point2D | None:
+    """Return a guaranteed strictly interior point for any valid simple polygon (with optional holes)."""
+    all_rings = [exterior, *holes]
+    ys = sorted({pt[1] for ring in all_rings for pt in _ring_open_vertices(ring)})
+    if len(ys) < 2:
+        return None
+    all_edges = [edge for ring in all_rings for edge in _ring_edges(ring)]
+    for idx in range(len(ys) - 1):
+        y_mid = 0.5 * (ys[idx] + ys[idx + 1])
+        if ys[idx + 1] - ys[idx] <= _GEOM_EPS:
+            continue
+        xs: list[float] = []
+        for (ax, ay), (bx, by) in all_edges:
+            if (ay > y_mid) != (by > y_mid):
+                xs.append(ax + (y_mid - ay) * (bx - ax) / (by - ay))
+        xs.sort()
+        for k in range(0, len(xs) - 1, 2):
+            if xs[k + 1] - xs[k] > _GEOM_EPS:
+                candidate = (0.5 * (xs[k] + xs[k + 1]), y_mid)
+                if _point_strictly_inside_polygon(candidate, exterior, holes):
+                    return candidate
+    return None
+
+
 def _validate_multipolygon_pairwise(polygons: Sequence[ProjectedPolygon]) -> None:
     """Reject MultiPolygons whose component polygons overlap, duplicate, or share 1D boundary spans (R2-09)."""
     count = len(polygons)
@@ -326,6 +351,8 @@ def _validate_multipolygon_pairwise(polygons: Sequence[ProjectedPolygon]) -> Non
         all_edges_i = [*edges_i, *(e for h in holes_i for e in _ring_edges(h))]
         verts_i = _ring_open_vertices(ext_i)
         mids_i = [((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5) for a, b in edges_i]
+        interior_i = _polygon_interior_point(ext_i, holes_i)
+        samples_i = [*verts_i, *mids_i, *([interior_i] if interior_i is not None else [])]
         for j in range(i + 1, count):
             ext_j, holes_j, bbox_j = polygons[j]
             if (
@@ -345,10 +372,12 @@ def _validate_multipolygon_pairwise(polygons: Sequence[ProjectedPolygon]) -> Non
                         )
             verts_j = _ring_open_vertices(ext_j)
             mids_j = [((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5) for a, b in edges_j]
-            for pt in (*verts_i, *mids_i):
+            interior_j = _polygon_interior_point(ext_j, holes_j)
+            samples_j = [*verts_j, *mids_j, *([interior_j] if interior_j is not None else [])]
+            for pt in samples_i:
                 if _point_strictly_inside_polygon(pt, ext_j, holes_j):
                     raise ValidationError(f"MultiPolygon components {i} and {j} overlap")
-            for pt in (*verts_j, *mids_j):
+            for pt in samples_j:
                 if _point_strictly_inside_polygon(pt, ext_i, holes_i):
                     raise ValidationError(f"MultiPolygon components {i} and {j} overlap")
 
@@ -496,6 +525,25 @@ def _point_to_polyline_distance(p: Point2D, poly: Sequence[Point2D]) -> float:
     return min_dist
 
 
+def _segment_covered_by_single_road_edge(
+    p0: Point2D,
+    p1: Point2D,
+    road_poly: Sequence[Point2D],
+    limit_m: float,
+) -> bool:
+    """Convexity test: d(x, segment(c, d)) is convex in x, so if both p0 and p1 are within limit_m of the same road edge, every point on [p0, p1] is guaranteed within limit_m."""
+    thresh = limit_m + _GEOM_EPS
+    for i in range(len(road_poly) - 1):
+        c = road_poly[i]
+        d = road_poly[i + 1]
+        if (
+            _point_to_segment_distance(p0, c, d) <= thresh
+            and _point_to_segment_distance(p1, c, d) <= thresh
+        ):
+            return True
+    return False
+
+
 def _max_leg_deviation_from_road(
     leg_coords: Sequence[Point2D],
     road_poly: Sequence[Point2D],
@@ -503,12 +551,12 @@ def _max_leg_deviation_from_road(
 ) -> float:
     """Compute worst-case continuous deviation of leg_coords from road_poly (R2-05).
 
-    Because Euclidean distance d(x, road_poly) is 1-Lipschitz, every point x on segment [p0, p1]
-    of length L satisfies d(x) <= 0.5 * (d(p0) + d(p1) + L). Branch-and-bound bisection prunes
-    any sub-segment whose upper bound is within limit and guarantees no overshoot > 0.025 m
-    can escape detection (catching U-shaped detours that fixed-interval sampling misses).
+    Combines O(1) single-edge convexity pruning (eliminating worst-case parallel-segment blowup)
+    with 1-Lipschitz branch-and-bound bisection (catching U-shaped detours that fixed sampling
+    misses) and a bounded fail-closed bisection budget.
     """
     worst = 0.0
+    bisections = 0
     for idx in range(len(leg_coords) - 1):
         a = leg_coords[idx]
         b = leg_coords[idx + 1]
@@ -520,6 +568,8 @@ def _max_leg_deviation_from_road(
             worst = db
         if max_allowed_m is not None and worst > max_allowed_m + _GEOM_EPS:
             return worst
+        if max_allowed_m is not None and _segment_covered_by_single_road_edge(a, b, road_poly, max_allowed_m):
+            continue
 
         stack: list[tuple[Point2D, float, Point2D, float]] = [(a, da, b, db)]
         while stack:
@@ -529,10 +579,15 @@ def _max_leg_deviation_from_road(
             if max_allowed_m is not None:
                 if upper_bound <= max_allowed_m + _GEOM_EPS:
                     continue
+                if _segment_covered_by_single_road_edge(p0, p1, road_poly, max_allowed_m):
+                    continue
             elif upper_bound <= worst + _ROAD_CORRIDOR_TOLERANCE_M * 0.5:
                 continue
             if seg_len <= _ROAD_CORRIDOR_TOLERANCE_M:
                 continue
+            bisections += 1
+            if bisections > _MAX_CORRIDOR_BISECTIONS:
+                return (max_allowed_m + 1.0) if max_allowed_m is not None else math.inf
             mid = (0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]))
             dm = _point_to_polyline_distance(mid, road_poly)
             if dm > worst:
@@ -694,7 +749,12 @@ def validate_dispatch_option(
                     metrics={"crs": norm_crs, "targetAnchorDistanceM": round(start_target_dist, 3)},
                 )
 
-    if direction == "return" and not check_start_anchor and active_route_coords_wgs84 is not None:
+    if direction == "return" and not check_start_anchor:
+        if active_route_coords_wgs84 is None:
+            return SafetyValidationResult(
+                ok=False,
+                reason="return route start verification requires either target anchor or active assigned route corridor",
+            )
         if len(active_route_coords_wgs84) < 2:
             return SafetyValidationResult(
                 ok=False,

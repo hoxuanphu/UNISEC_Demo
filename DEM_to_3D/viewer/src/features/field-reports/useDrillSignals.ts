@@ -263,6 +263,10 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
           await refreshOutbox();
           return 'saved' as const;
         }
+        if (summary.rejected?.includes(record.id)) {
+          await refreshOutbox();
+          return 'refused' as const;
+        }
         const pendingAfterFirst = await fieldReports.listOutbox(version, owner).catch(() => null);
         if (pendingAfterFirst && !pendingAfterFirst.some((item) => item.id === record.id)) {
           await refreshOutbox();
@@ -275,6 +279,7 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
           summary = await runApiFlush(liveSession);
           await refreshOutbox();
           if (summary.synced.includes(record.id)) return 'saved' as const;
+          if (summary.rejected?.includes(record.id)) return 'refused' as const;
           const pendingAfterSecond = await fieldReports.listOutbox(version, owner).catch(() => null);
           if (pendingAfterSecond && !pendingAfterSecond.some((item) => item.id === record.id)) {
             return 'saved' as const;

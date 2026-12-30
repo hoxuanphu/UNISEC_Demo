@@ -3281,4 +3281,214 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     expect(presignCalls).toBe(1);
     expect(f2.rejected).toContain('out-422-once');
   });
+
+  it('R2-review: multi-photo SOS (503 + 422) does not re-POST or wipe attachedMediaIds after terminal rejection, and prepareMedia throw releases lease', async () => {
+    const db = createMemoryDearDatabase();
+    let photoAStatus = 503;
+    let postSubmissionsCalls = 0;
+    let attachCalls = 0;
+    let photoBPresignCalls = 0;
+    const pngBlobA = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    const pngBlobB = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], {
+      type: 'image/png'
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/presign')) {
+        const body = JSON.parse(String(init?.body)) as { byteLength?: number };
+        if (body.byteLength === pngBlobB.size) {
+          photoBPresignCalls += 1;
+          return new Response(JSON.stringify({ detail: 'Invalid media B' }), { status: 422 });
+        }
+        if (photoAStatus === 503) {
+          return new Response(JSON.stringify({ detail: 'Temp outage' }), { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            mediaId: 'med-A-1',
+            uploadUrl: '/api/v1/media/upload/tok-A',
+            expiresAt: '2026-09-12T09:00:00Z'
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/api/v1/media/upload/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/complete')) {
+        return new Response(
+          JSON.stringify({
+            mediaId: 'med-A-1',
+            verificationStatus: 'verified',
+            byteLength: pngBlobA.size,
+            sha256: 'a'.repeat(64)
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/submissions/sub-multi-1/media') && init?.method === 'POST') {
+        attachCalls += 1;
+        return new Response(
+          JSON.stringify({ submissionId: 'sub-multi-1', mediaId: 'med-A-1', attached: true, version: 2 }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/submissions') && init?.method === 'POST') {
+        postSubmissionsCalls += 1;
+        return new Response(JSON.stringify({ id: 'sub-multi-1' }), { status: 201 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    await mediaRepo.putBlob(
+      {
+        id: 'photo-A',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: pngBlobA.size,
+        originalSha256: 'a'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      pngBlobA
+    );
+    await mediaRepo.putBlob(
+      {
+        id: 'photo-B',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: pngBlobB.size,
+        originalSha256: 'b'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      pngBlobB
+    );
+
+    const reports = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo });
+    await reports.enqueueReport({
+      id: 'out-multi-sos',
+      idempotencyKey: 'idem-multi-sos',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      record: {
+        id: 'sos-multi',
+        name: 'SOS',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'help',
+              note: 'Urgent',
+              observedAt: '2026-09-12T08:00:00Z'
+            },
+            dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+          }
+        }
+      },
+      mediaIds: ['photo-A', 'photo-B']
+    });
+
+    // Flush 1: SOS text succeeds (1 POST), photo-A 503 (mediaRetryPending), photo-B 422 (rejected)
+    const f1 = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(postSubmissionsCalls).toBe(1);
+    expect(f1.synced).toContain('out-multi-sos');
+    expect(f1.mediaRetryPending).toContain('out-multi-sos');
+    expect(f1.rejected).toContain('out-multi-sos');
+
+    // Flush 2: photo-A recovers (201 -> attached), photo-B skipped -> terminal failed / media-rejected
+    photoAStatus = 201;
+    const f2 = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(postSubmissionsCalls).toBe(1);
+    expect(attachCalls).toBe(1);
+    expect(photoBPresignCalls).toBe(1);
+    expect(f2.rejected).toContain('out-multi-sos');
+
+    // Flush 3: MUST NOT re-POST, MUST NOT re-attach photo-A, MUST NOT wipe attachedMediaIds!
+    const f3 = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(postSubmissionsCalls).toBe(1);
+    expect(attachCalls).toBe(1);
+    expect(photoBPresignCalls).toBe(1);
+    expect(f3.rejected).toContain('out-multi-sos');
+    const remaining = await reports.listOutbox('v1', 'usr-res');
+    expect(remaining[0]?.status).toBe('failed');
+    expect(remaining[0]?.attachedMediaIds).toEqual(['photo-A']);
+
+    // prepareMedia throw must release lease cleanly and allow subsequent items to flush
+    const db2 = createMemoryDearDatabase();
+    const outbox2 = createLocalOutbox({ db: db2 });
+    const makeRec = (id: string): GeometryRecord => ({
+      id,
+      name: id,
+      role: 'reference',
+      visible: true,
+      source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+        properties: {
+          dearObservation: {
+            schema: 'field-observation/v1',
+            kind: 'survey',
+            note: 'N',
+            observedAt: '2026-09-12T08:00:00Z'
+          },
+          dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+        }
+      }
+    });
+    await outbox2.enqueue({
+      id: 'item-1',
+      idempotencyKey: 'k-1',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:01Z',
+      record: makeRec('item-1'),
+      mediaIds: ['m-1']
+    });
+    await outbox2.enqueue({
+      id: 'item-2',
+      idempotencyKey: 'k-2',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:02Z',
+      record: makeRec('item-2')
+    });
+    const res2 = await outbox2.flush(
+      'v1',
+      'usr-res',
+      'sess-1',
+      { send: async () => ({ status: 'saved', serverId: 's-2' }) },
+      {
+        prepareMedia: async (item) => {
+          if (item.id === 'item-1') throw new Error('IDB boom');
+          return {
+            verifiedLocalIds: new Set(),
+            transientFailedLocalIds: new Set(),
+            permanentRejectedLocalIds: new Set()
+          };
+        }
+      }
+    );
+    expect(res2.failed).toContain('item-1');
+    expect(res2.synced).toContain('item-2');
+    const afterThrow = await outbox2.list('v1', 'usr-res');
+    expect(afterThrow[0]?.status).toBe('queued');
+  });
 });

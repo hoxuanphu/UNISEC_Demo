@@ -1,95 +1,67 @@
 -- Normalize legacy road_assessments.observed_at timestamps (e.g. +07:00 or variable precision)
 -- into canonical 27-character UTC ISO-8601 strings (YYYY-MM-DDTHH:MM:SS.ffffffZ) while preserving
--- all 6 microsecond digits so lexicographical ordering matches true chronological order (BE-05-01, R2-10).
-WITH normalized AS (
+-- all 6 microsecond digits without SQLite millisecond rounding on .999500-.999999 (BE-05-01, R2-10).
+WITH base AS (
     SELECT
         rowid AS rid,
-        strftime('%Y-%m-%dT%H:%M:%S', observed_at) AS utc_sec,
-        CASE
-            WHEN instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') > 0 THEN
-                substr(
-                    CASE
-                        WHEN instr(
-                            substr(
-                                substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                            ),
-                            '+'
-                        ) > 0 THEN
-                            substr(
-                                substr(
-                                    substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                    instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                ),
-                                1,
-                                instr(
-                                    substr(
-                                        substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                        instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                    ),
-                                    '+'
-                                ) - 1
-                            )
-                        WHEN instr(
-                            substr(
-                                substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                            ),
-                            '-'
-                        ) > 0 THEN
-                            substr(
-                                substr(
-                                    substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                    instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                ),
-                                1,
-                                instr(
-                                    substr(
-                                        substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                        instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                    ),
-                                    '-'
-                                ) - 1
-                            )
-                        WHEN instr(
-                            upper(
-                                substr(
-                                    substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                    instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                )
-                            ),
-                            'Z'
-                        ) > 0 THEN
-                            substr(
-                                substr(
-                                    substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                    instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                ),
-                                1,
-                                instr(
-                                    upper(
-                                        substr(
-                                            substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                            instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                                        )
-                                    ),
-                                    'Z'
-                                ) - 1
-                            )
-                        ELSE
-                            substr(
-                                substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1),
-                                instr(substr(replace(observed_at, ' ', 'T'), instr(replace(observed_at, ' ', 'T'), 'T') + 1), '.') + 1
-                            )
-                    END || '000000',
-                    1,
-                    6
-                )
-            ELSE '000000'
-        END AS frac_us
+        replace(observed_at, ' ', 'T') AS ts
     FROM road_assessments
     WHERE observed_at NOT GLOB '????-??-??T??:??:??.??????Z'
       AND strftime('%Y-%m-%dT%H:%M:%S', observed_at) IS NOT NULL
+),
+split_dot AS (
+    SELECT
+        rid,
+        ts,
+        CASE
+            WHEN instr(ts, 'T') > 0
+             AND instr(substr(ts, instr(ts, 'T') + 1), '.') > 0
+            THEN instr(ts, 'T') + instr(substr(ts, instr(ts, 'T') + 1), '.')
+            ELSE 0
+        END AS dot_pos
+    FROM base
+),
+split_frac AS (
+    SELECT
+        rid,
+        dot_pos,
+        CASE WHEN dot_pos > 0 THEN substr(ts, 1, dot_pos - 1) ELSE ts END AS pre_dot,
+        CASE WHEN dot_pos > 0 THEN substr(ts, dot_pos + 1) ELSE '' END AS after_dot
+    FROM split_dot
+),
+tz_split AS (
+    SELECT
+        rid,
+        dot_pos,
+        pre_dot,
+        after_dot,
+        CASE
+            WHEN dot_pos = 0 THEN 0
+            WHEN instr(after_dot, '+') > 0 THEN instr(after_dot, '+')
+            WHEN instr(after_dot, '-') > 0 THEN instr(after_dot, '-')
+            WHEN instr(upper(after_dot), 'Z') > 0 THEN instr(upper(after_dot), 'Z')
+            ELSE 0
+        END AS tz_pos
+    FROM split_frac
+),
+normalized AS (
+    SELECT
+        rid,
+        -- Strip fractional seconds before strftime so SQLite never rounds .999500-.999999 up by +1s
+        strftime(
+            '%Y-%m-%dT%H:%M:%S',
+            CASE
+                WHEN dot_pos = 0 THEN pre_dot
+                WHEN tz_pos > 0 THEN pre_dot || substr(after_dot, tz_pos)
+                ELSE pre_dot
+            END
+        ) AS utc_sec,
+        CASE
+            WHEN dot_pos = 0 THEN '000000'
+            WHEN tz_pos > 0 THEN substr(substr(after_dot, 1, tz_pos - 1) || '000000', 1, 6)
+            ELSE substr(after_dot || '000000', 1, 6)
+        END AS frac_us
+    FROM tz_split
 )
 UPDATE road_assessments
 SET observed_at = (
@@ -97,4 +69,4 @@ SET observed_at = (
     FROM normalized
     WHERE normalized.rid = road_assessments.rowid
 )
-WHERE rowid IN (SELECT rid FROM normalized);
+WHERE rowid IN (SELECT rid FROM normalized WHERE utc_sec IS NOT NULL);
