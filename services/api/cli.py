@@ -54,11 +54,16 @@ def _copy_file_atomic(src: Path, dest: Path) -> tuple[str, int, bool]:
             return src_hash, src_size, False
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
+    written_hasher = hashlib.sha256()
+    written_size = 0
     try:
         with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".tmp-", delete=False) as tmp:
             tmp_path = Path(tmp.name)
             with src.open("rb") as fh:
-                shutil.copyfileobj(fh, tmp, length=_HASH_CHUNK_SIZE)
+                while chunk := fh.read(_HASH_CHUNK_SIZE):
+                    tmp.write(chunk)
+                    written_hasher.update(chunk)
+                    written_size += len(chunk)
             tmp.flush()
             os.fsync(tmp.fileno())
         os.replace(tmp_path, dest)
@@ -66,7 +71,7 @@ def _copy_file_atomic(src: Path, dest: Path) -> tuple[str, int, bool]:
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
-    return src_hash, src_size, True
+    return written_hasher.hexdigest(), written_size, True
 
 
 def _write_json_atomic(dest: Path, payload: dict[str, Any]) -> tuple[str, int]:
@@ -355,7 +360,8 @@ def seed_local_workspace(
     if not manifest_src.is_file() or not incident_src.is_file():
         raise FileNotFoundError(f"Prepared che-tao scenario not found under {public_dir}")
 
-    geo_prefix_dir = settings.media_root.resolve() / "geo" / storage_prefix
+    geo_root = settings.media_root.resolve() / "geo"
+    geo_prefix_dir = geo_root / storage_prefix
     source_files: list[tuple[Path, Path]] = []
     for subdir in ("terrain", "scenarios/che-tao"):
         src_root = public_dir / Path(*subdir.split("/"))
@@ -367,53 +373,83 @@ def seed_local_workspace(
             rel = src_file.relative_to(public_dir)
             source_files.append((src_file, rel))
 
-    raw_manifest = json.loads(manifest_src.read_text(encoding="utf-8"))
-    packet = json.loads(incident_src.read_text(encoding="utf-8"))
-    inc_meta = packet["incident"]
-    incident_code = inc_meta["id"] if is_default_incident else f"{inc_meta['id']}-{incident_id}"
-    dataset_version = (
-        raw_manifest["datasetVersion"]
-        if is_default_incident
-        else f"{raw_manifest['datasetVersion']}-{incident_id}"
-    )
+    # Snapshot pre-copy digests so any mid-seed mutation of source files (TOCTOU) is caught fail-closed (R2-12).
+    pre_copy_digests: dict[str, tuple[str, int]] = {
+        rel.as_posix(): _sha256_and_size(src_file) for src_file, rel in source_files
+    }
 
-    scoped_packet_bytes: bytes | None = None
-    override_digests: dict[str, tuple[str, int]] = {}
-    for src_file, rel in source_files:
-        override_digests[rel.as_posix()] = _sha256_and_size(src_file)
+    # Stage ALL assets, scoped incident.json, and manifest-v1.json in a private temp directory under geo_root
+    # so an interruption or validation error NEVER leaves partial/unscoped files in geo_prefix_dir (R2-11).
+    geo_root.mkdir(parents=True, exist_ok=True)
+    staging_dir = Path(tempfile.mkdtemp(prefix=f".staging-{storage_prefix}-", dir=geo_root))
+    storage: SqliteStorageBackend | None = None
+    assets_copied = 0
+    users_summary: dict[str, dict[str, Any]] = {}
+    sample_invite_code: str | None = None
+    eo_count = 0
 
-    if not is_default_incident:
-        scoped_packet = dict(packet)
-        scoped_packet["datasetVersion"] = dataset_version
-        scoped_inc_meta = dict(inc_meta)
-        scoped_inc_meta["id"] = incident_code
-        scoped_packet["incident"] = scoped_inc_meta
-        scoped_packet_bytes = json.dumps(scoped_packet, ensure_ascii=False, indent=2).encode("utf-8")
-        override_digests["scenarios/che-tao/v0.3/incident.json"] = (
-            hashlib.sha256(scoped_packet_bytes).hexdigest(),
-            len(scoped_packet_bytes),
-        )
-        packet = scoped_packet
-        inc_meta = scoped_inc_meta
-
-    rewritten_manifest = _rewrite_manifest_urls(
-        raw_manifest,
-        incident_id=incident_id,
-        geo_prefix_dir=public_dir,
-        override_digests=override_digests,
-    )
-    rewritten_manifest["incidentId"] = incident_code
-    rewritten_manifest["datasetVersion"] = dataset_version
-    manifest_object_key = f"{storage_prefix}/manifest-v1.json"
-    candidate_manifest_bytes = json.dumps(rewritten_manifest, ensure_ascii=False, indent=2).encode("utf-8")
-    manifest_hash = hashlib.sha256(candidate_manifest_bytes).hexdigest()
-
-    revision_id = f"rev-{incident_id}-1"
-    storage = SqliteStorageBackend(settings.sqlite_path)
-    storage.migrate()
-
-    # BE-07-01: Never overwrite an existing revision's manifest or asset files on disk when content diverges.
     try:
+        override_digests: dict[str, tuple[str, int]] = {}
+        staged_files: list[tuple[Path, Path]] = []
+        for src_file, rel in source_files:
+            staged_dest = staging_dir / rel
+            written_hash, written_size, _ = _copy_file_atomic(src_file, staged_dest)
+            # Re-verify written bytes on disk match the pre-copy source snapshot (fail closed on TOCTOU, R2-12).
+            disk_hash, disk_size = _sha256_and_size(staged_dest)
+            expected_src_hash, expected_src_size = pre_copy_digests[rel.as_posix()]
+            if (
+                disk_hash != written_hash
+                or disk_size != written_size
+                or disk_hash != expected_src_hash
+                or disk_size != expected_src_size
+            ):
+                raise RuntimeError(
+                    f"Source asset {rel.as_posix()!r} changed during seed staging "
+                    f"(expected {expected_src_hash}/{expected_src_size}, staged {disk_hash}/{disk_size})."
+                )
+            override_digests[rel.as_posix()] = (disk_hash, disk_size)
+            staged_files.append((staged_dest, rel))
+
+        staged_manifest_path = staging_dir / "scenarios" / "che-tao" / "v0.3" / "manifest.json"
+        staged_incident_path = staging_dir / "scenarios" / "che-tao" / "v0.3" / "incident.json"
+        raw_manifest = json.loads(staged_manifest_path.read_text(encoding="utf-8"))
+        packet = json.loads(staged_incident_path.read_text(encoding="utf-8"))
+        inc_meta = packet["incident"]
+        incident_code = inc_meta["id"] if is_default_incident else f"{inc_meta['id']}-{incident_id}"
+        dataset_version = (
+            raw_manifest["datasetVersion"]
+            if is_default_incident
+            else f"{raw_manifest['datasetVersion']}-{incident_id}"
+        )
+
+        if not is_default_incident:
+            scoped_packet = dict(packet)
+            scoped_packet["datasetVersion"] = dataset_version
+            scoped_inc_meta = dict(inc_meta)
+            scoped_inc_meta["id"] = incident_code
+            scoped_packet["incident"] = scoped_inc_meta
+            scoped_hash, scoped_size = _write_json_atomic(staged_incident_path, scoped_packet)
+            override_digests["scenarios/che-tao/v0.3/incident.json"] = (scoped_hash, scoped_size)
+            packet = scoped_packet
+            inc_meta = scoped_inc_meta
+
+        rewritten_manifest = _rewrite_manifest_urls(
+            raw_manifest,
+            incident_id=incident_id,
+            geo_prefix_dir=staging_dir,
+            override_digests=override_digests,
+        )
+        rewritten_manifest["incidentId"] = incident_code
+        rewritten_manifest["datasetVersion"] = dataset_version
+        manifest_object_key = f"{storage_prefix}/manifest-v1.json"
+        staged_manifest_dest = staging_dir / "manifest-v1.json"
+        manifest_hash, _ = _write_json_atomic(staged_manifest_dest, rewritten_manifest)
+
+        revision_id = f"rev-{incident_id}-1"
+        storage = SqliteStorageBackend(settings.sqlite_path)
+        storage.migrate()
+
+        # BE-07-01: Never overwrite an existing revision's manifest or asset files on disk when content diverges.
         with storage.read() as tx:
             existing_rev = tx.fetchone(
                 "SELECT manifest_hash, manifest_object_key FROM incident_revisions WHERE id = ? AND incident_id = ?",
@@ -427,7 +463,7 @@ def seed_local_workspace(
                     f"(db={existing_manifest_hash}, candidate={manifest_hash}). "
                     "Create a new revision or reset the development database."
                 )
-            for src_file, rel in source_files:
+            for _, rel in staged_files:
                 dest_file = geo_prefix_dir / rel
                 if dest_file.is_file():
                     expected_hash = override_digests[rel.as_posix()][0]
@@ -437,59 +473,36 @@ def seed_local_workspace(
                             f"Refusing to overwrite existing revision {revision_id!r} asset {rel.as_posix()!r}: "
                             f"hash mismatch (disk={disk_hash}, candidate={expected_hash})."
                         )
-    except Exception:
-        storage.close()
-        raise
 
-    assets_copied = 0
-    for src_file, rel in source_files:
-        _, _, copied = _copy_file_atomic(src_file, geo_prefix_dir / rel)
-        if copied:
-            assets_copied += 1
+        crs = packet["crs"]
+        transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
 
-    if scoped_packet_bytes is not None:
-        scoped_dest = geo_prefix_dir / "scenarios" / "che-tao" / "v0.3" / "incident.json"
-        if not scoped_dest.is_file() or _sha256_and_size(scoped_dest)[0] != override_digests["scenarios/che-tao/v0.3/incident.json"][0]:
-            _write_json_atomic(scoped_dest, packet)
+        def _to_lon_lat(pt: dict[str, Any]) -> tuple[float, float]:
+            lon, lat = transformer.transform(float(pt["x"]), float(pt["y"]))
+            return float(lon), float(lat)
 
-    manifest_dest = geo_prefix_dir / "manifest-v1.json"
-    if not manifest_dest.is_file() or _sha256_and_size(manifest_dest)[0] != manifest_hash:
-        manifest_hash, _ = _write_json_atomic(manifest_dest, rewritten_manifest)
+        aoi_coords = [_to_lon_lat(p) for p in packet["aoi"]["points"]]
+        aoi_bbox = _bbox_from_coords(aoi_coords)
+        aoi_geojson_str = json.dumps(_polygon_geojson_from_ring(aoi_coords), separators=(",", ":"))
 
-    crs = packet["crs"]
-    transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+        triggered_at = inc_meta["triggeredAt"]
+        snapshot_at = rewritten_manifest["snapshotAt"]
+        snapshot_at_utc = normalize_utc_iso(snapshot_at, "snapshotAt")
+        team_id = "team-ch05"
+        now_iso = format_utc(utc_now())
 
-    def _to_lon_lat(pt: dict[str, Any]) -> tuple[float, float]:
-        lon, lat = transformer.transform(float(pt["x"]), float(pt["y"]))
-        return float(lon), float(lat)
+        imagery_path = staging_dir / "scenarios" / "che-tao" / "imagery" / "imagery.json"
+        imagery_meta = (
+            json.loads(imagery_path.read_text(encoding="utf-8")) if imagery_path.is_file() else None
+        )
 
-    aoi_coords = [_to_lon_lat(p) for p in packet["aoi"]["points"]]
-    aoi_bbox = _bbox_from_coords(aoi_coords)
-    aoi_geojson_str = json.dumps(_polygon_geojson_from_ring(aoi_coords), separators=(",", ":"))
+        local_network_path = staging_dir / "scenarios" / "che-tao" / "local-network.json"
+        local_network_meta = (
+            json.loads(local_network_path.read_text(encoding="utf-8"))
+            if local_network_path.is_file()
+            else None
+        )
 
-    triggered_at = inc_meta["triggeredAt"]
-    snapshot_at = rewritten_manifest["snapshotAt"]
-    snapshot_at_utc = normalize_utc_iso(snapshot_at, "snapshotAt")
-    team_id = "team-ch05"
-    now_iso = format_utc(utc_now())
-
-    imagery_path = public_dir / "scenarios" / "che-tao" / "imagery" / "imagery.json"
-    imagery_meta = (
-        json.loads(imagery_path.read_text(encoding="utf-8")) if imagery_path.is_file() else None
-    )
-
-    local_network_path = public_dir / "scenarios" / "che-tao" / "local-network.json"
-    local_network_meta = (
-        json.loads(local_network_path.read_text(encoding="utf-8"))
-        if local_network_path.is_file()
-        else None
-    )
-
-    users_summary: dict[str, dict[str, Any]] = {}
-    sample_invite_code: str | None = None
-    eo_count = 0
-
-    try:
         with storage.write() as tx:
             tx.execute(
                 """
@@ -707,7 +720,7 @@ def seed_local_workspace(
                             revision_id,
                             status,
                             passable,
-                            snapshot_at,
+                            snapshot_at_utc,
                             note_str,
                         ),
                     )
@@ -817,8 +830,24 @@ def seed_local_workspace(
                     """,
                     (f"inv-{uuid4().hex}", incident_id, sample_invite_code, coord_id, now_iso),
                 )
+
+        # Atomically publish the verified staged directory only after the DB transaction commits (R2-11).
+        if not geo_prefix_dir.exists():
+            os.replace(staging_dir, geo_prefix_dir)
+            assets_copied = len(staged_files)
+        else:
+            for staged_file, rel in staged_files:
+                _, _, copied = _copy_file_atomic(staged_file, geo_prefix_dir / rel)
+                if copied:
+                    assets_copied += 1
+            manifest_dest = geo_prefix_dir / "manifest-v1.json"
+            if not manifest_dest.is_file() or _sha256_and_size(manifest_dest)[0] != manifest_hash:
+                _copy_file_atomic(staged_manifest_dest, manifest_dest)
     finally:
-        storage.close()
+        if storage is not None:
+            storage.close()
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
     return {
         "incidentId": incident_id,

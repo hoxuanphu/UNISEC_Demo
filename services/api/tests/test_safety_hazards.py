@@ -977,6 +977,18 @@ def test_terrain_leg_metrics_persisted_per_leg_in_dispatch_orders(
     assert val.legMetrics[0]["maxGrade"] == pytest.approx(0.2, rel=0.05)
     assert val.legMetrics[0]["maxSlopeDeg"] == pytest.approx(11.31, abs=0.2)
 
+    # Seed verified target coordinate for ridge-target at p_end
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO communities (
+                id, incident_id, code, name, commune, population, households, geom_geojson
+            )
+            VALUES ('ridge-target', ?, 'ridge-target', 'Ridge Target', 'Che Tao', 10, 3, ?)
+            """,
+            (inc_id, json.dumps({"type": "Point", "coordinates": list(p_end)})),
+        )
+
     # End-to-end API dispatch persistence: road leg stays {}, terrain leg stores exact 6 keys
     payload = {
         "idempotencyKey": "idem-terrain-metrics-1",
@@ -1129,3 +1141,157 @@ def test_be_05_02_rejects_degenerate_and_self_intersecting_landslide_polygons_fa
         grid=None,
     )
     assert val.ok is False, val
+
+
+def test_r2_04_blocks_uncertain_roads_for_both_vehicle_and_foot_dispatch(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """R2-04: uncertain road assessments must block dispatch for both vehicle and foot (matching frontend & Blueprint)."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    upd = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-main", "status": "uncertain", "vehiclePassable": "4x4", "note": "Unverified"},
+    )
+    assert upd.status_code == 201
+    hr = upd.json()["hazardRevision"]
+
+    for mode in ("vehicle", "foot"):
+        p = seeded_accounts["valid_dispatch_payload"](f"r2-04-{mode}", expected_hazard_revision=hr)
+        p["mode"] = mode
+        p["options"][0]["mode"] = mode
+        res = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=p)
+        assert res.status_code == 409, f"{mode}: {res.status_code} {res.text}"
+        assert res.json()["code"] == "unsafe_route"
+
+
+def test_r2_05_adaptive_corridor_check_catches_u_shaped_road_midpoint_deviation():
+    """R2-05: continuous 1-Lipschitz corridor check catches 36m midpoint deviation on a 72m U-shaped road (limit 35m)."""
+    base_x, base_y = 400000.0, 2400000.0
+    # U-shaped road: width 72m, height 100m -> straight chord A->B has midpoint deviation 36m > 35m
+    u_wide = [
+        list(project_to_wgs84(base_x, base_y, "EPSG:32648")),
+        list(project_to_wgs84(base_x, base_y + 100.0, "EPSG:32648")),
+        list(project_to_wgs84(base_x + 72.0, base_y + 100.0, "EPSG:32648")),
+        list(project_to_wgs84(base_x + 72.0, base_y, "EPSG:32648")),
+    ]
+    res_fail = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[u_wide[0], u_wide[-1]],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "u-road", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy={"maxRoadDeviationM": 35.0},
+        road_statuses={"u-road": {"status": "open", "vehiclePassable": "4x4"}},
+        road_geometries={"u-road": {"type": "LineString", "coordinates": u_wide}},
+        require_road_geometry=True,
+        landslide_polygons=[],
+        grid=None,
+    )
+    assert res_fail.ok is False, res_fail
+
+    # Slightly narrower U-shape: width 68m -> max midpoint deviation 34m <= 35m -> allowed
+    u_ok = [
+        list(project_to_wgs84(base_x, base_y, "EPSG:32648")),
+        list(project_to_wgs84(base_x, base_y + 100.0, "EPSG:32648")),
+        list(project_to_wgs84(base_x + 68.0, base_y + 100.0, "EPSG:32648")),
+        list(project_to_wgs84(base_x + 68.0, base_y, "EPSG:32648")),
+    ]
+    res_ok = validate_dispatch_option(
+        mode="foot",
+        coords_wgs84=[u_ok[0], u_ok[-1]],
+        legs=[{"sequenceNo": 0, "kind": "road", "roadId": "u-road", "fromIndex": 0, "toIndex": 1}],
+        crs="EPSG:32648",
+        policy={"maxRoadDeviationM": 35.0},
+        road_statuses={"u-road": {"status": "open", "vehiclePassable": "4x4"}},
+        road_geometries={"u-road": {"type": "LineString", "coordinates": u_ok}},
+        require_road_geometry=True,
+        landslide_polygons=[],
+        grid=None,
+    )
+    assert res_ok.ok is True, res_ok
+
+
+def test_r2_09_rejects_multipolygon_with_duplicate_or_overlapping_components(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """R2-09: MultiPolygon components must be pairwise disjoint (reject duplicate or overlapping polygons)."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    sq1 = [[[104.045, 21.745], [104.046, 21.745], [104.046, 21.746], [104.045, 21.746], [104.045, 21.745]]]
+    sq_overlap = [[[104.0455, 21.7455], [104.0465, 21.7455], [104.0465, 21.7465], [104.0455, 21.7465], [104.0455, 21.7455]]]
+    sq_disjoint = [[[104.048, 21.748], [104.049, 21.748], [104.049, 21.749], [104.048, 21.749], [104.048, 21.748]]]
+
+    # Identical duplicate polygons -> 422
+    r_dup = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={"name": "Dup", "state": "occurred", "part": "source", "geom": {"type": "MultiPolygon", "coordinates": [sq1, sq1]}},
+    )
+    assert r_dup.status_code == 422, r_dup.text
+
+    # Overlapping polygons -> 422
+    r_ov = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={"name": "Ov", "state": "occurred", "part": "source", "geom": {"type": "MultiPolygon", "coordinates": [sq1, sq_overlap]}},
+    )
+    assert r_ov.status_code == 422, r_ov.text
+
+    # Disjoint polygons -> 201
+    r_ok = api_client.post(
+        f"/api/v1/incidents/{inc_id}/landslides",
+        headers=coord_h,
+        json={"name": "Ok", "state": "occurred", "part": "source", "geom": {"type": "MultiPolygon", "coordinates": [sq1, sq_disjoint]}},
+    )
+    assert r_ok.status_code == 201, r_ok.text
+
+
+def test_r2_10_migration_003_preserves_full_6_digit_microseconds(tmp_path: Path):
+    """R2-10: migration 003 preserves all 6 microsecond digits when converting +07:00 timestamps to UTC."""
+    import sqlite3
+
+    migrations_dir = Path(__file__).resolve().parents[1] / "migrations" / "sqlite"
+    db_path = tmp_path / "mig003.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript((migrations_dir / "001_initial.sql").read_text(encoding="utf-8"))
+        conn.executescript((migrations_dir / "002_work_event_metadata.sql").read_text(encoding="utf-8"))
+        conn.execute(
+            """
+            INSERT INTO incidents (id, code, title_i18n, data_kind, default_crs, hazard_revision, aoi_geojson, triggered_at, created_at)
+            VALUES ('inc-1', 'C1', '["T","T"]', 'synthetic', 'EPSG:32648', 1, '{}', '2026-09-12T00:00:00Z', '2026-09-12T00:00:00Z')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO incident_revisions (id, incident_id, version_no, dataset_version, review_status, snapshot_at, manifest_hash, manifest_object_key, hazard_revision)
+            VALUES ('rev-1', 'inc-1', 1, 'v1', 'draft', '2026-09-12T00:00:00Z', 'h', 'm.json', 1)
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO road_segments (id, incident_id, network_version, code, name_i18n, road_class, length_m, geom_geojson)
+            VALUES ('r1', 'inc-1', 'v1', 'R1', '["R1","R1"]', 'primary', 100.0, '{"type":"LineString","coordinates":[[104.04,21.74],[104.041,21.74]]}')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO road_assessments (id, road_id, revision_id, status, vehicle_passable, source_kind, observed_at)
+            VALUES
+                ('ra-blocked', 'r1', 'rev-1', 'blocked', 'none', 'field', '2026-09-12T10:00:00.000400+07:00'),
+                ('ra-open', 'r1', 'rev-1', 'open', '4x4', 'field', '2026-09-12T10:00:00.000100+07:00')
+            """
+        )
+        conn.commit()
+        conn.executescript((migrations_dir / "003_normalize_road_assessment_utc.sql").read_text(encoding="utf-8"))
+        rows = dict(conn.execute("SELECT id, observed_at FROM road_assessments").fetchall())
+        assert rows["ra-blocked"] == "2026-09-12T03:00:00.000400Z"
+        assert rows["ra-open"] == "2026-09-12T03:00:00.000100Z"
+        assert rows["ra-blocked"] > rows["ra-open"]
+    finally:
+        conn.close()

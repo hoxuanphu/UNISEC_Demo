@@ -547,10 +547,23 @@ def test_rbac_isolation_unassessed_road_landslide_and_terrain_dem_validation(
         == 409
     )
 
+    # Seed verified target coordinate at safe_p1 for DEM terrain order
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO communities (
+                id, incident_id, code, name, commune, population, households, geom_geojson
+            )
+            VALUES ('target-dem', ?, 'target-dem', 'DEM Target', 'Che Tao', 12, 3, ?)
+            """,
+            (inc_id, json.dumps({"type": "Point", "coordinates": list(safe_p1)})),
+        )
+
     # Valid terrain foot order for team2 succeeds
     terrain_ok = {
         **payload,
         "baseId": "base-dem",
+        "targetRef": "target-dem",
         "teamId": team2_id,
         "idempotencyKey": "terrain-ok-1",
         "mode": "foot",
@@ -973,10 +986,25 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
     assert cur2["phase"] == "arrived" and cur2["status"] == "suspended"
 
     foot_opts = [{**main_return_opts[0], "mode": "foot"}]
-    resumed_arr = api_client.post(
+    # R2-04: even foot mode cannot resume on an 'uncertain' road until verified 'open'
+    blocked_uncertain = api_client.post(
         f"/api/v1/dispatch-orders/{oid}/resume",
         headers=coord_h,
         json={"ifVersion": cur2["version"], "expectedHazardRevision": 3, "options": foot_opts},
+    )
+    assert blocked_uncertain.status_code == 409 and blocked_uncertain.json()["code"] == "unsafe_route"
+
+    # Once road-main is field-verified open for foot traffic, foot resume succeeds
+    open_foot = api_client.post(
+        f"/api/v1/incidents/{inc_id}/road-assessments",
+        headers=coord_h,
+        json={"roadId": "road-main", "status": "open", "vehiclePassable": "foot", "note": "Foot path verified"},
+    )
+    assert open_foot.status_code == 201
+    resumed_arr = api_client.post(
+        f"/api/v1/dispatch-orders/{oid}/resume",
+        headers=coord_h,
+        json={"ifVersion": cur2["version"], "expectedHazardRevision": 4, "options": foot_opts},
     )
     assert resumed_arr.status_code == 200 and resumed_arr.json()["status"] == "returning"
 
@@ -984,7 +1012,7 @@ def test_resume_returning_and_arrived_no_deadlock_and_hazard_redaction(
     done = api_client.patch(
         f"/api/v1/dispatch-orders/{oid}/phase",
         headers=team_h,
-        json={"phase": "arrived", "ifVersion": resumed_arr.json()["version"], "expectedHazardRevision": 3, "readyConfirmed": True},
+        json={"phase": "arrived", "ifVersion": resumed_arr.json()["version"], "expectedHazardRevision": 4, "readyConfirmed": True},
     )
     assert done.status_code == 200 and done.json()["status"] == "completed"
 
@@ -1636,3 +1664,196 @@ def test_be_08_01_rejects_unpaired_or_unbound_revision_dem_grid(
     # Tamper grid bytes on disk without updating DB checksum -> rejected!
     media.write_object("geo", "che-tao/dem/siteA.grid.bin", struct.pack("<9f", *([200.0] * 9)))
     assert _load_incident_dem_grid(storage, inc_id, media, revision_id=rev_id) is None
+
+
+def test_r2_01_rejects_unresolvable_target_ref_and_enforces_target_anchor(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """R2-01: unresolvable targetRef (e.g. community:does-not-exist) must fail closed, never bypass destination check."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    for bad_target in ("community:does-not-exist", "submission:missing-sub", "site:no-such-site", "unknown-xyz"):
+        payload = seeded_accounts["valid_dispatch_payload"](f"r2-01-{bad_target}", target_ref=bad_target)
+        res = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+        assert res.status_code == 409, f"{bad_target}: {res.status_code} {res.text}"
+        assert res.json()["code"] == "unsafe_route"
+
+
+def test_r2_02_rejects_dispatch_when_revision_has_no_network_binding(
+    api_client: TestClient,
+    seeded_accounts,
+    storage: SqliteStorageBackend,
+):
+    """R2-02: a revision without a matching revision_networks binding must fail closed on dispatch."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+
+    with storage.write() as tx:
+        tx.execute(
+            """
+            INSERT INTO incident_revisions (
+                id, incident_id, version_no, dataset_version, review_status,
+                snapshot_at, manifest_hash, manifest_object_key, hazard_revision
+            )
+            VALUES ('rev-no-net', ?, 99, 'ds-no-net', 'draft', '2026-09-12T00:00:00Z', 'h', 'che-tao/m99.json', 1)
+            """,
+            (inc_id,),
+        )
+
+    payload = {
+        **seeded_accounts["valid_dispatch_payload"]("r2-02-no-net"),
+        "revisionId": "rev-no-net",
+    }
+    res = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == "unsafe_route"
+
+
+def test_r2_03_return_from_handover_requires_start_at_target_and_midroute_anchors_to_active_route(
+    api_client: TestClient,
+    seeded_accounts,
+):
+    """R2-03: returning from handover must start at the verified target (rejecting 545m mismatch), while mid-route recall anchors to active route."""
+    inc_id = seeded_accounts["incident_id"]
+    coord_h = seeded_accounts["coordinator"]["headers"]
+    team_h = seeded_accounts["rescue_team"]["headers"]
+
+    # Route along road-main ends at [104.043, 21.740] (target comm-main)
+    payload = seeded_accounts["valid_dispatch_payload"]("r2-03-handover")
+    r1 = api_client.post(f"/api/v1/incidents/{inc_id}/dispatch-orders", headers=coord_h, json=payload)
+    assert r1.status_code == 201, r1.text
+    oid = r1.json()["id"]
+    opt_id = r1.json()["options"][0]["id"]
+    for ver, (ph, extra) in enumerate(
+        [("accepted", {"choiceId": opt_id}), ("en_route", {}), ("contact", {}), ("handover", {})],
+        start=1,
+    ):
+        assert (
+            api_client.patch(
+                f"/api/v1/dispatch-orders/{oid}/phase",
+                headers=team_h,
+                json={"phase": ph, "ifVersion": ver, "expectedHazardRevision": 1, **extra},
+            ).status_code
+            == 200
+        )
+
+    # Return route starting at [104.043, 21.744] (~445m north of target [104.043, 21.740], along road-alt) -> MUST reject 409!
+    off_target_return = [
+        {
+            "mode": "vehicle",
+            "isPrimary": True,
+            "direction": "return",
+            "routeGeom": {
+                "type": "LineString",
+                "coordinates": [[104.043, 21.744], [104.040, 21.744], [104.040, 21.740]],
+            },
+            "legs": [{"sequenceNo": 0, "kind": "road", "roadId": "road-alt", "fromIndex": 0, "toIndex": 2}],
+        }
+    ]
+    bad_ret = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": 5,
+            "expectedHazardRevision": 1,
+            "returnOptions": off_target_return,
+        },
+    )
+    assert bad_ret.status_code == 409, bad_ret.text
+    assert bad_ret.json()["code"] == "unsafe_route"
+
+    # True return starting at target [104.043, 21.740] -> base [104.040, 21.740] succeeds 200
+    good_ret = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": 5,
+            "expectedHazardRevision": 1,
+            "returnOptions": [
+                {
+                    "mode": "vehicle",
+                    "isPrimary": True,
+                    "direction": "return",
+                    "routeGeom": {
+                        "type": "LineString",
+                        "coordinates": [[104.043, 21.740], [104.040, 21.740]],
+                    },
+                    "legs": [{"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 1}],
+                }
+            ],
+        },
+    )
+    assert good_ret.status_code == 200 and good_ret.json()["status"] == "returning", good_ret.text
+    # Complete first order so we can also test mid-route return anchor
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid}/phase",
+            headers=team_h,
+            json={"phase": "arrived", "ifVersion": 6, "expectedHazardRevision": 1, "readyConfirmed": True},
+        ).status_code
+        == 200
+    )
+
+    # Mid-route return from en_route on road-main: off-corridor start (445m north) MUST be rejected 409,
+    # while mid-corridor start ([104.0415, 21.740] -> base) MUST succeed 200!
+    r2 = api_client.post(
+        f"/api/v1/incidents/{inc_id}/dispatch-orders",
+        headers=coord_h,
+        json=seeded_accounts["valid_dispatch_payload"]("r2-03-midroute"),
+    )
+    assert r2.status_code == 201, r2.text
+    oid2 = r2.json()["id"]
+    opt2 = r2.json()["options"][0]["id"]
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid2}/phase",
+            headers=team_h,
+            json={"phase": "accepted", "choiceId": opt2, "ifVersion": 1, "expectedHazardRevision": 1},
+        ).status_code
+        == 200
+    )
+    assert (
+        api_client.patch(
+            f"/api/v1/dispatch-orders/{oid2}/phase",
+            headers=team_h,
+            json={"phase": "en_route", "ifVersion": 2, "expectedHazardRevision": 1},
+        ).status_code
+        == 200
+    )
+    bad_mid_ret = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid2}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": 3,
+            "expectedHazardRevision": 1,
+            "returnOptions": off_target_return,
+        },
+    )
+    assert bad_mid_ret.status_code == 409 and bad_mid_ret.json()["code"] == "unsafe_route", bad_mid_ret.text
+    good_mid_ret = api_client.patch(
+        f"/api/v1/dispatch-orders/{oid2}/phase",
+        headers=team_h,
+        json={
+            "phase": "returning",
+            "ifVersion": 3,
+            "expectedHazardRevision": 1,
+            "returnOptions": [
+                {
+                    "mode": "vehicle",
+                    "isPrimary": True,
+                    "direction": "return",
+                    "routeGeom": {
+                        "type": "LineString",
+                        "coordinates": [[104.0415, 21.740], [104.040, 21.740]],
+                    },
+                    "legs": [{"sequenceNo": 0, "kind": "road", "roadId": "road-main", "fromIndex": 0, "toIndex": 1}],
+                }
+            ],
+        },
+    )
+    assert good_mid_ret.status_code == 200 and good_mid_ret.json()["status"] == "returning", good_mid_ret.text

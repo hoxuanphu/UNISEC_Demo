@@ -575,3 +575,69 @@ def test_be_07_01_reseed_refuses_divergent_manifest_without_overwriting_disk_has
             assert db_hash == hash_after
     finally:
         storage.close()
+
+
+def test_r2_11_and_r2_12_seed_is_atomic_on_interruption_and_resists_source_mutation_during_seed(
+    tmp_path: Path,
+    monkeypatch,
+):
+    """R2-11 & R2-12: interrupted seed leaves no partial unscoped incident.json and source mutation mid-seed cannot leave mismatched manifest vs disk file."""
+    import json
+    import shutil
+    import services.api.cli as cli_mod
+
+    repo_root = Path(__file__).resolve().parents[3]
+    src_public = repo_root / "DEM_to_3D" / "viewer" / "public"
+    scenario_copy = tmp_path / "public_copy"
+    shutil.copytree(src_public / "scenarios" / "che-tao", scenario_copy / "scenarios" / "che-tao")
+    shutil.copytree(src_public / "terrain", scenario_copy / "terrain")
+
+    dev_settings = load_settings(
+        {
+            "DEAR_ENV": "development",
+            "DEAR_JWT_SECRET": "f" * 40,
+            "DEAR_SQLITE_PATH": str(tmp_path / "atomic_seed.sqlite"),
+            "DEAR_MEDIA_ROOT": str(tmp_path / "media"),
+        }
+    )
+
+    # R2-11: simulate interruption when writing manifest-v1.json for a second incident -> target dir MUST NOT contain unscoped incident.json
+    orig_write_json = cli_mod._write_json_atomic
+
+    def _boom_on_manifest(dest: Path, payload: dict):
+        if dest.name == "manifest-v1.json":
+            raise OSError("Simulated crash mid-seed")
+        return orig_write_json(dest, payload)
+
+    monkeypatch.setattr(cli_mod, "_write_json_atomic", _boom_on_manifest)
+    with pytest.raises(OSError, match="Simulated crash"):
+        seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy, incident_id="inc-interrupted")
+
+    geo_target = tmp_path / "media" / "geo" / "che-tao-inc-interrupted"
+    assert not (geo_target / "scenarios" / "che-tao" / "v0.3" / "incident.json").exists()
+    monkeypatch.setattr(cli_mod, "_write_json_atomic", orig_write_json)
+
+    # R2-12: simulate source grid file mutating to 7 bytes AFTER initial hashing, BEFORE copy -> manifest must NEVER disagree with disk bytes
+    grid_src = scenario_copy / "terrain" / "che_tao_v2_tex.grid.bin"
+    orig_copy = cli_mod._copy_file_atomic
+    mutated_once = {"done": False}
+
+    def _mutate_during_copy(src: Path, dest: Path):
+        if src == grid_src and not mutated_once["done"]:
+            mutated_once["done"] = True
+            grid_src.write_bytes(b"1234567")
+        return orig_copy(src, dest)
+
+    monkeypatch.setattr(cli_mod, "_copy_file_atomic", _mutate_during_copy)
+    try:
+        seed_local_workspace(dev_settings, scenario_public_dir=scenario_copy, incident_id="inc-race")
+    except RuntimeError:
+        # Clean fail-closed rejection on TOCTOU mutation is ideal
+        assert not (tmp_path / "media" / "geo" / "che-tao-inc-race" / "manifest-v1.json").exists()
+    else:
+        # If seed succeeded from staged snapshot, disk grid size MUST strictly match manifest byteLength & sha256
+        geo_race = tmp_path / "media" / "geo" / "che-tao-inc-race"
+        manifest = json.loads((geo_race / "manifest-v1.json").read_text(encoding="utf-8"))
+        grid_disk = (geo_race / "terrain" / "che_tao_v2_tex.grid.bin").read_bytes()
+        assert len(grid_disk) == manifest["terrain"]["grid"]["byteLength"]
+        assert hashlib.sha256(grid_disk).hexdigest() == manifest["terrain"]["grid"]["sha256"]

@@ -23,6 +23,7 @@ import { useResponseWork } from '../../features/incident/useResponseWork';
 import { createApiGisRepo } from './gisRepo';
 import { createApiMediaRepo } from './mediaRepo';
 import { createMemoryDearDatabase } from '../local/database';
+import { createLocalOutbox } from '../local/outbox';
 import { DrillMission, isOrderActionable, resolveChoiceOptionId } from '../../features/tracking/DrillMission';
 import { validGuidance } from '../../features/tracking/residentGuidance';
 import { orderToOptionInput, useRescueDispatch } from '../../features/tracking/useRescueDispatch';
@@ -3083,5 +3084,201 @@ describe('FE-T14 API dispatch fail-closed & mode selection', () => {
     const listed = await reports.listOutbox('v1', 'usr-res');
     expect(listed.find((i) => i.id === 'out-wav-audio')?.lastError).toBe('media-rejected');
     unsub();
+  });
+
+  it('R2-06: minimal SOS with transient 503 media failure schedules backoff retry and attaches photo upon recovery; 422 surfaces rejected without retry', async () => {
+    const db = createMemoryDearDatabase();
+    const photoBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], { type: 'image/png' });
+    let mediaStatus = 503;
+    const attachedServerIds: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/presign')) {
+        if (mediaStatus !== 201) {
+          return new Response(JSON.stringify({ detail: 'Transient outage' }), { status: mediaStatus });
+        }
+        return new Response(
+          JSON.stringify({
+            mediaId: 'med-rec-1',
+            uploadUrl: '/api/v1/media/upload/tok-rec',
+            expiresAt: '2026-09-12T09:00:00Z'
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/api/v1/media/upload/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.includes('/complete')) {
+        return new Response(
+          JSON.stringify({
+            mediaId: 'med-rec-1',
+            verificationStatus: 'verified',
+            byteLength: photoBlob.size,
+            sha256: 'a'.repeat(64)
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/submissions/sub-sos-1/media') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { mediaId: string };
+        attachedServerIds.push(body.mediaId);
+        return new Response(
+          JSON.stringify({ submissionId: 'sub-sos-1', mediaId: body.mediaId, attached: true, version: 2 }),
+          { status: 201 }
+        );
+      }
+      if (url.includes('/submissions') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 'sub-sos-1' }), { status: 201 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db);
+    await mediaRepo.putBlob(
+      {
+        id: 'sos-photo-503',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: photoBlob.size,
+        originalSha256: 'a'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      photoBlob
+    );
+    const reports = createApiFieldReportRepo(client, () => 'inc-1', { db, mediaRepo });
+    await reports.enqueueReport({
+      id: 'out-sos-503',
+      idempotencyKey: 'idem-sos-503',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      record: {
+        id: 'sos-503',
+        name: 'SOS',
+        role: 'reference',
+        visible: true,
+        source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+        feature: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+          properties: {
+            dearObservation: {
+              schema: 'field-observation/v1',
+              kind: 'help',
+              note: 'Urgent',
+              observedAt: '2026-09-12T08:00:00Z'
+            },
+            dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+          }
+        }
+      },
+      mediaIds: ['sos-photo-503']
+    });
+
+    // Attempt 1: SOS submits minimally (synced), photo gets 503 -> MUST schedule retry backoff (NOT null)!
+    const first = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(first.synced).toContain('out-sos-503');
+    expect(computeOutboxRetryDelayMs(first)).not.toBeNull();
+
+    // Recovery: media returns 201 -> flush attaches photo cleanly and drains outbox
+    mediaStatus = 201;
+    const second = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(second.synced).toContain('out-sos-503');
+    expect(attachedServerIds).toEqual(['med-rec-1']);
+    expect(await reports.listOutbox('v1', 'usr-res')).toEqual([]);
+  });
+
+  it('R2-07 & R2-08: serverMediaIds is first-writer-wins across tabs and permanently rejected 422 media is never re-uploaded', async () => {
+    const db = createMemoryDearDatabase();
+    const outbox = createLocalOutbox({ db });
+    const record: GeometryRecord = {
+      id: 'rep-r207',
+      name: 'Report',
+      role: 'reference',
+      visible: true,
+      source: { name: 'Resident', format: 'coordinate', importedAt: '2026-09-12T08:00:00Z' },
+      feature: {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [104.04, 21.74] },
+        properties: {
+          dearObservation: {
+            schema: 'field-observation/v1',
+            kind: 'survey',
+            note: 'Slide',
+            observedAt: '2026-09-12T08:00:00Z'
+          },
+          dearSubmission: { authorId: 'usr-res', locationSource: 'device' }
+        }
+      }
+    };
+    await outbox.enqueue({
+      id: 'out-r207',
+      idempotencyKey: 'idem-r207',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      record,
+      mediaIds: ['p-1']
+    });
+    await outbox.recordServerMediaId('out-r207', 'p-1', 'med-first');
+    await outbox.recordServerMediaId('out-r207', 'p-1', 'med-second-overwrite');
+    const items = await outbox.list('v1', 'usr-res');
+    expect(items[0]?.serverMediaIds?.['p-1']).toBe('med-first');
+
+    // R2-08: 422 rejected media must NOT be re-uploaded on a second flushOutbox() call
+    const db2 = createMemoryDearDatabase();
+    let presignCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/v1/media/presign')) {
+        presignCalls += 1;
+        return new Response(JSON.stringify({ detail: 'Invalid media' }), { status: 422 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    const client = createApiClient({ baseUrl: '', fetchImpl: fetchMock as typeof fetch, getToken: () => 'tok' });
+    const mediaRepo = createApiMediaRepo(client, () => 'inc-1', db2);
+    const pngBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    await mediaRepo.putBlob(
+      {
+        id: 'p-422',
+        incidentVersion: 'v1',
+        ownerId: 'usr-res',
+        mediaType: 'photo',
+        mime: 'image/png',
+        byteLength: pngBlob.size,
+        originalSha256: 'd'.repeat(64),
+        verificationStatus: 'pending',
+        createdAt: '2026-09-12T08:00:00Z'
+      },
+      pngBlob
+    );
+    const reports = createApiFieldReportRepo(client, () => 'inc-1', { db: db2, mediaRepo });
+    await reports.enqueueReport({
+      id: 'out-422-once',
+      idempotencyKey: 'idem-422-once',
+      incidentVersion: 'v1',
+      ownerId: 'usr-res',
+      sessionId: 'sess-1',
+      createdAt: '2026-09-12T08:00:00Z',
+      record,
+      mediaIds: ['p-422']
+    });
+
+    const f1 = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(f1.rejected).toContain('out-422-once');
+    expect(presignCalls).toBe(1);
+
+    // Second flush MUST skip the permanently rejected media (0 extra uploads!)
+    const f2 = await reports.flushOutbox('v1', 'usr-res', 'sess-1');
+    expect(presignCalls).toBe(1);
+    expect(f2.rejected).toContain('out-422-once');
   });
 });

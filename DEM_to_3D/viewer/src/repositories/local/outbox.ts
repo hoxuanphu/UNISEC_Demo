@@ -43,8 +43,16 @@ export type LocalOutboxOptions = {
   now?: () => number;
 };
 
+export type OutboxPreparedMedia = {
+  verifiedLocalIds: ReadonlySet<string>;
+  transientFailedLocalIds: ReadonlySet<string>;
+  permanentRejectedLocalIds: ReadonlySet<string>;
+};
+
 export type OutboxFlushOptions = {
   verifiedMediaIds?: ReadonlySet<string>;
+  /** Optional media uploader executed strictly inside the item's transactional lease (prevents multi-tab races). */
+  prepareMedia?: (item: ReportOutboxItem) => Promise<OutboxPreparedMedia>;
   allowMinimalSos?: boolean;
   waitForMedia?: boolean;
   getActiveOwnerId?: () => string;
@@ -57,7 +65,8 @@ export interface LocalReportOutbox {
   discard(id: string): Promise<SaveResult>;
   discardStale(expected: ReportOutboxItem, activeSession: () => string): Promise<SaveResult>;
   reconcileStale(id: string, activeSessionId: string): Promise<SaveResult>;
-  recordServerMediaId(itemId: string, localMediaId: string, serverMediaId: string): Promise<void>;
+  recordServerMediaId(itemId: string, localMediaId: string, serverMediaId: string): Promise<string | undefined>;
+  recordRejectedMediaId(itemId: string, localMediaId: string, reason?: string): Promise<void>;
   markRejected(itemId: string, reason: string): Promise<void>;
   flush(
     incidentVersion: string,
@@ -215,14 +224,34 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
     },
 
     async recordServerMediaId(itemId, localMediaId, serverMediaId) {
-      if (!itemId || !localMediaId || !serverMediaId) return;
-      await db.transaction(['outbox'], 'readwrite', async (tx) => {
+      if (!itemId || !localMediaId || !serverMediaId) return undefined;
+      return db.transaction(['outbox'], 'readwrite', async (tx) => {
         const current = await tx.store('outbox').get<OutboxStoredRow>(itemId);
-        if (!current) return;
+        if (!current) return undefined;
+        // First-writer-wins: never overwrite a committed local->server media mapping across tabs/retries (R2-07).
+        const existing = current.serverMediaIds?.[localMediaId];
+        if (existing) return existing;
         const nextMap = { ...(current.serverMediaIds ?? {}), [localMediaId]: serverMediaId };
         await tx.store('outbox').put({
           ...current,
           serverMediaIds: nextMap
+        } as unknown as Record<string, unknown>);
+        return serverMediaId;
+      });
+    },
+
+    async recordRejectedMediaId(itemId, localMediaId, reason = 'media-rejected') {
+      if (!itemId || !localMediaId) return;
+      await db.transaction(['outbox'], 'readwrite', async (tx) => {
+        const current = await tx.store('outbox').get<OutboxStoredRow>(itemId);
+        if (!current) return;
+        const nextRejected = current.rejectedMediaIds?.includes(localMediaId)
+          ? current.rejectedMediaIds
+          : [...(current.rejectedMediaIds ?? []), localMediaId];
+        await tx.store('outbox').put({
+          ...current,
+          rejectedMediaIds: nextRejected,
+          lastError: reason
         } as unknown as Record<string, unknown>);
       });
     },
@@ -330,17 +359,47 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           continue;
         }
 
-        const { row: claimedRow, prevStatus } = claimed;
+        const pushUnique = (list: string[], id: string) => {
+          if (!list.includes(id)) list.push(id);
+        };
+        const recordMediaRetryPending = (id: string) => {
+          if (!summary.mediaRetryPending) summary.mediaRetryPending = [];
+          pushUnique(summary.mediaRetryPending, id);
+        };
+        const recordRejected = (id: string) => {
+          if (!summary.rejected) summary.rejected = [];
+          pushUnique(summary.rejected, id);
+        };
+
+        const { row: initialClaimedRow, prevStatus } = claimed;
+        let claimedRow = initialClaimedRow;
+        let verifiedSet: ReadonlySet<string> | undefined = flushOptions.verifiedMediaIds;
+        let transientFailedSet: ReadonlySet<string> = new Set();
+        let permanentRejectedSet: ReadonlySet<string> = new Set(claimedRow.rejectedMediaIds ?? []);
+
+        if (flushOptions.prepareMedia) {
+          const prep = await flushOptions.prepareMedia(stripLease(claimedRow));
+          verifiedSet = prep.verifiedLocalIds;
+          transientFailedSet = prep.transientFailedLocalIds;
+          const refreshed = await db.transaction(['outbox'], 'readonly', (tx) =>
+            tx.store('outbox').get<OutboxStoredRow>(claimedRow.id)
+          );
+          if (refreshed && refreshed.leaseOwner === leaseToken) {
+            claimedRow = refreshed;
+          }
+          permanentRejectedSet = new Set([...(claimedRow.rejectedMediaIds ?? []), ...prep.permanentRejectedLocalIds]);
+        }
+
         const allMediaIds = claimedRow.mediaIds ?? [];
-        const verifiedIds = flushOptions.verifiedMediaIds
-          ? allMediaIds.filter((id) => flushOptions.verifiedMediaIds!.has(id))
-          : allMediaIds;
+        const verifiedIds = verifiedSet ? allMediaIds.filter((id) => verifiedSet.has(id)) : allMediaIds;
 
         // Resume delayed media attachment for a minimal SOS that was already accepted by the server.
         if (prevStatus === 'media-pending' && claimedRow.serverId) {
           const alreadyAttached = new Set(claimedRow.attachedMediaIds ?? []);
           const remaining = allMediaIds.filter((id) => !alreadyAttached.has(id));
-          const ready = remaining.filter((id) => verifiedIds.includes(id));
+          const retryableRemaining = remaining.filter((id) => !permanentRejectedSet.has(id));
+          const ready = retryableRemaining.filter((id) => verifiedIds.includes(id));
+
           if (!remaining.length) {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
               const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
@@ -351,6 +410,26 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
             broadcastOutboxSync();
             continue;
           }
+
+          if (!retryableRemaining.length) {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'failed',
+                lastError: 'media-rejected',
+                rejectedMediaIds: [...permanentRejectedSet],
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+            recordRejected(claimedRow.id);
+            summary.deferred.push(claimedRow.id);
+            broadcastOutboxSync();
+            continue;
+          }
+
           if (!ready.length || !transport.attachMedia) {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
               const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
@@ -358,14 +437,24 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               await tx.store('outbox').put({
                 ...current,
                 status: 'media-pending',
+                rejectedMediaIds: permanentRejectedSet.size > 0 ? [...permanentRejectedSet] : current.rejectedMediaIds,
                 leaseOwner: undefined,
                 leaseExpiresAt: undefined
               } as unknown as Record<string, unknown>);
             });
-            summary.deferred.push(claimedRow.id);
+            if (retryableRemaining.some((id) => transientFailedSet.has(id))) {
+              recordMediaRetryPending(claimedRow.id);
+            } else {
+              summary.deferred.push(claimedRow.id);
+            }
+            if (remaining.some((id) => permanentRejectedSet.has(id))) {
+              recordRejected(claimedRow.id);
+            }
             continue;
           }
+
           let failedAttach = false;
+          const newlyRejected = new Set(permanentRejectedSet);
           for (const mediaId of ready) {
             try {
               const res = await transport.attachMedia({
@@ -374,13 +463,19 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
                 idempotencyKey: `${claimedRow.idempotencyKey}:media:${mediaId}`,
                 serverMediaIds: claimedRow.serverMediaIds
               });
-              if (res === 'saved') alreadyAttached.add(mediaId);
-              else failedAttach = true;
+              if (res === 'saved') {
+                alreadyAttached.add(mediaId);
+              } else if (res === 'refused') {
+                newlyRejected.add(mediaId);
+              } else {
+                failedAttach = true;
+              }
             } catch {
               failedAttach = true;
             }
           }
           const stillRemaining = allMediaIds.filter((id) => !alreadyAttached.has(id));
+          const stillRetryable = stillRemaining.filter((id) => !newlyRejected.has(id));
           if (!stillRemaining.length) {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
               const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
@@ -388,6 +483,23 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               await tx.store('outbox').delete(claimedRow.id);
             });
             summary.synced.push(claimedRow.id);
+            broadcastOutboxSync();
+          } else if (!stillRetryable.length) {
+            await db.transaction(['outbox'], 'readwrite', async (tx) => {
+              const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+              if (!current || current.leaseOwner !== leaseToken) return;
+              await tx.store('outbox').put({
+                ...current,
+                status: 'failed',
+                lastError: 'media-rejected',
+                attachedMediaIds: [...alreadyAttached],
+                rejectedMediaIds: [...newlyRejected],
+                leaseOwner: undefined,
+                leaseExpiresAt: undefined
+              } as unknown as Record<string, unknown>);
+            });
+            recordRejected(claimedRow.id);
+            summary.deferred.push(claimedRow.id);
             broadcastOutboxSync();
           } else {
             await db.transaction(['outbox'], 'readwrite', async (tx) => {
@@ -397,12 +509,22 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
                 ...current,
                 status: 'media-pending',
                 attachedMediaIds: [...alreadyAttached],
+                rejectedMediaIds: newlyRejected.size > 0 ? [...newlyRejected] : current.rejectedMediaIds,
                 leaseOwner: undefined,
                 leaseExpiresAt: undefined
               } as unknown as Record<string, unknown>);
             });
-            if (failedAttach) summary.failed.push(claimedRow.id);
-            else summary.deferred.push(claimedRow.id);
+            if (failedAttach) {
+              summary.failed.push(claimedRow.id);
+              recordMediaRetryPending(claimedRow.id);
+            } else if (stillRetryable.some((id) => transientFailedSet.has(id))) {
+              recordMediaRetryPending(claimedRow.id);
+            } else {
+              summary.deferred.push(claimedRow.id);
+            }
+            if (stillRemaining.some((id) => newlyRejected.has(id))) {
+              recordRejected(claimedRow.id);
+            }
             broadcastOutboxSync();
           }
           continue;
@@ -410,6 +532,28 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
 
         const hasPendingMedia = verifiedIds.length < allMediaIds.length;
         const allowMinimal = flushOptions.allowMinimalSos !== false && isHelpRecord(claimedRow.record);
+        const hasPermanentMediaRejection = allMediaIds.some((id) => permanentRejectedSet.has(id));
+        const hasTransientMediaFailure = allMediaIds.some((id) => transientFailedSet.has(id));
+
+        // Non-SOS items with permanently rejected media (400/403/413/422) stop retrying until user edits/replaces (R2-08).
+        if (!allowMinimal && hasPermanentMediaRejection) {
+          await db.transaction(['outbox'], 'readwrite', async (tx) => {
+            const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+            if (!current || current.leaseOwner !== leaseToken) return;
+            await tx.store('outbox').put({
+              ...current,
+              status: 'failed',
+              lastError: 'media-rejected',
+              rejectedMediaIds: [...permanentRejectedSet],
+              leaseOwner: undefined,
+              leaseExpiresAt: undefined
+            } as unknown as Record<string, unknown>);
+          });
+          recordRejected(claimedRow.id);
+          summary.deferred.push(claimedRow.id);
+          broadcastOutboxSync();
+          continue;
+        }
 
         if (hasPendingMedia && !allowMinimal && flushOptions.waitForMedia) {
           await db.transaction(['outbox'], 'readwrite', async (tx) => {
@@ -422,7 +566,11 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
               leaseExpiresAt: undefined
             } as unknown as Record<string, unknown>);
           });
-          summary.deferred.push(claimedRow.id);
+          if (hasTransientMediaFailure) {
+            summary.failed.push(claimedRow.id);
+          } else {
+            summary.deferred.push(claimedRow.id);
+          }
           continue;
         }
 
@@ -452,20 +600,23 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
           continue;
         }
 
-        // Freeze the exact mediaIds bound to this idempotencyKey in IndexedDB BEFORE the first POST
-        // so retries after dropped responses or page reloads replay the exact same payload hash (BE-04-02).
-        const submissionMediaIds =
-          claimedRow.sentMediaIds !== undefined ? [...claimedRow.sentMediaIds] : [...verifiedIds];
-        if (claimedRow.sentMediaIds === undefined) {
-          await db.transaction(['outbox'], 'readwrite', async (tx) => {
-            const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
-            if (!current || current.leaseOwner !== leaseToken) return;
+        // Atomically freeze sentMediaIds and canonical serverMediaIds in IndexedDB BEFORE the first POST
+        // so retries after dropped responses or page reloads replay the exact same payload hash (BE-04-02, R2-07).
+        const frozenPayload = await db.transaction(['outbox'], 'readwrite', async (tx) => {
+          const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+          if (!current || current.leaseOwner !== leaseToken) return null;
+          const mediaIds = current.sentMediaIds !== undefined ? [...current.sentMediaIds] : [...verifiedIds];
+          const serverMediaIds = current.serverMediaIds ? { ...current.serverMediaIds } : undefined;
+          if (current.sentMediaIds === undefined) {
             await tx.store('outbox').put({
               ...current,
-              sentMediaIds: submissionMediaIds
+              sentMediaIds: mediaIds
             } as unknown as Record<string, unknown>);
-          });
-        }
+          }
+          return { mediaIds, serverMediaIds };
+        });
+        if (!frozenPayload) continue;
+        const { mediaIds: submissionMediaIds, serverMediaIds: frozenServerMediaIds } = frozenPayload;
 
         try {
           const response = await transport.send({
@@ -475,11 +626,12 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
             sessionId: claimedRow.sessionId,
             record: claimedRow.record,
             mediaIds: submissionMediaIds,
-            serverMediaIds: claimedRow.serverMediaIds
+            serverMediaIds: frozenServerMediaIds
           });
           if (response.status === 'saved') {
             const unattached = allMediaIds.filter((id) => !submissionMediaIds.includes(id));
-            if (unattached.length > 0 && response.serverId && transport.attachMedia) {
+            const retryableUnattached = unattached.filter((id) => !permanentRejectedSet.has(id));
+            if (retryableUnattached.length > 0 && response.serverId && transport.attachMedia) {
               await db.transaction(['outbox'], 'readwrite', async (tx) => {
                 const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
                 if (!current || current.leaseOwner !== leaseToken) return;
@@ -488,10 +640,37 @@ export function createLocalOutbox(options: LocalOutboxOptions = {}): LocalReport
                   status: 'media-pending',
                   serverId: response.serverId,
                   attachedMediaIds: submissionMediaIds,
+                  rejectedMediaIds:
+                    permanentRejectedSet.size > 0 ? [...permanentRejectedSet] : current.rejectedMediaIds,
                   leaseOwner: undefined,
                   leaseExpiresAt: undefined
                 } as unknown as Record<string, unknown>);
               });
+              // R2-06: SOS text succeeded, but transiently failed media MUST trigger backoff retry!
+              if (retryableUnattached.some((id) => transientFailedSet.has(id))) {
+                recordMediaRetryPending(claimedRow.id);
+              }
+              if (unattached.some((id) => permanentRejectedSet.has(id))) {
+                recordRejected(claimedRow.id);
+              }
+            } else if (unattached.length > 0 && unattached.every((id) => permanentRejectedSet.has(id))) {
+              // R2-06: SOS text succeeded while all remaining attachments were permanently rejected (422):
+              // record rejection without scheduling futile retries.
+              await db.transaction(['outbox'], 'readwrite', async (tx) => {
+                const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);
+                if (!current || current.leaseOwner !== leaseToken) return;
+                await tx.store('outbox').put({
+                  ...current,
+                  status: 'failed',
+                  serverId: response.serverId,
+                  attachedMediaIds: submissionMediaIds,
+                  rejectedMediaIds: [...permanentRejectedSet],
+                  lastError: 'media-rejected',
+                  leaseOwner: undefined,
+                  leaseExpiresAt: undefined
+                } as unknown as Record<string, unknown>);
+              });
+              recordRejected(claimedRow.id);
             } else {
               await db.transaction(['outbox'], 'readwrite', async (tx) => {
                 const current = await tx.store('outbox').get<OutboxStoredRow>(claimedRow.id);

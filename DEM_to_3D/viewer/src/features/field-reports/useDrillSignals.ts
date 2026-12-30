@@ -42,8 +42,10 @@ export function computeOutboxRetryDelayMs(
   nowMs: number = Date.now(),
   retryAttempt: number = 0
 ): number | null {
-  let delay: number | null =
-    summary.failed.length > 0 ? Math.min(30_000, 3000 * 2 ** Math.max(0, Math.floor(retryAttempt))) : null;
+  const needsBackoffRetry = summary.failed.length > 0 || (summary.mediaRetryPending?.length ?? 0) > 0;
+  let delay: number | null = needsBackoffRetry
+    ? Math.min(30_000, 3000 * 2 ** Math.max(0, Math.floor(retryAttempt)))
+    : null;
   if (summary.nextLeaseExpiryMs !== undefined) {
     const leaseWait = Math.max(250, summary.nextLeaseExpiryMs - nowMs + 200);
     delay = delay === null ? leaseWait : Math.min(delay, leaseWait);
@@ -345,11 +347,12 @@ export function useDrillSignals(version: string, records: GeometryRecord[], coor
             );
       if (stopped) return;
       await refreshOutbox();
-      if (summary.synced.length > 0) {
+      const hasRetryableFailure = summary.failed.length > 0 || (summary.mediaRetryPending?.length ?? 0) > 0;
+      if (summary.synced.length > 0 && !hasRetryableFailure) {
         retryAttempt = 0;
       }
       const nextDelay = computeOutboxRetryDelayMs(summary, Date.now(), retryAttempt);
-      if (summary.failed.length > 0 && summary.synced.length === 0) {
+      if (hasRetryableFailure && summary.synced.length === 0) {
         retryAttempt = Math.min(retryAttempt + 1, 6);
       }
       if (nextDelay !== null) {

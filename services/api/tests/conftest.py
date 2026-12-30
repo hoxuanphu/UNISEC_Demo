@@ -164,6 +164,22 @@ def seeded_accounts(
         )
         tx.execute(
             """
+            INSERT INTO revision_networks (revision_id, network_version, network_object_key, content_hash)
+            VALUES ('rev-che-tao-1', 'v1', 'che-tao/local-network.json', 'seed-net-hash-v1')
+            """
+        )
+        tx.execute(
+            """
+            INSERT INTO communities (
+                id, incident_id, code, name, commune, population, households, geom_geojson
+            )
+            VALUES ('cluster-1', ?, 'cluster-1', 'Cluster 1', 'Che Tao', 120, 30,
+                    '{"type":"Point","coordinates":[104.043,21.740]}')
+            """,
+            (incident_id,),
+        )
+        tx.execute(
+            """
             INSERT INTO response_sites (
                 id, incident_id, kind, name_i18n, assessment, geom_geojson, observed_at
             )
@@ -186,8 +202,8 @@ def seeded_accounts(
                 ('road-main', ?, 'v1', 'RD-MAIN', '["Main Road","Main Road"]', 'primary', 350.0,
                  '{"type":"LineString","coordinates":[[104.040,21.740],[104.043,21.740]]}',
                  104.040, 21.740, 104.043, 21.740),
-                ('road-alt', ?, 'v1', 'RD-ALT', '["Alternate Road","Alternate Road"]', 'secondary', 420.0,
-                 '{"type":"LineString","coordinates":[[104.040,21.740],[104.040,21.744],[104.043,21.744]]}',
+                ('road-alt', ?, 'v1', 'RD-ALT', '["Alternate Road","Alternate Road"]', 'secondary', 860.0,
+                 '{"type":"LineString","coordinates":[[104.040,21.740],[104.040,21.744],[104.043,21.744],[104.043,21.740]]}',
                  104.040, 21.740, 104.043, 21.744)
             """,
             (incident_id, incident_id),
@@ -211,7 +227,7 @@ def seeded_accounts(
                 "direction": "outbound",
                 "routeGeom": {
                     "type": "LineString",
-                    "coordinates": [[104.040, 21.740], [104.040, 21.744], [104.043, 21.744]],
+                    "coordinates": [[104.040, 21.740], [104.040, 21.744], [104.043, 21.744], [104.043, 21.740]],
                 },
                 "legs": [
                     {
@@ -219,7 +235,7 @@ def seeded_accounts(
                         "kind": "road",
                         "roadId": "road-alt",
                         "fromIndex": 0,
-                        "toIndex": 2,
+                        "toIndex": 3,
                     }
                 ],
             }
@@ -231,7 +247,7 @@ def seeded_accounts(
                 "direction": "return",
                 "routeGeom": {
                     "type": "LineString",
-                    "coordinates": [[104.043, 21.744], [104.040, 21.744], [104.040, 21.740]],
+                    "coordinates": [[104.043, 21.740], [104.043, 21.744], [104.040, 21.744], [104.040, 21.740]],
                 },
                 "legs": [
                     {
@@ -239,7 +255,7 @@ def seeded_accounts(
                         "kind": "road",
                         "roadId": "road-alt",
                         "fromIndex": 0,
-                        "toIndex": 2,
+                        "toIndex": 3,
                     }
                 ],
             }
@@ -432,6 +448,22 @@ def seeded_workspace_factory():
                 VALUES ('rev-conc-1', ?, 1, 'conc-v1', 'published', ?, 'hash', 'conc/manifest.json', 1)
                 """,
                 (incident_id, created_at),
+            )
+            tx.execute(
+                """
+                INSERT INTO revision_networks (revision_id, network_version, network_object_key, content_hash)
+                VALUES ('rev-conc-1', 'v1', 'conc/local-network.json', 'conc-net-hash-v1')
+                """
+            )
+            tx.execute(
+                """
+                INSERT INTO communities (
+                    id, incident_id, code, name, commune, population, households, geom_geojson
+                )
+                VALUES ('cluster-1', ?, 'cluster-1', 'Cluster 1', 'Conc', 80, 20,
+                        '{"type":"Point","coordinates":[104.043,21.740]}')
+                """,
+                (incident_id,),
             )
             tx.execute(
                 """

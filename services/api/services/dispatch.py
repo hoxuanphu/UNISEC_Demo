@@ -374,9 +374,22 @@ def _parse_point_wgs84(raw_json: Any, label: str) -> list[float]:
     return [float(coords[0]), float(coords[1])]
 
 
-def _resolve_target_point(tx: DatabaseTransaction, incident_id: str, target_ref: str | None) -> list[float] | None:
+def _resolve_target_point(
+    tx: DatabaseTransaction,
+    incident_id: str,
+    target_ref: str | None,
+    *,
+    current_version: int | None = None,
+    current_hazard_revision: int | None = None,
+) -> list[float]:
+    """Fail-closed resolution of target_ref to a verified WGS84 [lon, lat] point inside incident_id (R2-01)."""
     if not isinstance(target_ref, str) or not target_ref.strip():
-        return None
+        raise ConflictError(
+            code="unsafe_route",
+            detail="Dispatch targetRef is missing or empty and cannot be verified",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
     ref = target_ref.strip()
     if ref.startswith("community:"):
         key = ref[len("community:") :]
@@ -384,22 +397,43 @@ def _resolve_target_point(tx: DatabaseTransaction, incident_id: str, target_ref:
             "SELECT geom_geojson FROM communities WHERE incident_id = ? AND (id = ? OR code = ?) LIMIT 1",
             (incident_id, key, key),
         )
-        return _parse_point_wgs84(row["geom_geojson"], f"Target community {key!r}") if row is not None else None
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target community {key!r}")
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Target community {ref!r} not found in incident {incident_id!r}",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
     if ref.startswith("submission:"):
         key = ref[len("submission:") :]
         row = tx.fetchone(
             "SELECT geom_geojson FROM field_submissions WHERE incident_id = ? AND id = ? LIMIT 1",
             (incident_id, key),
         )
-        return _parse_point_wgs84(row["geom_geojson"], f"Target submission {key!r}") if row is not None else None
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target submission {key!r}")
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Target submission {ref!r} not found in incident {incident_id!r}",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
     if ref.startswith(("site:", "poi:")):
         key = ref.split(":", 1)[1]
         row = tx.fetchone(
             "SELECT geom_geojson FROM response_sites WHERE incident_id = ? AND id = ? LIMIT 1",
             (incident_id, key),
         )
-        return _parse_point_wgs84(row["geom_geojson"], f"Target site {key!r}") if row is not None else None
-    # Direct ID match in communities or field_submissions (if present in DB)
+        if row is not None:
+            return _parse_point_wgs84(row["geom_geojson"], f"Target site {key!r}")
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Target site {ref!r} not found in incident {incident_id!r}",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
+    # Direct ID/code match in communities, field_submissions, or response_sites (fail closed if missing)
     row = tx.fetchone(
         "SELECT geom_geojson FROM communities WHERE incident_id = ? AND (id = ? OR code = ?) LIMIT 1",
         (incident_id, ref, ref),
@@ -412,7 +446,18 @@ def _resolve_target_point(tx: DatabaseTransaction, incident_id: str, target_ref:
     )
     if row is not None:
         return _parse_point_wgs84(row["geom_geojson"], f"Target submission {ref!r}")
-    return None
+    row = tx.fetchone(
+        "SELECT geom_geojson FROM response_sites WHERE incident_id = ? AND id = ? LIMIT 1",
+        (incident_id, ref),
+    )
+    if row is not None:
+        return _parse_point_wgs84(row["geom_geojson"], f"Target site {ref!r}")
+    raise ConflictError(
+        code="unsafe_route",
+        detail=f"Target {ref!r} could not be resolved to a verified coordinate in incident {incident_id!r}",
+        current_version=current_version,
+        current_hazard_revision=current_hazard_revision,
+    )
 
 
 def _load_safety_context(
@@ -530,35 +575,52 @@ def _validate_options_against_db(
     revision_id: str | None = None,
     target_ref: str | None = None,
     check_start_anchor: bool = True,
+    active_route_coords_wgs84: Sequence[Sequence[float]] | None = None,
 ) -> list[dict[int, dict[str, float]]]:
-    if revision_id is not None:
-        rev_row = tx.fetchone(
-            "SELECT id FROM incident_revisions WHERE id = ? AND incident_id = ?",
-            (revision_id, incident_id),
+    if revision_id is None or not str(revision_id).strip():
+        raise ConflictError(
+            code="unsafe_route",
+            detail="Revision ID is required to verify dispatch road network",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
         )
-        if rev_row is None:
-            raise ConflictError(
-                code="unsafe_route",
-                detail=f"Revision {revision_id!r} not found in incident {incident_id!r}",
-                current_version=current_version,
-                current_hazard_revision=current_hazard_revision,
-            )
-        rev_nets = tx.fetchall(
-            "SELECT network_version FROM revision_networks WHERE revision_id = ?",
-            (revision_id,),
+    rev_row = tx.fetchone(
+        "SELECT id FROM incident_revisions WHERE id = ? AND incident_id = ?",
+        (revision_id, incident_id),
+    )
+    if rev_row is None:
+        raise ConflictError(
+            code="unsafe_route",
+            detail=f"Revision {revision_id!r} not found in incident {incident_id!r}",
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
         )
-        if rev_nets and network_version not in {str(r["network_version"]) for r in rev_nets}:
-            raise ConflictError(
-                code="unsafe_route",
-                detail=f"Network version {network_version!r} is not registered for revision {revision_id!r}",
-                current_version=current_version,
-                current_hazard_revision=current_hazard_revision,
-            )
+    rev_nets = tx.fetchall(
+        "SELECT network_version FROM revision_networks WHERE revision_id = ?",
+        (revision_id,),
+    )
+    if not rev_nets or network_version not in {str(r["network_version"]) for r in rev_nets}:
+        raise ConflictError(
+            code="unsafe_route",
+            detail=(
+                f"Network version {network_version!r} is not registered for revision {revision_id!r}"
+                if rev_nets
+                else f"Revision {revision_id!r} has no registered road network for verification"
+            ),
+            current_version=current_version,
+            current_hazard_revision=current_hazard_revision,
+        )
 
     crs, policy, road_statuses, road_geometries, landslides = _load_safety_context(
         tx, incident_id, network_version
     )
-    target_pt = _resolve_target_point(tx, incident_id, target_ref)
+    target_pt = _resolve_target_point(
+        tx,
+        incident_id,
+        target_ref,
+        current_version=current_version,
+        current_hazard_revision=current_hazard_revision,
+    )
     validated_leg_metrics: list[dict[int, dict[str, float]]] = []
     for opt in options:
         base_pt = _verify_site(tx, incident_id, opt["baseId"])
@@ -573,6 +635,7 @@ def _validate_options_against_db(
             require_road_geometry=True,
             base_point_wgs84=base_pt,
             target_point_wgs84=target_pt,
+            active_route_coords_wgs84=active_route_coords_wgs84,
             direction=str(opt.get("direction", "outbound")),
             check_start_anchor=check_start_anchor,
             landslide_polygons=landslides,
@@ -1449,6 +1512,23 @@ class DispatchService:
                         current_version=current_version,
                         current_hazard_revision=current_hr,
                     )
+                # R2-03: Once the team has reached the target (contact/handover), return start MUST anchor
+                # to the verified target. Mid-route returns (en_route/accepted/returning) MUST start within
+                # maxEndpointAnchorM of the currently active assigned route corridor.
+                at_target = cur_phase in ("contact", "handover")
+                active_opt = opts_by_id.get(cur_chosen_id) if cur_chosen_id else None
+                active_route_coords = (
+                    active_opt["routeGeom"]["coordinates"]
+                    if (not at_target and active_opt is not None and isinstance(active_opt.get("routeGeom"), dict))
+                    else None
+                )
+                if not at_target and active_route_coords is None:
+                    raise ConflictError(
+                        code="unsafe_route",
+                        detail="Cannot verify mid-route return start without an active assigned route",
+                        current_version=current_version,
+                        current_hazard_revision=current_hr,
+                    )
                 if normalized_return_opts is not None:
                     metrics_list = _validate_options_against_db(
                         tx,
@@ -1460,7 +1540,8 @@ class DispatchService:
                         current_version=current_version,
                         revision_id=str(row["revision_id"]),
                         target_ref=str(row["target_ref"]),
-                        check_start_anchor=False,
+                        check_start_anchor=at_target,
+                        active_route_coords_wgs84=active_route_coords,
                     )
                     _, primary_ret_id = _insert_options(
                         tx,
@@ -1499,7 +1580,8 @@ class DispatchService:
                         current_version=current_version,
                         revision_id=str(row["revision_id"]),
                         target_ref=str(row["target_ref"]),
-                        check_start_anchor=selected["direction"] == "outbound",
+                        check_start_anchor=selected["direction"] == "outbound" or at_target,
+                        active_route_coords_wgs84=None if selected["direction"] == "outbound" else active_route_coords,
                     )
                     new_chosen_id = selected["id"]
                     new_mode = str(selected["mode"])
@@ -1807,7 +1889,7 @@ class DispatchService:
 
             row = tx.fetchone(
                 """
-                SELECT version, phase, status, revision_id, network_version, target_ref
+                SELECT version, phase, status, revision_id, network_version, target_ref, chosen_option_id
                 FROM dispatch_orders
                 WHERE id = ?
                 """,
@@ -1837,6 +1919,15 @@ class DispatchService:
                 )
 
             cur_phase_for_resume = str(row["phase"])
+            resume_active_coords: Sequence[Sequence[float]] | None = None
+            if cur_phase_for_resume in ("returning", "arrived"):
+                existing_resume_opts = _fetch_options_with_legs(tx, [order_id]).get(order_id, [])
+                chosen_resume_opt = next(
+                    (o for o in existing_resume_opts if o["id"] == row["chosen_option_id"]),
+                    None,
+                )
+                if chosen_resume_opt is not None and isinstance(chosen_resume_opt.get("routeGeom"), dict):
+                    resume_active_coords = chosen_resume_opt["routeGeom"]["coordinates"]
             metrics_list = _validate_options_against_db(
                 tx,
                 incident_id=incident_id,
@@ -1848,6 +1939,7 @@ class DispatchService:
                 revision_id=str(row["revision_id"]),
                 target_ref=str(row["target_ref"]),
                 check_start_anchor=cur_phase_for_resume in ("pending", "accepted"),
+                active_route_coords_wgs84=resume_active_coords,
             )
             _, primary_opt_id = _insert_options(
                 tx,

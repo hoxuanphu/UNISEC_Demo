@@ -17,11 +17,12 @@ DEFAULT_LANDSLIDE_BUFFER_M = 55.0
 DEFAULT_MAX_SAFE_DEM_SLOPE_DEG = 30.0
 DEFAULT_MAX_ROAD_DEVIATION_M = 35.0
 DEFAULT_MAX_ENDPOINT_ANCHOR_M = 300.0
-_ROAD_SAMPLE_STEP_M = 25.0
+_ROAD_CORRIDOR_TOLERANCE_M = 0.05
 _VALID_MODES = frozenset({"foot", "vehicle"})
 _VALID_DIRECTIONS = frozenset({"outbound", "return"})
 _VALID_LEG_KINDS = frozenset({"road", "terrain"})
-_VALID_OPEN_ROAD_STATUSES = frozenset({"open", "uncertain"})
+# R2-04: Only roads verified 'open' may be dispatched (neither vehicle nor foot may use 'uncertain' roads).
+_VALID_OPEN_ROAD_STATUSES = frozenset({"open"})
 _VEHICLE_PASSABLE_VALUES = frozenset({"4x4", "motorbike"})
 _GEOM_EPS = 1e-9
 _MIN_POLYGON_AREA_M2 = 1e-4
@@ -279,6 +280,79 @@ def _project_ring(raw_ring: Any, crs: str) -> Ring2D:
     return pts
 
 
+def _segments_cross_or_overlap_1d(a: Point2D, b: Point2D, c: Point2D, d: Point2D) -> bool:
+    """Return True if segments ab and cd properly cross OR overlap along a 1D collinear span."""
+    c1 = _cross(a, b, c)
+    c2 = _cross(a, b, d)
+    c3 = _cross(c, d, a)
+    c4 = _cross(c, d, b)
+    if ((c1 > _GEOM_EPS and c2 < -_GEOM_EPS) or (c1 < -_GEOM_EPS and c2 > _GEOM_EPS)) and (
+        (c3 > _GEOM_EPS and c4 < -_GEOM_EPS) or (c3 < -_GEOM_EPS and c4 > _GEOM_EPS)
+    ):
+        return True
+    # Collinear 1D overlap (positive length intersection, excluding isolated shared corner vertices)
+    if (
+        abs(c1) <= _GEOM_EPS
+        and abs(c2) <= _GEOM_EPS
+        and abs(c3) <= _GEOM_EPS
+        and abs(c4) <= _GEOM_EPS
+    ):
+        axis = 0 if abs(b[0] - a[0]) >= abs(b[1] - a[1]) else 1
+        lo1, hi1 = (a[axis], b[axis]) if a[axis] <= b[axis] else (b[axis], a[axis])
+        lo2, hi2 = (c[axis], d[axis]) if c[axis] <= d[axis] else (d[axis], c[axis])
+        return min(hi1, hi2) - max(lo1, lo2) > _GEOM_EPS
+    return False
+
+
+def _point_strictly_inside_polygon(p: Point2D, exterior: Ring2D, holes: Sequence[Ring2D]) -> bool:
+    in_ext, on_ext = _point_in_ring(p, exterior)
+    if not in_ext or on_ext:
+        return False
+    for hole in holes:
+        in_hole, _ = _point_in_ring(p, hole)
+        if in_hole:
+            return False
+    return True
+
+
+def _validate_multipolygon_pairwise(polygons: Sequence[ProjectedPolygon]) -> None:
+    """Reject MultiPolygons whose component polygons overlap, duplicate, or share 1D boundary spans (R2-09)."""
+    count = len(polygons)
+    if count < 2:
+        return
+    for i in range(count):
+        ext_i, holes_i, bbox_i = polygons[i]
+        edges_i = _ring_edges(ext_i)
+        all_edges_i = [*edges_i, *(e for h in holes_i for e in _ring_edges(h))]
+        verts_i = _ring_open_vertices(ext_i)
+        mids_i = [((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5) for a, b in edges_i]
+        for j in range(i + 1, count):
+            ext_j, holes_j, bbox_j = polygons[j]
+            if (
+                bbox_i[2] < bbox_j[0] - _GEOM_EPS
+                or bbox_j[2] < bbox_i[0] - _GEOM_EPS
+                or bbox_i[3] < bbox_j[1] - _GEOM_EPS
+                or bbox_j[3] < bbox_i[1] - _GEOM_EPS
+            ):
+                continue
+            edges_j = _ring_edges(ext_j)
+            all_edges_j = [*edges_j, *(e for h in holes_j for e in _ring_edges(h))]
+            for a, b in all_edges_i:
+                for c, d in all_edges_j:
+                    if _segments_cross_or_overlap_1d(a, b, c, d):
+                        raise ValidationError(
+                            f"MultiPolygon components {i} and {j} intersect or share a boundary segment"
+                        )
+            verts_j = _ring_open_vertices(ext_j)
+            mids_j = [((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5) for a, b in edges_j]
+            for pt in (*verts_i, *mids_i):
+                if _point_strictly_inside_polygon(pt, ext_j, holes_j):
+                    raise ValidationError(f"MultiPolygon components {i} and {j} overlap")
+            for pt in (*verts_j, *mids_j):
+                if _point_strictly_inside_polygon(pt, ext_i, holes_i):
+                    raise ValidationError(f"MultiPolygon components {i} and {j} overlap")
+
+
 def _extract_projected_polygons(entry: Any, crs: str) -> tuple[list[ProjectedPolygon], float | None]:
     if not isinstance(entry, Mapping):
         raise ValidationError("Landslide polygon entry must be a mapping")
@@ -324,6 +398,8 @@ def _extract_projected_polygons(entry: Any, crs: str) -> tuple[list[ProjectedPol
         ys = [pt[1] for pt in exterior]
         bbox = (min(xs), min(ys), max(xs), max(ys))
         projected.append((exterior, holes, bbox))
+    if len(projected) > 1:
+        _validate_multipolygon_pairwise(projected)
     return projected, custom_buffer
 
 
@@ -420,20 +496,52 @@ def _point_to_polyline_distance(p: Point2D, poly: Sequence[Point2D]) -> float:
     return min_dist
 
 
-def _max_leg_deviation_from_road(leg_coords: Sequence[Point2D], road_poly: Sequence[Point2D]) -> float:
-    max_dev = 0.0
+def _max_leg_deviation_from_road(
+    leg_coords: Sequence[Point2D],
+    road_poly: Sequence[Point2D],
+    max_allowed_m: float | None = None,
+) -> float:
+    """Compute worst-case continuous deviation of leg_coords from road_poly (R2-05).
+
+    Because Euclidean distance d(x, road_poly) is 1-Lipschitz, every point x on segment [p0, p1]
+    of length L satisfies d(x) <= 0.5 * (d(p0) + d(p1) + L). Branch-and-bound bisection prunes
+    any sub-segment whose upper bound is within limit and guarantees no overshoot > 0.025 m
+    can escape detection (catching U-shaped detours that fixed-interval sampling misses).
+    """
+    worst = 0.0
     for idx in range(len(leg_coords) - 1):
-        p0 = leg_coords[idx]
-        p1 = leg_coords[idx + 1]
-        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        steps = max(1, math.ceil(seg_len / _ROAD_SAMPLE_STEP_M))
-        for step in range(steps + 1):
-            t = step / steps
-            pt = (p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]))
-            d = _point_to_polyline_distance(pt, road_poly)
-            if d > max_dev:
-                max_dev = d
-    return max_dev
+        a = leg_coords[idx]
+        b = leg_coords[idx + 1]
+        da = _point_to_polyline_distance(a, road_poly)
+        db = _point_to_polyline_distance(b, road_poly)
+        if da > worst:
+            worst = da
+        if db > worst:
+            worst = db
+        if max_allowed_m is not None and worst > max_allowed_m + _GEOM_EPS:
+            return worst
+
+        stack: list[tuple[Point2D, float, Point2D, float]] = [(a, da, b, db)]
+        while stack:
+            p0, d0, p1, d1 = stack.pop()
+            seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            upper_bound = 0.5 * (d0 + d1 + seg_len)
+            if max_allowed_m is not None:
+                if upper_bound <= max_allowed_m + _GEOM_EPS:
+                    continue
+            elif upper_bound <= worst + _ROAD_CORRIDOR_TOLERANCE_M * 0.5:
+                continue
+            if seg_len <= _ROAD_CORRIDOR_TOLERANCE_M:
+                continue
+            mid = (0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]))
+            dm = _point_to_polyline_distance(mid, road_poly)
+            if dm > worst:
+                worst = dm
+                if max_allowed_m is not None and worst > max_allowed_m + _GEOM_EPS:
+                    return worst
+            stack.append((p0, d0, mid, dm))
+            stack.append((mid, dm, p1, d1))
+    return worst
 
 
 def validate_dispatch_option(
@@ -450,6 +558,7 @@ def validate_dispatch_option(
     require_road_geometry: bool = False,
     base_point_wgs84: Sequence[float] | None = None,
     target_point_wgs84: Sequence[float] | None = None,
+    active_route_coords_wgs84: Sequence[Sequence[float]] | None = None,
     direction: str = "outbound",
     check_start_anchor: bool = True,
 ) -> SafetyValidationResult:
@@ -585,6 +694,34 @@ def validate_dispatch_option(
                     metrics={"crs": norm_crs, "targetAnchorDistanceM": round(start_target_dist, 3)},
                 )
 
+    if direction == "return" and not check_start_anchor and active_route_coords_wgs84 is not None:
+        if len(active_route_coords_wgs84) < 2:
+            return SafetyValidationResult(
+                ok=False,
+                reason="active route geometry is invalid for return start verification",
+            )
+        active_poly: list[Point2D] = []
+        for pos in active_route_coords_wgs84:
+            if not isinstance(pos, Sequence) or isinstance(pos, (str, bytes)) or len(pos) < 2:
+                return SafetyValidationResult(
+                    ok=False,
+                    reason="active route coordinates must be [lon, lat] pairs",
+                )
+            try:
+                active_poly.append(project_to_crs(pos[0], pos[1], norm_crs))
+            except ValidationError as exc:
+                return SafetyValidationResult(ok=False, reason=f"invalid active route coordinates: {exc}")
+        corridor_dist = _point_to_polyline_distance(projected_coords[0], active_poly)
+        if corridor_dist > max_endpoint_anchor_m + _GEOM_EPS:
+            return SafetyValidationResult(
+                ok=False,
+                reason=(
+                    f"return route start is {corridor_dist:.1f} m from active assigned route "
+                    f"(limit {max_endpoint_anchor_m:.1f} m)"
+                ),
+                metrics={"crs": norm_crs, "activeRouteAnchorDistanceM": round(corridor_dist, 3)},
+            )
+
     # Leg mode & road checks
     has_terrain_leg = False
     total_distance_m = 0.0
@@ -625,6 +762,12 @@ def validate_dispatch_option(
                     reason=f"road segment {road_id!r} is blocked",
                     metrics={"crs": norm_crs, "roadId": road_id, "roadStatus": road_status},
                 )
+            if road_status == "uncertain":
+                return SafetyValidationResult(
+                    ok=False,
+                    reason=f"road segment {road_id!r} status is 'uncertain' and must be verified 'open' before dispatch",
+                    metrics={"crs": norm_crs, "roadId": road_id, "roadStatus": road_status},
+                )
             if road_status not in _VALID_OPEN_ROAD_STATUSES:
                 return SafetyValidationResult(
                     ok=False,
@@ -657,7 +800,9 @@ def validate_dispatch_option(
                         metrics={"crs": norm_crs, "roadId": road_id},
                     )
                 leg_pts = projected_coords[leg["fromIndex"] : leg["toIndex"] + 1]
-                deviation_m = _max_leg_deviation_from_road(leg_pts, road_poly)
+                deviation_m = _max_leg_deviation_from_road(
+                    leg_pts, road_poly, max_allowed_m=max_road_deviation_m
+                )
                 if deviation_m > max_road_deviation_m + _GEOM_EPS:
                     return SafetyValidationResult(
                         ok=False,

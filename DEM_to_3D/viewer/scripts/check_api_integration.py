@@ -167,8 +167,8 @@ def _dispatch_payload_for_roads(
     revision_id: str,
     base_id: str,
     target_ref: str,
-    road_id: str,
     coords: list[list[float]],
+    legs: list[dict[str, Any]],
 ) -> dict[str, Any]:
     return {
         "idempotencyKey": idempotency_key,
@@ -188,22 +188,18 @@ def _dispatch_payload_for_roads(
                 "isPrimary": True,
                 "direction": "outbound",
                 "routeGeom": {"type": "LineString", "coordinates": coords},
-                "legs": [
-                    {
-                        "sequenceNo": 0,
-                        "kind": "road",
-                        "roadId": road_id,
-                        "fromIndex": 0,
-                        "toIndex": len(coords) - 1,
-                    }
-                ],
+                "legs": legs,
             }
         ],
     }
 
 
-def _anchored_road_route(base_id: str) -> dict[str, Any]:
-    """Build a real open-road route anchored exactly on the staging base's snapped road point."""
+def _build_multileg_road_route(
+    base_id: str,
+    target_comm_id: str,
+    road_ids: list[str],
+) -> dict[str, Any]:
+    """Build a contiguous multi-leg open-road route from base_id to target_comm_id along road_ids."""
     import math
     from pyproj import Transformer
 
@@ -211,41 +207,115 @@ def _anchored_road_route(base_id: str) -> dict[str, Any]:
     inc = json.loads((data_dir / "v0.3" / "incident.json").read_text(encoding="utf-8"))
     net = json.loads((data_dir / "local-network.json").read_text(encoding="utf-8"))
     site = next(s for s in inc["responseSites"] if s["id"] == base_id)
+    comm = next(c for c in inc["communities"] if c["id"] == target_comm_id)
+    roads_by_id = {r["id"]: r for r in net["roads"]}
     sx, sy = float(site["projected"]["x"]), float(site["projected"]["y"])
-    open_roads = [r for r in net["roads"] if r.get("status") == "open" and len(r.get("points", [])) >= 2]
-    best: tuple[float, dict[str, Any], int, float, float] | None = None
-    for road in open_roads:
-        pts = road["points"]
-        for i in range(1, len(pts)):
-            ax, ay = float(pts[i - 1]["x"]), float(pts[i - 1]["y"])
-            bx, by = float(pts[i]["x"]), float(pts[i]["y"])
-            dx, dy = bx - ax, by - ay
-            len2 = dx * dx + dy * dy
-            t = max(0.0, min(1.0, ((sx - ax) * dx + (sy - ay) * dy) / len2)) if len2 else 0.0
-            px, py = ax + t * dx, ay + t * dy
-            dist = math.hypot(sx - px, sy - py)
-            if best is None or dist < best[0]:
-                best = (dist, road, i, px, py)
-    assert best is not None and best[0] <= 300.0, f"No open road near {base_id}"
-    _, road, seg_idx, px, py = best
-    # Walk from snapped point along the road for at least ~100m (ending at road vertex for crisp match).
-    tail = road["points"][seg_idx:]
-    if len(tail) < 2:
-        pts_proj = [{"x": px, "y": py}, *reversed(road["points"][:seg_idx])]
-    else:
-        pts_proj = [{"x": px, "y": py}, *tail]
+    tx, ty = float(comm["projected"]["x"]), float(comm["projected"]["y"])
+
+    def _dist(a: dict[str, Any], b: dict[str, Any]) -> float:
+        return math.hypot(float(a["x"]) - float(b["x"]), float(a["y"]) - float(b["y"]))
+
+    def _same_pt(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        return _dist(a, b) < 1.0
+
+    # Determine orientation of each road along the chain
+    ordered_segments: list[tuple[str, list[dict[str, Any]]]] = []
+    for idx, rid in enumerate(road_ids):
+        pts = list(roads_by_id[rid]["points"])
+        if idx == 0:
+            # Find snapped projection of base onto first road and orient toward road_ids[1]
+            best_seg: tuple[float, int, float, float] | None = None
+            for i in range(1, len(pts)):
+                ax, ay = float(pts[i - 1]["x"]), float(pts[i - 1]["y"])
+                bx, by = float(pts[i]["x"]), float(pts[i]["y"])
+                dx, dy = bx - ax, by - ay
+                len2 = dx * dx + dy * dy
+                t = max(0.0, min(1.0, ((sx - ax) * dx + (sy - ay) * dy) / len2)) if len2 else 0.0
+                px, py = ax + t * dx, ay + t * dy
+                d = math.hypot(sx - px, sy - py)
+                if best_seg is None or d < best_seg[0]:
+                    best_seg = (d, i, px, py)
+            assert best_seg is not None and best_seg[0] <= 1.0, f"Base {base_id} too far from {rid}: {best_seg}"
+            _, seg_i, px, py = best_seg
+            # rescueBases() snaps base.projected to the exact nearest road projection (px, py).
+            start_pt = {"x": px, "y": py}
+            if len(road_ids) > 1:
+                nxt_pts = roads_by_id[road_ids[1]]["points"]
+                end_matches_nxt = _same_pt(pts[-1], nxt_pts[0]) or _same_pt(pts[-1], nxt_pts[-1])
+                start_matches_nxt = _same_pt(pts[0], nxt_pts[0]) or _same_pt(pts[0], nxt_pts[-1])
+                assert end_matches_nxt or start_matches_nxt, f"{rid} disconnected from {road_ids[1]}"
+                if end_matches_nxt:
+                    seg_pts = [start_pt, *pts[seg_i:]]
+                else:
+                    seg_pts = [start_pt, *reversed(pts[:seg_i])]
+            else:
+                seg_pts = [start_pt, *pts[seg_i:]]
+        else:
+            prev_end = ordered_segments[-1][1][-1]
+            if _same_pt(prev_end, pts[0]):
+                seg_pts = pts
+            elif _same_pt(prev_end, pts[-1]):
+                seg_pts = list(reversed(pts))
+            else:
+                raise AssertionError(f"Road {rid} does not connect to previous road end {prev_end}")
+            if idx == len(road_ids) - 1:
+                ti, td = min(
+                    ((i, math.hypot(float(p["x"]) - tx, float(p["y"]) - ty)) for i, p in enumerate(seg_pts)),
+                    key=lambda item: item[1],
+                )
+                assert td <= 300.0 and ti >= 1, f"Target {target_comm_id} too far from {rid} ({td}m, idx={ti})"
+                seg_pts = seg_pts[: ti + 1]
+        ordered_segments.append((rid, seg_pts))
+
+    all_pts: list[dict[str, Any]] = []
+    legs: list[dict[str, Any]] = []
+    for seq_no, (rid, seg_pts) in enumerate(ordered_segments):
+        cleaned: list[dict[str, Any]] = []
+        for p in seg_pts:
+            if not cleaned or _dist(cleaned[-1], p) >= 1e-4:
+                cleaned.append(p)
+        if seq_no == 0:
+            from_idx = 0
+            all_pts.extend(cleaned)
+        else:
+            from_idx = len(all_pts) - 1
+            for p in cleaned:
+                if _dist(all_pts[-1], p) >= 1e-4:
+                    all_pts.append(p)
+        to_idx = len(all_pts) - 1
+        assert to_idx > from_idx, f"Zero-length leg for {rid}"
+        legs.append(
+            {
+                "sequenceNo": seq_no,
+                "kind": "road",
+                "roadId": rid,
+                "fromIndex": from_idx,
+                "toIndex": to_idx,
+            }
+        )
+
     tr = Transformer.from_crs(net["crs"], "EPSG:4326", always_xy=True)
-    coords = [[float(lon), float(lat)] for pt in pts_proj for lon, lat in [tr.transform(pt["x"], pt["y"])]]
-    return {"baseId": base_id, "id": road["id"], "coords": coords}
+    coords = [[float(lon), float(lat)] for pt in all_pts for lon, lat in [tr.transform(pt["x"], pt["y"])]]
+    return {
+        "baseId": base_id,
+        "targetRef": f"community:{target_comm_id}",
+        "blockRoadId": road_ids[-1],
+        "coords": coords,
+        "legs": legs,
+    }
 
 
 def _find_two_open_roads(base_url: str, token: str) -> tuple[dict[str, Any], dict[str, Any], str]:
     status, revisions = _http_json(f"{base_url}/api/v1/incidents/{INCIDENT_ID}/revisions", token=token)
     assert status == 200 and revisions, (status, revisions)
     revision_id = revisions[0]["id"]
-    primary = _anchored_road_route("AP-VILLAGE-B")
-    alternate = _anchored_road_route("AP-VILLAGE-C")
-    assert primary["id"] != alternate["id"], (primary["id"], alternate["id"])
+    primary = _build_multileg_road_route(
+        "AP-VILLAGE-B", "CT", ["local-1-0", "local-0-0", "local-4-0", "local-4-1", "local-4-2"]
+    )
+    alternate = _build_multileg_road_route(
+        "AP-VILLAGE-B", "CT", ["local-1-0", "local-0-0", "local-4-0", "local-4-1", "local-6-1", "local-7-0"]
+    )
+    assert primary["blockRoadId"] not in {leg["roadId"] for leg in alternate["legs"]}
     return primary, alternate, revision_id
 
 
@@ -560,10 +630,10 @@ def run(chrome: str | None) -> None:
                         idempotency_key="e2e-dispatch-1",
                         hazard_revision=1,
                         revision_id=revision_id,
-                        base_id="AP-VILLAGE-B",
-                        target_ref="GPS-AP01",
-                        road_id=primary_road["id"],
+                        base_id=primary_road["baseId"],
+                        target_ref=primary_road["targetRef"],
                         coords=primary_road["coords"],
+                        legs=primary_road["legs"],
                     ),
                     token=coord_token,
                 )
@@ -582,7 +652,7 @@ def run(chrome: str | None) -> None:
                     f"{base_url}/api/v1/incidents/{INCIDENT_ID}/road-assessments",
                     method="POST",
                     payload={
-                        "roadId": primary_road["id"],
+                        "roadId": primary_road["blockRoadId"],
                         "status": "blocked",
                         "vehiclePassable": "none",
                         "sourceKind": "field-assessment",
@@ -613,15 +683,7 @@ def run(chrome: str | None) -> None:
                                 "isPrimary": True,
                                 "direction": "outbound",
                                 "routeGeom": {"type": "LineString", "coordinates": alt_road["coords"]},
-                                "legs": [
-                                    {
-                                        "sequenceNo": 0,
-                                        "kind": "road",
-                                        "roadId": alt_road["id"],
-                                        "fromIndex": 0,
-                                        "toIndex": len(alt_road["coords"]) - 1,
-                                    }
-                                ],
+                                "legs": alt_road["legs"],
                             }
                         ],
                         "reason": "Safe alternate road verified",
@@ -652,9 +714,9 @@ def run(chrome: str | None) -> None:
                         hazard_revision=new_hr,
                         revision_id=revision_id,
                         base_id=alt_road["baseId"],
-                        target_ref="GPS-AP01",
-                        road_id=alt_road["id"],
+                        target_ref=alt_road["targetRef"],
                         coords=alt_road["coords"],
+                        legs=alt_road["legs"],
                     ),
                     token=coord_token,
                 )
@@ -695,9 +757,9 @@ def run(chrome: str | None) -> None:
                             hazard_revision=new_hr,
                             revision_id=revision_id,
                             base_id=alt_road["baseId"],
-                            target_ref="GPS-AP01",
-                            road_id=alt_road["id"],
+                            target_ref=alt_road["targetRef"],
                             coords=alt_road["coords"],
+                            legs=alt_road["legs"],
                         ),
                         token=tok,
                     )

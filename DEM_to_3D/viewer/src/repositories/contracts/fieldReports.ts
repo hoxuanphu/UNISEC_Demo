@@ -20,6 +20,8 @@ export type ReportOutboxItem = {
   serverMediaIds?: Record<string, string>;
   /** Frozen local mediaIds snapshot bound to idempotencyKey before the first POST /submissions attempt. */
   sentMediaIds?: string[];
+  /** Local mediaIds permanently rejected by the server (e.g. HTTP 400/403/413/422) — never auto-re-uploaded. */
+  rejectedMediaIds?: string[];
   /** Non-retryable error reason persisted when server permanently rejects an attachment or payload. */
   lastError?: string;
 };
@@ -28,6 +30,8 @@ export type OutboxFlushSummary = {
   synced: string[];
   deferred: string[];
   failed: string[];
+  /** Items whose SOS text synced but still have transiently failed media attachments needing backoff retry. */
+  mediaRetryPending?: string[];
   /** Items permanently rejected by the server (e.g. HTTP 400/413/422) that must not be auto-retried. */
   rejected?: string[];
   /** Earliest expiry timestamp (ms since epoch) of an item skipped due to an active lease in another tab/attempt. */
